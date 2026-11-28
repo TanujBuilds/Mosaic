@@ -100,3 +100,17 @@ test('includes the column prefix in the stored character limit', () => {
   assert.equal(finding(file + ':2:3', {message}).message, prefix + message);
   assert.throws(() => finding(file + ':2:3', {message: message + 'x'}), /message/i);
 });
+
+test('a citation only removes suffixes that leave a possible filename', () => {
+  for (const stem of ['.', '..', 'src/.', 'src/..']) {
+    const path = stem + ':2024';
+    const permissions = stem.includes('/') ? {readPaths: ['src/']} : {};
+    for (const extra of [{}, {line: 12}]) {
+      assert.deepEqual(finding(path, extra, permissions), {path, ...extra, message: 'Wrong total'});
+      assert.deepEqual(finding(path + ':12', extra, permissions), {path, line: 12, message: 'Wrong total'});
+    }
+    assert.deepEqual(finding(path + ':12:3', {}, permissions), {path, line: 12, message: 'Column 3: Wrong total'});
+    assert.throws(() => finding(path + ':12', {line: 7}, permissions), /line/);
+    assert.throws(() => finding(path + ':12', {}, {readPaths: ['elsewhere/']}), /scope/);
+  }
+});

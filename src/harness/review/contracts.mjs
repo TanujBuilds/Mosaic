@@ -26,6 +26,10 @@ function findingLocation(path,scopes,explicitLine){
  const match=/^(.+?)(?<!\/):([1-9]\d*)(?::([1-9]\d*))?$/.exec(path);
  if(!match)return null;
  const [,file,line,column]=match;
+ // A literal colon can follow a dot or two dots in a legal filename. Neither
+ // dot entry itself can be the file named by an inline citation.
+ const leaf=file.slice(file.lastIndexOf('/')+1);
+ if(leaf==='.' || leaf==='..')return column?{file:file+':'+line,line:column}:null;
  // Retain existing in-scope interpretations so completed verdicts replay identically.
  const lineSelectsNumberedFile=explicitLine===Number(column) && explicitLine!==Number(line);
  if(column && (!matches(file,scopes)||lineSelectsNumberedFile)){

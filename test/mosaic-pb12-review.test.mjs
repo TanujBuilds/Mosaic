@@ -46,12 +46,13 @@ test('Codex receives reusable review guidance with the exact bound candidate', a
  assert.match(ticket.reviewInstructions,/protected checks/i);
  assert.match(ticket.reviewInstructions,/counterexample/i);
  assert.ok(ticket.evidence.files.some(file=>file.content==='candidate\n'));
+ assert.equal(ticket.evidence.previousReview,undefined);
  assert.deepEqual(ticket.binding,binding);
  assert.deepEqual(await f.c.reviewService.reserve(binding,'codex-review'),ticket);
 });
 
 test('review correction carries the checked candidate and exact feedback into a new start',async t=>{
- const f=await fixture(t,{beta:true});
+ const f=await fixture(t,{beta:true,selectedHost:'codex'});
  f.project.checks.push({id:'existing-behavior',argv:[process.execPath,'check.mjs'],timeoutMs:1000});
  const {goal,task}=await f.candidate();
  const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
@@ -71,6 +72,32 @@ test('review correction carries the checked candidate and exact feedback into a 
  assert.deepEqual(context.checksToRerun,['unit','existing-behavior']);
  assert.equal(restart.deadline,task.deadline);
  assert.equal(await readFile(path.join(context.worktree,'file.txt'),'utf8'),'candidate\n');
+ await writeFile(path.join(context.worktree,'file.txt'),'corrected\n');
+ await f.integration.finishNative({taskId:task.id,summary:'Corrected ending'},'finish-two');
+ const corrected=(await f.c.reviewService.inbox({goalId:goal.id})).items[0].binding;
+ const next=await f.c.reviewService.reserve(corrected,'review-two');
+ assert.deepEqual(next.evidence.previousReview,{round:1,feedback:'Fix the ending',findings});
+ assert.deepEqual(await f.c.reviewService.reserve(corrected,'review-two'),next);
+});
+
+test('a large checked packet keeps prior findings before truncating feedback',async t=>{
+ const f=await fixture(t,{beta:true,selectedHost:'codex'}),{goal,task}=await f.candidate();
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const ticket=await f.c.reviewService.reserve(binding,'first-review');
+ const findings=[{path:'file.txt',message:'Keep the final line'}],feedback='🌱'.repeat(4000);
+ await f.c.reviewService.submit({...binding,ticketId:ticket.ticketId,verdict:{decision:'revise',feedback,findings}},'first-verdict');
+ const start=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'next-round');
+ // Escaped JSON characters leave room for the finding but only part of the feedback.
+ await writeFile(path.join(start.native.worktree,'file.txt'),'\u0001'.repeat(86100)+'end\n');
+ await f.integration.finishNative({taskId:task.id,summary:'Corrected the final line'},'finish-next');
+ const next=(await f.c.reviewService.inbox({goalId:goal.id})).items[0].binding;
+ const {evidence}=await f.c.reviewService.reserve(next,'next-review');
+ assert.deepEqual(evidence.previousReview.findings,findings);
+ assert.equal(evidence.previousReview.truncated,true);
+ const partial=evidence.previousReview.feedback;
+ assert.ok(partial.length>0 && partial.length<feedback.length && feedback.startsWith(partial));
+ assert.equal(partial,Array.from(partial).filter(c=>c==='🌱').join(''));
+ assert.ok(Buffer.byteLength(JSON.stringify(evidence))<=512*1024);
 });
 
 for(const rebind of [false,true])test('combined failure handoff respects the original approval (rebind='+rebind+')',async t=>{
@@ -132,7 +159,7 @@ test('a compact historical native start stops offering the checkout after finish
 });
 
 test('a matching manifest hash on a new approval cannot carry the old review',async t=>{
- const f=await fixture(t,{beta:true}),{goal,task}=await f.candidate();
+ const f=await fixture(t,{beta:true,selectedHost:'codex'}),{goal,task}=await f.candidate();
  const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
  const ticket=await f.c.reviewService.reserve(binding,'r');
  await f.c.reviewService.submit({...binding,ticketId:ticket.ticketId,verdict:{decision:'revise',feedback:'Earlier approval only',findings:[]}},'v');
@@ -148,6 +175,10 @@ test('a matching manifest hash on a new approval cannot carry the old review',as
  const compact=await d.invoke('operation_get',{operationId:'start-on-255',view:'handoff'});
  assert.equal(compact.worktree,start.native.worktree);assert.equal(compact.correctionContext,undefined);
  assert.deepEqual((await d.invoke('operation_get',{operationId:'start-on-255'})).result,old);
+ await writeFile(path.join(start.native.worktree,'file.txt'),'new approval\n');
+ await f.integration.finishNative({taskId:task.id,summary:'Fresh approval'},'finish-v2');
+ const fresh=(await f.c.reviewService.inbox({goalId:goal.id})).items[0].binding;
+ assert.equal((await f.c.reviewService.reserve(fresh,'review-v2')).evidence.previousReview,undefined);
 });
 
 for(const fileMode of [true,false])test('failed check records a mode-only change with core.filemode='+fileMode,async t=>{
