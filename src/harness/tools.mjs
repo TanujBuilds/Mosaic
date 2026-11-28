@@ -91,6 +91,9 @@ export class Dispatcher {
   add('review_submit','Submit a structured verdict for the exact reserved candidate. This does not integrate code.',{...reviewBindingSchema,ticketId:str,verdict:reviewVerdict},[...bindingFields,'ticketId','verdict'],true,async(i,k)=>{
    const reviewed=await c.reviewService.submit(i,k);
    if(!config.beta||reviewed.status!=='ready_to_integrate')return reviewed;
+   // The durable verdict can replay after this particular candidate has landed or been superseded.
+   const current=c.getTask(reviewed.id);
+   if(current.status!=='ready_to_integrate'||current.reviewAcceptance?.ticketId!==i.ticketId)return reviewed;
    return {...reviewed,nextAction:{tool:'owner_action_context',arguments:{goalId:reviewed.goalId,taskId:reviewed.id},
     instructions:'Read the reviewed candidate. With owner confirmation, pass candidate.binding as expectedIntegrationBinding to task_integrate.'}};
   });

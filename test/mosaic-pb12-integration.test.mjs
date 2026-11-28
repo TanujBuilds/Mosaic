@@ -45,7 +45,7 @@ async function fixture(t,beta,{api=false}={}) {
  const goal=await mutate('goal_activate',{goalId:draft.goalId,hash:draft.hash});
  const task=await mutate('task_submit',{goalId:goal.id,task:{submissionId:'value',kind:'coding',actor:'deepseek',objective:'Set src/value.mjs to 42',acceptance:['Value is 42'],permissions:{readPaths:['src/','checks/'],writePaths:[file],checks:['value-check']}}});
  const operation=async(name,input,key)=>{const op=await mutate(name,input,key);await d.whenIdle();const result=await invoke('operation_get',{operationId:op.id});assert.equal(result.status,'completed',result.error);return result.result;};
- return {root,repo,file,goal,task,calls,baseUrl,outsideMarker,invoke,mutate,operation,current:()=>c,worker:()=>worker,waitIdle:()=>d.whenIdle(),restart:async(nextBeta=beta)=>{await d.whenIdle();c.releaseWorker(owner);c.close();beta=nextBeta;connect();}};
+ return {root,repo,file,goal,task,calls,baseUrl,outsideMarker,invoke,mutate,operation,current:()=>c,worker:()=>worker,waitIdle:()=>d.whenIdle(),recover:()=>d.recoverOperations(owner),restart:async(nextBeta=beta)=>{await d.whenIdle();c.releaseWorker(owner);c.close();beta=nextBeta;connect();}};
 }
 async function candidate(f){for(let n=0;n<12;n++){const task=await f.invoke('task_get',{taskId:f.task.id});if(task.status==='awaiting_review')return task;assert.ok(['queued','running'].includes(task.status),JSON.stringify(task));await f.worker().tick();}assert.fail('Candidate did not finish within bounded fixture');}
 async function row(f){const inbox=await f.invoke('review_inbox',{goalId:f.goal.id,limit:5});return (inbox.items??inbox.tasks??inbox.entries??inbox)[0];}
@@ -79,23 +79,57 @@ for(const beta of [false,true])test(`common host review composes actual checks, 
   const {candidate}=await f.invoke(reviewed.nextAction.tool,reviewed.nextAction.arguments);
   assert.deepEqual(candidate.changedFiles,[file]);
   integrationBinding=candidate.binding;
+  const stale=await f.mutate('task_integrate',{taskId:f.task.id,feedback:'Prior candidate',expectedIntegrationBinding:'0'.repeat(64)});
+  await f.waitIdle();
+  const failure=await f.invoke('operation_get',{operationId:stale.id});
+  assert.equal(failure.status,'failed');
+  assert.match(failure.error,/Reviewed candidate or goal changed/);
+  assert.equal((await f.invoke('outcomes_report',{goalId:f.goal.id})).counts.usefulAccepted,0);
  }
  const integrate={taskId:f.task.id,feedback:'Import reviewed candidate',...(integrationBinding?{expectedIntegrationBinding:integrationBinding}:{})};
  const accepted=await f.operation('task_integrate',integrate,'integrate');assert.equal(accepted.status,'accepted');
  assert.equal(await readFile(path.join(accepted.integration.worktree,file),'utf8'),fixed);
  assert.equal(await readFile(path.join(f.repo,file),'utf8'),original);
  assert.equal((await f.invoke('outcomes_report',{goalId:f.goal.id})).counts.usefulAccepted,1);
+ if(beta){
+  const {nextAction,...receipt}=reviewed;
+  assert.deepEqual(await f.mutate('review_submit',input,'host-submit'),receipt);
+ }
+ const originalOperation=await f.mutate('task_integrate',integrate,'integrate');
  const posts=f.calls.filter(x=>x.body).length;await f.restart();
  assert.deepEqual(await f.operation('task_integrate',integrate,'integrate'),accepted);
  assert.equal((await f.invoke('outcomes_report',{goalId:f.goal.id})).counts.usefulAccepted,1);assert.equal(f.calls.filter(x=>x.body).length,posts);
  if(!beta){
   // Restore a pre-binding command after upgrading to the portable dispatcher.
   await f.restart(true);
+  assert.equal((await f.mutate('task_integrate',integrate,'integrate')).id,originalOperation.id);
   assert.deepEqual(await f.operation('task_integrate',integrate,'integrate'),accepted);
   await assert.rejects(f.mutate('task_integrate',integrate,'fresh-import'),/Exact owner integration binding is required/);
   await assert.rejects(f.mutate('task_integrate',{...integrate,feedback:'Changed feedback'},'integrate'),/Exact owner integration binding is required/);
   assert.equal(f.current().store.events(0,1000).filter(e=>e.type==='task.integrated'&&e.task_id===f.task.id).length,1);
  }
+});
+
+test('portable startup completes a pending integration authorized before binding was required',async t=>{
+ const f=await fixture(t,false);await candidate(f);
+ const item=await row(f),ticket=await f.mutate('review_reserve',binding(item));
+ await f.mutate('review_submit',{...binding(item),ticketId:ticket.ticketId,verdict:{decision:'accept',feedback:'Reviewed protected change',findings:[]}});
+ // Reproduce the durable boundary after launch was saved and before the importer ran.
+ const store=f.current().store,name='task_integrate',key='legacy-pending';
+ const input={taskId:f.task.id,feedback:'Import the reviewed result'};
+ const saved=store.command(key,{op:'operation.launch',name,input},()=>{
+  const operation={id:'legacy-pending-operation',name,key,input,taskId:f.task.id,status:'pending',createdAt:f.current().now()};
+  store.put('operation',operation);return operation;
+ });
+ await f.restart(true);await f.recover();await f.waitIdle();
+ const recovered=await f.invoke('operation_get',{operationId:saved.id});
+ assert.equal(recovered.status,'completed',recovered.error);
+ assert.equal(recovered.result.status,'accepted');
+ await f.restart(true);await f.recover();
+ const replay=await f.mutate(name,input,key);
+ assert.equal(replay.id,saved.id);
+ assert.deepEqual(replay.result,recovered.result);
+ assert.equal(f.current().store.events(0,1000).filter(e=>e.type==='task.integrated'&&e.task_id===f.task.id).length,1);
 });
 
 test('API reviewer shares the checked integration gate and reports provider attribution separately',{timeout:120000},async t=>{
