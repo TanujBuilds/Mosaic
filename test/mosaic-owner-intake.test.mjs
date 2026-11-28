@@ -252,12 +252,30 @@ test('existing request deadline closes both a stalled body and a stalled oversiz
   assert.deepEqual(api.calls, []);
 });
 
-async function checkoutFixture(t) {
+async function checkoutFixture(t, {beta = false} = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'mosaic-owner-intake-'));
-  const c = new Coordinator({root: path.join(root, 'state'), selectedHost: 'codex'});
+  const c = new Coordinator({root: path.join(root, 'state'), selectedHost: 'codex', beta});
   t.after(async () => { c.close(); await rm(root, {recursive: true, force: true}); });
   return {root, c, env: {PATH: '/usr/bin:/bin', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'}};
 }
+test('installed Codex first-task drafts require an approved review allowance at both levels', async t => {
+  const service = await checkoutFixture(t, {beta:true});
+  const repo = await repository(service);
+  const raw = assignment(repo, {mode:'codex_only'});
+  const goal = await prepareAssignment(service.c, raw, 'empty-review-budget');
+  safeIssue(goal, 'review_budget_required', 'limits.reviewAgentRuns', repo.root, /independent review/);
+  raw.limits.reviewAgentRuns = 1;
+  raw.limits.taskLimits = {coding:{reviews:0}};
+  const task = await prepareAssignment(service.c, raw, 'empty-coding-budget');
+  safeIssue(task, 'review_budget_required', 'limits.taskLimits.coding.reviews', repo.root, /coding review/);
+  assert.equal(service.c.store.all('goal').length, 0);
+  raw.limits.taskLimits.coding.reviews = 1;
+  const usable = await prepareAssignment(service.c, raw, 'usable-review-budget');
+  assert.equal(usable.status, 'prepared');
+  assert.equal(service.c.store.get('goal', usable.goalId).manifest.limits.reviewAgentRuns, 1);
+  noExecution(service.c);
+});
+
 function noExecution(c) {
   assert.deepEqual(c.store.all('task'), []);
   assert.deepEqual(c.store.all('operation'), []);

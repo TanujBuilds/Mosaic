@@ -1,5 +1,7 @@
 # Public roadmap
 
+**Mac terminal beta.** Apple Silicon Macs on macOS 26 or later can follow the one-line installer and start a task in a connected Codex project chat. The sections below preserve the November 17 source checkpoint. [Install Mosaic](../README.md#install-mosaic-on-an-apple-silicon-mac) · [Mac beta releases](https://github.com/TanujBuilds/Mosaic/releases)
+
 Latest accepted checkpoint documented here: **November 17, 2026**, source [`202338e0a143fef4150d1cca3ccdb49661778890`](https://github.com/TanujBuilds/Mosaic/commit/202338e0a143fef4150d1cca3ccdb49661778890), tree `017013b441fe62ed2e2744d2050731069ac74964`. Later source commits require their own qualification. Mosaic is a public experimental MIT source preview. Qualified binary downloads and beta launch remain pending. See the [checkpoint history](../CHANGELOG.md), [source quick start](../README.md#try-the-source) and [Node.js/JavaScript ESM architecture map](ARCHITECTURE.md).
 
 ## Read the evidence at its stated level

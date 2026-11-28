@@ -4,7 +4,7 @@ Mosaic coordinates bounded coding work between your coding app and an existing m
 
 ## Install Mosaic on an Apple Silicon Mac
 
-On an Apple Silicon Mac running macOS 26 or later, paste this line into Terminal from any folder. It installs the [Mosaic Beta .228 release](https://github.com/TanujBuilds/Mosaic/releases/tag/v0.1.0-beta.228) for your Mac account and guides you to your first coding task.
+On an Apple Silicon Mac running macOS 26 or later, paste this line into Terminal from any folder. It installs the [Mosaic Beta .244 release](https://github.com/TanujBuilds/Mosaic/releases/tag/v0.1.0-beta.244) for your Mac account and guides you to your first coding task.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/TanujBuilds/Mosaic/main/install.sh | /bin/sh
@@ -12,9 +12,13 @@ curl -fsSL https://raw.githubusercontent.com/TanujBuilds/Mosaic/main/install.sh 
 
 1. **Install.** Mosaic verifies the download and brings its own Node runtime. If Git needs Apple’s Command Line Tools, the guide offers to open the macOS installer and waits while you finish.
 2. **Connect.** Choose your coding app and, if you want it to delegate work, a local model server or hosted provider. Setup collects provider keys privately. Follow the guide in your chosen app to confirm it can call Mosaic.
-3. **Start a task.** Choose a local Git project with a commit, or paste the HTTPS URL of a public GitHub repository to clone it. Describe the change, the files Mosaic can use, and the check it should pass. Review the resulting draft in your coding app before approving work.
+3. **Start in your project chat.** Open your Git project in the connected coding app and say “Use Mosaic to fix the failing test.” Your app opens a workflow picker or asks you to choose in chat. In Codex, you can skip the picker by saying “Use Mosaic with Codex only to fix the failing test.” Review the proposed changes, checks and limits, then approve the work in the same conversation. The Terminal guide can also prepare a first task from a local project or public GitHub URL.
 
-To pick up after an interruption, run the same install command again. [Read the installer](install.sh) · [Release downloads](https://github.com/TanujBuilds/Mosaic/releases/tag/v0.1.0-beta.228)
+If setup looks connected but your chat cannot start a task, ask “Which Mosaic version is this chat connected to?” The `connection_status` tool reports the version and the next step. Compare it with `mosaic --version` in Terminal. After integration, ask “Where is my commit?” to get the reviewed Git revision and checkout.
+
+The project-chat workflow uses a local MCP connection to the coding app on your Mac. For a project you usually discuss in ChatGPT, open its local folder in Codex or Claude Code and connect Mosaic there. Ordinary ChatGPT conversations do not load this local bridge.
+
+To pick up after an interruption, run the same install command again. [Read the installer](install.sh) · [Release downloads](https://github.com/TanujBuilds/Mosaic/releases/tag/v0.1.0-beta.244)
 
 ## Try the source
 

@@ -1,3 +1,4 @@
+import {bindNativeCheckCommands} from '../harness/draft-checks.mjs';
 import {macGitReady, gitRecovery} from './git-readiness.mjs';
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -238,11 +239,11 @@ async function guidedTask(output, ask, {repo, settings, host, invoke, readPreset
   let checks = checkList(await question(`Protected check command, e.g. ${example}. Use JSON argument lists for spaces in an argument or multiple commands: `));
   if (nativeChecks && checks.length) {
     const {executable} = nativeRuntime(settings, executionPolicy.runtimeFingerprint).runtime;
-    if (checks.some(({argv}) => argv[0] !== 'node' && argv[0] !== executable)) {
+    checks = bindNativeCheckCommands(checks, executable);
+    if (!checks) {
       line(output, 'Protected checks use the bundled Node runtime. Run mosaic first-task again and enter a Node check such as node checks/verify.mjs.');
       return 1;
     }
-    checks = checks.map(check => ({...check, argv: [executable, ...check.argv.slice(1)]}));
   }
   let overnightPolicy;
   if (mode === 'overnight_review') {
