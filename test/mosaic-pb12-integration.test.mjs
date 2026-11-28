@@ -70,9 +70,13 @@ for(const beta of [false,true])test(`common host review composes actual checks, 
  assert.deepEqual(await f.mutate('review_submit',input,'host-submit'),reviewed);
  assert.equal((await f.invoke('outcomes_report',{goalId:f.goal.id})).counts.usefulAccepted,0);
  let integrationBinding;
+ if(!beta)assert.equal(reviewed.nextAction,undefined);
  if(beta){
-  await assert.rejects(f.mutate('task_integrate',{taskId:f.task.id,feedback:'Missing the confirmed plan'}),/integration binding/i);
-  const {candidate}=await f.invoke('owner_action_context',{goalId:f.goal.id,taskId:f.task.id});
+  assert.equal(reviewed.nextAction.tool,'owner_action_context');
+  assert.deepEqual(reviewed.nextAction.arguments,{goalId:f.goal.id,taskId:f.task.id});
+  assert.match(reviewed.nextAction.instructions,/candidate\.binding as expectedIntegrationBinding/);
+  await assert.rejects(f.mutate('task_integrate',{taskId:f.task.id,feedback:'Missing the confirmed plan'}),/owner_action_context with goalId and taskId.*candidate\.binding as expectedIntegrationBinding/);
+  const {candidate}=await f.invoke(reviewed.nextAction.tool,reviewed.nextAction.arguments);
   assert.deepEqual(candidate.changedFiles,[file]);
   integrationBinding=candidate.binding;
  }
