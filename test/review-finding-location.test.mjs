@@ -30,3 +30,18 @@ test('an explicitly approved literal filename takes precedence over citation syn
   const literal = file + ':12';
   assert.deepEqual(finding(literal, {}, {readPaths: [literal]}), {path: literal, message: 'Wrong total'});
 });
+
+test('retains colon filenames under directory scopes with overlapping path prefixes', () => {
+  const permissions = {readPaths: ['src/', 'src/invoice']};
+  for (const path of ['src/invoice:old.mjs', 'src/:invoice.mjs']) {
+    assert.deepEqual(finding(path, {line: 2}, permissions), {path, line: 2, message: 'Wrong total'});
+    assert.deepEqual(finding(path + ':2:3', {}, permissions), {path, line: 2, message: 'Column 3: Wrong total'});
+  }
+});
+
+test('includes the column prefix in the stored character limit', () => {
+  const prefix = 'Column 3: ';
+  const message = 'x'.repeat(2000 - prefix.length);
+  assert.equal(finding(file + ':2:3', {message}).message, prefix + message);
+  assert.throws(() => finding(file + ':2:3', {message: message + 'x'}), /message/i);
+});
