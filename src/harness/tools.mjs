@@ -1,4 +1,4 @@
-import {actionContext,controlBinding,ownerGoalView,ownerInbox} from './owner-inbox.mjs';
+import {actionContext,controlBinding,integrationBinding,ownerGoalView,ownerInbox} from './owner-inbox.mjs';
 import {bindingFields} from './review/contracts.mjs';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -93,7 +93,7 @@ export class Dispatcher {
    if(!config.beta||reviewed.status!=='ready_to_integrate')return reviewed;
    // The durable verdict can replay after this particular candidate has landed or been superseded.
    const current=c.getTask(reviewed.id);
-   if(current.status!=='ready_to_integrate'||current.reviewAcceptance?.ticketId!==i.ticketId)return reviewed;
+   if(current.reviewAcceptance?.ticketId!==i.ticketId||!integrationBinding(c.store.get('goal',current.goalId),current))return reviewed;
    return {...reviewed,nextAction:{tool:'owner_action_context',arguments:{goalId:reviewed.goalId,taskId:reviewed.id},
     instructions:'Read the reviewed candidate. With owner confirmation, pass candidate.binding as expectedIntegrationBinding to task_integrate.'}};
   });

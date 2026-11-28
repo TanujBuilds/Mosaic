@@ -45,7 +45,7 @@ async function fixture(t,beta,{api=false}={}) {
  const goal=await mutate('goal_activate',{goalId:draft.goalId,hash:draft.hash});
  const task=await mutate('task_submit',{goalId:goal.id,task:{submissionId:'value',kind:'coding',actor:'deepseek',objective:'Set src/value.mjs to 42',acceptance:['Value is 42'],permissions:{readPaths:['src/','checks/'],writePaths:[file],checks:['value-check']}}});
  const operation=async(name,input,key)=>{const op=await mutate(name,input,key);await d.whenIdle();const result=await invoke('operation_get',{operationId:op.id});assert.equal(result.status,'completed',result.error);return result.result;};
- return {root,repo,file,goal,task,calls,baseUrl,outsideMarker,invoke,mutate,operation,current:()=>c,worker:()=>worker,waitIdle:()=>d.whenIdle(),recover:()=>d.recoverOperations(owner),restart:async(nextBeta=beta)=>{await d.whenIdle();c.releaseWorker(owner);c.close();beta=nextBeta;connect();}};
+ return {root,repo,file,goal,task,manifest,calls,baseUrl,outsideMarker,invoke,mutate,operation,current:()=>c,worker:()=>worker,waitIdle:()=>d.whenIdle(),recover:()=>d.recoverOperations(owner),restart:async(nextBeta=beta)=>{await d.whenIdle();c.releaseWorker(owner);c.close();beta=nextBeta;connect();}};
 }
 async function candidate(f){for(let n=0;n<12;n++){const task=await f.invoke('task_get',{taskId:f.task.id});if(task.status==='awaiting_review')return task;assert.ok(['queued','running'].includes(task.status),JSON.stringify(task));await f.worker().tick();}assert.fail('Candidate did not finish within bounded fixture');}
 async function row(f){const inbox=await f.invoke('review_inbox',{goalId:f.goal.id,limit:5});return (inbox.items??inbox.tasks??inbox.entries??inbox)[0];}
@@ -108,6 +108,20 @@ for(const beta of [false,true])test(`common host review composes actual checks, 
   await assert.rejects(f.mutate('task_integrate',{...integrate,feedback:'Changed feedback'},'integrate'),/Exact owner integration binding is required/);
   assert.equal(f.current().store.events(0,1000).filter(e=>e.type==='task.integrated'&&e.task_id===f.task.id).length,1);
  }
+});
+
+test('an old verdict has no integration handoff between goal revision and task rebind',async t=>{
+ const f=await fixture(t,true);await candidate(f);
+ const item=await row(f),ticket=await f.mutate('review_reserve',binding(item));
+ const input={...binding(item),ticketId:ticket.ticketId,verdict:{decision:'accept',feedback:'Reviewed',findings:[]}};
+ const {nextAction,...receipt}=await f.mutate('review_submit',input,'review-before-revision');
+ assert.equal(nextAction.tool,'owner_action_context');
+ const revision=await f.mutate('goal_revision_prepare',{goalId:f.goal.id,expectedHash:f.goal.hash,
+  manifest:{...f.manifest,reviewPolicy:f.goal.manifest.reviewPolicy,acceptance:['Value is 42','Record the reviewed result']}});
+ await f.mutate('goal_revision_activate',{revisionId:revision.id,hash:revision.hash});
+ assert.equal((await f.invoke('task_get',{taskId:f.task.id})).status,'ready_to_integrate');
+ assert.equal((await f.invoke(nextAction.tool,nextAction.arguments)).candidate,undefined);
+ assert.deepEqual(await f.mutate('review_submit',input,'review-before-revision'),receipt);
 });
 
 test('portable startup completes a pending integration authorized before binding was required',async t=>{
