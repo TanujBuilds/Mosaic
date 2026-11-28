@@ -1,4 +1,4 @@
-import {actionContext,controlBinding,ownerGoalView,ownerInbox} from './owner-inbox.mjs';
+import {actionContext,controlBinding,ownerGoalView,ownerInbox,savedDelivery} from './owner-inbox.mjs';
 import {bindingFields} from './review/contracts.mjs';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -99,7 +99,7 @@ export class Dispatcher {
    ['task_integration_repair','repair','Supervised inverse of a saved failed import; preserve evidence and return the same task to its remaining correction budget.',{reason:str},['reason']],
    ['task_integrate','accept',config.beta?'Integrate a reviewed candidate after owner confirmation. Read owner_action_context with goalId and taskId first. On completion tell the user integration.branch and integration.commit together in chat.':'Main operator integrates a reviewed, checked candidate.',{feedback:str,expectedIntegrationBinding:config.beta?{...str,description:'For a new integration, copy candidate.binding from the live owner_action_context for this goal and task. After a stale-binding failure, refresh the lookup. Stop on expiry or a missing candidate. After an authorized resume, confirm the returned candidate again. Every new attempt after a terminal failure needs a new idempotencyKey, even for identical arguments. The original key replays the saved operation.'}:str},['feedback']],
    ['task_takeover','takeover','Transfer verified quiescent worker edits. For a fresh Codex-only task use native_start with candidate_v1.',{reason:str,layout:{...str,enum:['candidate_v1']},registration:registrationSchema},['reason']],
-   ['native_start','startNative','Start or resume Codex-only coding with layout candidate_v1. Keep the implementation chat and candidate for corrections. On a new correction start inspect operation_get for correctionContext, including the objective, changed files and check or review feedback. Omitted layout preserves legacy behavior.',{layout:{...str,enum:['candidate_v1']},registration:registrationSchema},[]],
+   ['native_start','startNative','Start or resume Codex-only coding with layout candidate_v1. Keep the implementation chat and candidate for corrections. Read operation_get with view handoff for the checkout and correctionContext, including the objective, changed files and check or review feedback. Omitted layout preserves legacy behavior.',{layout:{...str,enum:['candidate_v1']},registration:registrationSchema},[]],
    ['native_finish','finishNative','Host confirms editing ended; validate/checkpoint candidate_v1 for separate main review.',{summary:str},['summary']],
    ['native_release','releaseNative','Main host confirms native editing stopped and preserves partial files; reported stop alone is insufficient.',{reason:str},['reason']]
   ])add(name,description,{taskId:str,...extra},['taskId',...required],true,(i,k)=>{
@@ -128,11 +128,18 @@ export class Dispatcher {
   }
   add('native_text_start','Start native Codex consult or maintenance. A DeepSeek handoff requires a reason and verified quiescence.',{taskId:str,reason:str},['taskId'],true,(i,k)=>c.startNativeText(i,k));
   add('native_text_finish','Record a native Codex consult or finalized protected learning result under its original task.',{taskId:str,content:str},['taskId','content'],true,(i,k)=>c.finishNativeText(i,k));
-  add('operation_get','Inspect a long operation. After integration, report the delivery branch and commit together in chat.',{operationId:str},['operationId'],false,i=>{
+  add('operation_get','Inspect a long operation. Use view handoff for a compact native start or integration receipt. After integration, report the delivery branch and commit together in chat.',{operationId:str,view:{...str,enum:['handoff']}},['operationId'],false,i=>{
    const operation=c.store.get('operation',i.operationId),task=operation.result;
-   const receipt=operation.status==='completed' && operation.name==='task_integrate' && task?.status==='accepted' && task.integration;
-   return {...(receipt?.branch?{delivery:{branch:receipt.branch,commit:receipt.commit}}:{}),...operation,
-    observerCursor:Number(c.store.db.prepare('SELECT COALESCE(MAX(seq),0) AS n FROM events').get().n)};
+   const cursor=Number(c.store.db.prepare('SELECT COALESCE(MAX(seq),0) AS n FROM events').get().n);
+   const integrated=operation.status==='completed' && operation.name==='task_integrate' && task?.status==='accepted';
+   const delivery=integrated?savedDelivery(task.integration?.branch?null:c.store.get('goal',task.goalId),task):null;
+   if(i.view==='handoff' && ['native_start','task_integrate'].includes(operation.name)){
+    const {id,name,status,error}=operation;
+    return {id,name,status,observerCursor:cursor,...(error?{error}:{}),...(delivery?{delivery}:{}),
+     ...(name==='native_start'&&status==='completed'?{taskId:task.id,worktree:task.native.worktree,
+      ...(task.correctionContext?{correctionContext:task.correctionContext}:{})}:{})};
+   }
+   return {...(delivery?{delivery}:{}),...operation,observerCursor:cursor};
   });
   add('questions_list','List unresolved task questions.',{goalId:str},[],false,i=>c.store.all('task').filter(t=>(!i.goalId||t.goalId===i.goalId)&&['awaiting_supervisor','awaiting_user'].includes(t.status)).map(t=>({taskId:t.id,goalId:t.goalId,status:t.status,question:t.questions.at(-1)})));
   add('question_answer','Answer within scope; DeepSeek-only requires a user answer.',{taskId:str,answer:str,expectedQuestionId:str,expectedGoalHash:str,responder:{...str,enum:['user','codex']}},['taskId','answer','responder'],true,(i,k)=>c.answer(i,k));

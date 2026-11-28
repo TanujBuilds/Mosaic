@@ -6,6 +6,7 @@ import { Agents } from './agents.mjs';
 import { Journal } from '../project/journal.mjs';
 import { Workspace } from '../project/workspace.mjs';
 import { git } from '../project/process.mjs';
+import {summarizeChecks} from './repair-feedback.mjs';
 import { digest, text } from './contracts.mjs';
 import {readBehavioralFileModes,behavioralModeHash} from './behavioral-validation.mjs';
 import {capacitySnapshot,writeScopeWait} from './scheduling/capacity.mjs';
@@ -23,27 +24,74 @@ function correctionCount(journal) {
   journal.events.filter(event => event.type === 'native.check_correction').length;
 }
 
-// The compact handoff is rebuilt from the approved generation and its journal.
+// Reserve independent space for each part so long diagnostics cannot crowd out the request.
+function handoffPreview() {
+ const truncated=new Set();
+ const bytes=value=>Buffer.byteLength(JSON.stringify(value));
+ function string(field,value,limit) {
+  if(bytes(value)<=limit)return value;
+  truncated.add(field);
+  // Each UTF-16 code unit costs at most six bytes when JSON-escaped.
+  return value.slice(0,Math.floor((limit-2)/6)).replace(/[\uD800-\uDBFF]$/u,'');
+ }
+ function list(field,items,limit,preview=value=>value) {
+  let remaining=limit-2;
+  const result=[];
+  for(const item of items){
+   const value=preview(item),size=bytes(value)+1;
+   if(size>remaining){truncated.add(field);break;}
+   remaining-=size;result.push(value);
+  }
+  return result;
+ }
+ return {string,list,truncated};
+}
+
 function correctionContext(task,goal,journal,store) {
- const {native}=task;
- const ticketId=task.feedback.at(-1)?.ticketId;
- const ticket=ticketId && store.get('review_ticket',ticketId);
- const review=ticket?.status==='completed' && ticket.verdict?.decision==='revise' &&
+ const {native}=task,feedback=task.feedback.at(-1);
+ const ticket=feedback?.ticketId && store.get('review_ticket',feedback.ticketId);
+ const reviewed=ticket?.status==='completed' && ticket.verdict?.decision==='revise' &&
   ticket.binding.goalHash===goal.hash && ticket.binding.generation===native.generation &&
-  ticket.taskId===task.id ? ticket.verdict : null;
- const receipt=journal.last('native.checks');
- const failed=receipt?.round===native.round ? receipt.checks.filter(check=>!check.passed) : [];
- if(!review && !failed.length)return null;
- const baseline=journal.last('workspace.created')?.snapshot??{};
- const adopted=journal.last('native.adopted')?.snapshot??{};
- const changedFiles=[...new Set([...Object.keys(baseline),...Object.keys(adopted)])]
-  .filter(file=>baseline[file]!==adopted[file]);
- return {taskId:task.id,goalVersion:task.goalVersion,round:native.round,worktree:native.worktree,
-  objective:task.spec.objective,acceptance:task.spec.acceptance,deadline:task.deadline,
-  changedFiles,...(review?{previousCommit:native.commit,previousSummary:task.result?.summary,
-   review:{feedback:review.feedback,findings:review.findings}}:{}),
-  ...(failed.length?{failedChecks:failed.map(check=>({id:check.id,code:check.code,
-   output:[check.stderr,check.stdout].filter(Boolean).join('\n').slice(0,1200)}))}:{})};
+  ticket.savedCandidateIdentity.native?.commit===native.commit && ticket.taskId===task.id;
+ const priorFailure=task.integrationFailures?.at(-1);
+ const repaired=feedback?.kind==='integration_check' && priorFailure?.candidateCommit===native.commit && !!native.commit;
+ const checked=journal.events.findLast(event=>event.type==='native.checks' && event.data.round===native.round);
+ const failed=checked?.data.checks.some(check=>!check.passed);
+ if(!reviewed && !repaired && !failed)return null;
+
+ const preview=handoffPreview(),previous=repaired?priorFailure.result:task.result;
+ let paths=previous?.changes?.map(change=>change.path)??[];
+ if(failed){
+  // A newer interrupted finish may already have saved an adoption without a check receipt.
+  const adopted=journal.events.findLast(event=>event.sequence<checked.sequence && event.type==='native.adopted' && event.data.round===native.round)?.data.snapshot;
+  const baseline=journal.last('workspace.created')?.snapshot;
+  if(adopted && baseline)paths=[...new Set([...Object.keys(baseline),...Object.keys(adopted)])].filter(file=>baseline[file]!==adopted[file]);
+ }
+ const context={taskId:task.id,goalVersion:task.goalVersion,round:native.round,worktree:native.worktree,
+  objective:preview.string('objective',task.spec.objective,2048),
+  acceptance:preview.list('acceptance',task.spec.acceptance,3072,v=>preview.string('acceptance',v,1024)),
+  deadline:task.deadline,changedFiles:preview.list('changedFiles',paths,2048)};
+ if(reviewed||repaired){
+  context.previousCommit=native.commit;
+  if(previous?.summary)context.previousSummary=preview.string('previousSummary',previous.summary,1024);
+ }
+ if(reviewed){
+  const {feedback,findings}=ticket.verdict;
+  context.review={feedback:preview.string('review.feedback',feedback,2048),
+   findings:preview.list('review.findings',findings,4096,f=>({...f,message:preview.string('review.findings',f.message,1024)}))};
+ }
+ function diagnostics(checks,attempt,key,field){
+  const evidence=summarizeChecks(checks,{attempt,evidenceKey:key});
+  if(evidence.omittedChecks||evidence.checks.some(check=>check.truncated))preview.truncated.add(field);
+  return preview.list(field,evidence.checks,3072,check=>({id:check.id,code:check.exitCode,output:[check.stderr,check.stdout].filter(Boolean).join('\n')}));
+ }
+ if(repaired)context.integrationFailure={checks:diagnostics(priorFailure.receipt.checks,null,priorFailure.importKey,'integrationFailure')};
+ if(failed){
+  context.checkAttempt=checked.data.attempt??1;
+  context.failedChecks=diagnostics(checked.data.checks,context.checkAttempt,checked.sequence,'failedChecks');
+ }
+ if(preview.truncated.size)context.truncatedFields=[...preview.truncated];
+ return context;
 }
 
 // Called under the candidate journal lock. The original pin and every correction

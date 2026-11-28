@@ -34,11 +34,11 @@ function currentIntegration(c,goal,task){
  return {binding};
 }
 
-function savedDelivery(goal,task){
+export function savedDelivery(goal,task){
  const receipt=task.integration;
  if(task.status!=='accepted'||!receipt?.commit)return null;
  // Earlier releases stored the destination on the goal; match its registered checkout.
- const branch=receipt.branch??(receipt.worktree&&receipt.worktree===goal.integration?.worktree?goal.integration.branch:null);
+ const branch=receipt.branch??(receipt.worktree&&receipt.worktree===goal?.integration?.worktree?goal.integration.branch:null);
  return branch?{branch,commit:receipt.commit}:null;
 }
 
