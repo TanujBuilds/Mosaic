@@ -9,12 +9,13 @@ import {fileURLToPath} from 'node:url';
 const guide = fileURLToPath(new URL('../distribution/onboarding/guide.sh', import.meta.url));
 const mac = process.platform === 'darwin';
 const portable = mac || process.platform === 'linux';
+const fixtureVersion = '0.1.0-beta.917';
 const terminal = String.raw`
 import errno, json, os, pty, select, signal, sys, time
 answers = json.loads(sys.argv[1])
 pid, fd = pty.fork()
 if pid == 0:
-    os.execv('/bin/sh', ['/bin/sh', sys.argv[2]])
+    os.execv('/bin/sh', ['/bin/sh', sys.argv[2], sys.argv[3]])
 output = bytearray()
 offset = 0
 deadline = time.monotonic() + 12
@@ -45,7 +46,7 @@ async function fixture(t, {state = 'saved', gitReady = true, skipGit = false, id
   t.after(() => rm(dir, {recursive: true, force: true}));
   const home = path.join(dir, "User's home");
   const launcher = path.join(home, '.local/bin/mosaic');
-  const runtime = path.join(home, 'Library/Application Support/Mosaic Beta/versions/0.1.0-beta.240/runtime');
+  const runtime = path.join(home, 'Library/Application Support/Mosaic Beta/versions', fixtureVersion, 'runtime');
   const stage = path.join(dir, 'staging area');
   const setupState = path.join(home, 'setup-state');
   const trace = path.join(dir, 'trace');
@@ -128,8 +129,8 @@ esac
   }
   if (!skipGit) await repo(cwd, true);
   function invoke(answers, override = {}) {
-    const command = answers === null ? ['/bin/sh', [script]] :
-      ['/usr/bin/python3', ['-c', terminal, JSON.stringify(answers), script]];
+    const command = answers === null ? ['/bin/sh', [script, fixtureVersion]] :
+      ['/usr/bin/python3', ['-c', terminal, JSON.stringify(answers), script, fixtureVersion]];
     const child = spawn(...command, {cwd, env: {...env, ...override}, stdio: ['ignore', 'pipe', 'pipe']});
     return new Promise((resolve, reject) => {
       let output = '';

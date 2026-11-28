@@ -21,8 +21,8 @@ my $archive_sha = '630198a9c2e3c036fb34560db9d390ff4a27e98a640e0091113557b2612fc
 my $archive_bytes = 86320506;
 my $manifest_sha = '59e51cb5f6e043de1d44eb04292e8b4142ba0ac50a05cbbcfffd52006a39bae4';
 my $content_sha = 'fcc3fb020634109680130785350a7437803cbece9881fb7d8676e904dccbd5a6';
-my $guide_revision = 'e78611bbd2ad3f92ddd1a4ed84308158a90f5224';
-my $guide_sha = '2b49a550158f3cc98d8e68186a623e484026017deb4846769c70f4a78fc9ff92';
+my $guide_revision = 'a68faa571e133e89dbdb4f1a79330c9d8522bc81';
+my $guide_sha = 'f451bf6c7515a1157522faed4f585e93a6ba731f6ce4a338400db4c302f122c8';
 my $helper_sha = 'e132fceb1b4b0ea25cec4796f2f65d0dc7ed7b2a3afe8541b90c458975811ec8';
 my $resources = "https://raw.githubusercontent.com/TanujBuilds/Mosaic/$guide_revision/distribution/onboarding";
 my $rerun = 'curl -fsSL https://raw.githubusercontent.com/TanujBuilds/Mosaic/main/install.sh | /bin/sh';
@@ -330,7 +330,7 @@ sub run {
         print "Mosaic Beta $version is already installed. Continuing setup…\n";
     }
     undef $cache_lock;
-    my $result = child_status(system('/bin/sh', "$stage/guide.sh"));
+    my $result = child_status(system('/bin/sh', "$stage/guide.sh", $version));
     print STDERR "Resume the guided setup with:\n  $rerun\n" if $result;
     return $result;
 }

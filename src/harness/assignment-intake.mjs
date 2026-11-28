@@ -223,7 +223,15 @@ async function resolveAssignment(raw, c, {legacy=false}={}) {
     manifest.project.checks = checks;
   }
   let expectedHash;
-  try { expectedHash = digest(legacy?c.goalManifest(manifest,undefined,{historic:true}):c.goalManifest(c.reviewPreparation(manifest,{portable:true}))); }
+  try {
+    const prepared = legacy ? c.goalManifest(manifest, undefined, {historic:true}) : c.goalManifest(c.reviewPreparation(manifest, {portable:true}));
+    if (c.beta && prepared.reviewPolicy) {
+      const limits = prepared.limits;
+      if (limits.reviewAgentRuns === 0) issues.push(issue('review_budget_required', 'limits.reviewAgentRuns', 'This workflow needs an independent review before integration. Propose at least one review run in the draft, or stop if the owner requested zero.'));
+      if (limits.taskLimits?.coding?.reviews === 0) issues.push(issue('review_budget_required', 'limits.taskLimits.coding.reviews', 'Allow at least one coding review in the draft to deliver a reviewed commit. Keep an explicit zero limit until the owner changes it.'));
+    }
+    expectedHash = digest(prepared);
+  }
   catch { return { issues: [issue('invalid_manifest', 'manifest', 'Check the remaining fields against the coding goal manifest contract.')] }; }
   for (const name of ['readPaths', 'writePaths']) {
     for (const [index, scope] of raw.project[name].entries()) {

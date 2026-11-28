@@ -101,6 +101,7 @@ printf 'ORIGINAL INSTALLER\\n'
     const guide = `#!/bin/sh
 set -eu
 test -t 0 && test -t 1
+test "$1" = ${quote(version)}
 test -f "${'$'}{0%/*}/host.mjs"
 test "$PWD" = ${quote(work)}
 test "$HOME" = ${quote(home)}

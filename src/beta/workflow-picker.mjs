@@ -19,7 +19,7 @@ export const pickerInstructions = [
   'Use their explicit mode, then a related active goal’s pinned mode, then an explicitly owner-saved project preference. Continue an active goal directly. An explicit change of mode on active work requires the supported transition or a separate approved goal.',
   'If no mode is known, omit mode. Never infer a mode from the task, the host, or the absence of a worker.',
   'If choose_workflow returns choice_required, present its question and choices once using the host’s native choice control when available, otherwise in chat. Wait for the answer and pass the selected mode. On cancellation stop.',
-  'If setup_required is returned, explain how to connect a worker or let the user choose app-only. After selection, keep the original project and request. Use assignment_prepare for a new draft. When the user gives task limits, put seconds, attempts, modelCalls, reviews and questions in limits.taskLimits.coding. Use one stable submission ID and key for a retry of the same request. When preparation returns prepared, show that saved draft and wait for approval. Read the exact checks with goal_get if needed.',
+  'If setup_required is returned, explain how to connect a worker or let the user choose app-only. After selection, keep the original project and request. Use assignment_prepare for a new draft. For a reviewed first commit, propose at least one independent review in limits.reviewAgentRuns and one coding review per task. Allow two of each if the draft includes a correction and re-review. Keep explicit user limits. When the user gives task limits, put seconds, attempts, modelCalls, reviews and questions in limits.taskLimits.coding. Use one stable submission ID and key for a retry of the same request. When preparation returns prepared, show that saved draft and wait for approval. Read the exact checks with goal_get if needed.',
 ].join(' ');
 
 function workflowChoices(host, worker) {
@@ -48,7 +48,7 @@ export async function chooseWorkflow(input, request, {readSettings, readPreset})
       ? {status: 'setup_required', mode, label: choice.label, source,
         next: 'Connect an API worker in Mosaic setup, then continue this task with the chosen workflow. You can also choose ' + host + ' only.'}
       : {status: 'selected', mode, label: choice.label, source,
-        next: 'Inspect the current project and call assignment_prepare with an idempotencyKey and a manifest. Include submissionId, objective, acceptance (a list), the selected mode, project (repo, readPaths, writePaths, checks), and limits (hours, maxTasks, reviewAgentRuns). For each check use an object such as {"id":"tests","argv":["node","--test"]} with the actual command from this project. Show the resulting draft for approval.'};
+        next: 'Inspect the current project and call assignment_prepare with an idempotencyKey and a manifest. Include submissionId, objective, acceptance (a list), the selected mode, project (repo, readPaths, writePaths, checks), and limits (hours, maxTasks, reviewAgentRuns). For a reviewed first task, budget at least one independent review before asking the owner to approve the draft. For each check use an object such as {"id":"tests","argv":["node","--test"]} with the actual command from this project. Show the resulting draft for approval.'};
   };
   if (input.mode !== undefined) return selected(input.mode, 'host_context');
   let presetNotice = '';
