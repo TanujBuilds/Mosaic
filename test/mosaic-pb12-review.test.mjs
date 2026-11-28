@@ -34,6 +34,18 @@ async function fixture(t,{beta=false,mode='codex_only',selectedHost='cursor',rev
  }};
 }
 
+test('Codex receives reusable review guidance with the exact bound candidate', async t => {
+ const f=await fixture(t,{selectedHost:'codex'});
+ const {goal}=await f.candidate();
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const ticket=await f.c.reviewService.reserve(binding,'codex-review');
+ assert.match(ticket.reviewInstructions,/protected checks/i);
+ assert.match(ticket.reviewInstructions,/counterexample/i);
+ assert.ok(ticket.evidence.files.some(file=>file.content==='candidate\n'));
+ assert.deepEqual(ticket.binding,binding);
+ assert.deepEqual(await f.c.reviewService.reserve(binding,'codex-review'),ticket);
+});
+
 async function acceptPrivateReview(f,goal){
  const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
  const ticket=await f.c.reviewService.reserve(binding,'reserve');
