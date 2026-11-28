@@ -9,6 +9,7 @@ import {Integration} from '../src/harness/integration.mjs';
 import {normalizeReviewPolicy,normalizeVerdict} from '../src/harness/review/contracts.mjs';
 import {normalizeGoal,digest} from '../src/harness/contracts.mjs';
 import {git} from '../src/project/process.mjs';
+import {actionContext} from '../src/harness/owner-inbox.mjs';
 import {Journal} from '../src/project/journal.mjs';
 import {Workspace} from '../src/project/workspace.mjs';
 
@@ -46,6 +47,27 @@ test('Codex receives reusable review guidance with the exact bound candidate', a
  assert.deepEqual(await f.c.reviewService.reserve(binding,'codex-review'),ticket);
 });
 
+test('review correction carries the checked candidate and exact feedback into a new start',async t=>{
+ const f=await fixture(t,{beta:true});
+ const {goal,task}=await f.candidate();
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const ticket=await f.c.reviewService.reserve(binding,'review');
+ const findings=[{path:'file.txt',line:1,message:'Keep the trailing newline'}];
+ await f.c.reviewService.submit({...binding,ticketId:ticket.ticketId,verdict:{decision:'revise',feedback:'Fix the ending',findings}},'revise');
+ const restart=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'round-two');
+ const context=restart.correctionContext;
+ assert.equal(context.objective,task.spec.objective);
+ assert.deepEqual(context.acceptance,task.spec.acceptance);
+ assert.equal(context.previousSummary,'Changed fixture');
+ assert.deepEqual(context.changedFiles,['file.txt']);
+ assert.deepEqual(context.review.findings,findings);
+ assert.equal(context.review.feedback,'Fix the ending');
+ assert.equal(context.worktree,task.native.worktree);
+ assert.equal(context.previousCommit,task.native.commit);
+ assert.equal(restart.deadline,task.deadline);
+ assert.equal(await readFile(path.join(context.worktree,'file.txt'),'utf8'),'candidate\n');
+});
+
 async function acceptPrivateReview(f,goal){
  const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
  const ticket=await f.c.reviewService.reserve(binding,'reserve');
@@ -74,6 +96,9 @@ for (const historical of [false,true]) test(`corrected native finish uses fresh 
  }
  await assert.rejects(finish('bad'),/Native checks failed.*Correct the files in this candidate/);
  if (historical) t.mock.restoreAll();
+ const resumed=await f.integration.startNative({taskId:started.id,layout:'candidate_v1'},'inspect-failure');
+ assert.deepEqual(resumed.correctionContext.failedChecks,[{id:'unit',code:1,output:'fixture check'}]);
+ assert.equal(resumed.correctionContext.worktree,started.native.worktree);
  await assert.rejects(finish('duplicate'),/correct it before retrying/);
  if (historical) {
   await writeFile(file,'corrected candidate');
@@ -96,6 +121,11 @@ for (const historical of [false,true]) test(`corrected native finish uses fresh 
  const accepted = await f.integration.accept(input,'integrate');
  assert.equal((await f.integration.accept(input,'replay')).integration.commit,accepted.integration.commit);
  assert.equal(accepted.reviews,1);
+ const branch=await git(accepted.integration.worktree,'branch','--show-current');
+ const delivery={branch,commit:accepted.integration.commit};
+ assert.equal(await git(accepted.integration.worktree,'rev-parse','refs/heads/'+branch),delivery.commit);
+ assert.equal(accepted.integration.branch,branch);
+ assert.deepEqual(actionContext(f.c,{goalId:goal.id,taskId:accepted.id}).delivery,delivery);
  assert.equal(await readFile(path.join(accepted.integration.worktree,'file.txt'),'utf8'),historical?'corrected candidate':'first candidate');
 });
 

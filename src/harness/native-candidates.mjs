@@ -23,6 +23,29 @@ function correctionCount(journal) {
   journal.events.filter(event => event.type === 'native.check_correction').length;
 }
 
+// The compact handoff is rebuilt from the approved generation and its journal.
+function correctionContext(task,goal,journal,store) {
+ const {native}=task;
+ const ticketId=task.feedback.at(-1)?.ticketId;
+ const ticket=ticketId && store.get('review_ticket',ticketId);
+ const review=ticket?.status==='completed' && ticket.verdict?.decision==='revise' &&
+  ticket.binding.goalHash===goal.hash && ticket.binding.generation===native.generation &&
+  ticket.taskId===task.id ? ticket.verdict : null;
+ const receipt=journal.last('native.checks');
+ const failed=receipt?.round===native.round ? receipt.checks.filter(check=>!check.passed) : [];
+ if(!review && !failed.length)return null;
+ const baseline=journal.last('workspace.created')?.snapshot??{};
+ const adopted=journal.last('native.adopted')?.snapshot??{};
+ const changedFiles=[...new Set([...Object.keys(baseline),...Object.keys(adopted)])]
+  .filter(file=>baseline[file]!==adopted[file]);
+ return {taskId:task.id,goalVersion:task.goalVersion,round:native.round,worktree:native.worktree,
+  objective:task.spec.objective,acceptance:task.spec.acceptance,deadline:task.deadline,
+  changedFiles,...(review?{previousCommit:native.commit,previousSummary:task.result?.summary,
+   review:{feedback:review.feedback,findings:review.findings}}:{}),
+  ...(failed.length?{failedChecks:failed.map(check=>({id:check.id,code:check.code,
+   output:[check.stderr,check.stdout].filter(Boolean).join('\n').slice(0,1200)}))}:{})};
+}
+
 // Called under the candidate journal lock. The original pin and every correction
 // remain immutable, including round-one pins and receipts from earlier releases.
 async function reserveCheckInput(journal, task, binding, checks) {
@@ -127,7 +150,9 @@ export class NativeCandidates {
     current.native={...current.native,worktree:target.workspace.root,branch:target.workspace.branch,status:'active'};
     this.c.store.put('task',current);this.c.learning.pin(t.id);this.c.emit('task.native_started',g.id,t.id,{layout:'candidate_v1',baseCommit:base,worktree:target.workspace.root});
    });
-   return this.c.getTask(t.id);
+   const started=this.c.getTask(t.id);
+   const correction=correctionContext(started,g,target.journal,this.c.store);
+   return correction?{correctionContext:correction,...started}:started;
   }catch(error){if(t.native.transfer){this.c.store.tx(()=>{const current=this.c.getTask(t.id);if(current.native.generationId===t.native.generationId&&current.native.status==='starting'){current.status='blocked';current.native.status='generation_blocked';current.native.writerActive=false;current.reason=error.message;this.c.store.put('task',current);}});}throw error;}finally{await release();}
   }finally{await unlockLifecycle();}
  }
@@ -192,7 +217,7 @@ export class NativeCandidates {
     if(!binding || !conclusiveCheckFailure(results,target.manifest.permissions.checks))throw Error('Native checks failed');
     const failedIds=results.filter(check=>!check.passed).map(check=>check.id).join(', ');
     const remaining=t.spec.limits.attempts-t.attempts-t.native.round-correctionCount(journal);
-    const next=remaining>0?'Correct the files in this candidate and submit it for checks again.':'The approved check attempts have been used.';
+    const next=remaining>0?'Correct the files in this candidate and submit it for checks again. For saved check details, call native_start on this task with candidate_v1 and a new key.':'The approved check attempts have been used.';
     throw Error('Native checks failed ('+failedIds+'). '+next);
    }
    this.assertWriter(t);
