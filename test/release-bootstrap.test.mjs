@@ -9,7 +9,7 @@ import {promisify} from 'node:util';
 
 const exec = promisify(execFile);
 const source = await readFile(new URL('../install.sh', import.meta.url), 'utf8');
-const version = '0.1.0-beta.259';
+const version = '0.1.0-beta.261';
 const stem = `mosaic-beta-${version}-darwin-arm64`;
 const sha = data => createHash('sha256').update(data).digest('hex');
 const quote = value => "'" + value.replaceAll("'", "'\"'\"'") + "'";
@@ -147,7 +147,7 @@ fs.writeFileSync(arg('--output'), mode.full ? archive : archive.subarray(offset,
         archive_sha:sha(bytes), manifest_sha:sha(manifest(version)), guide_sha:sha(guide), helper_sha:sha('fixture helper\n'),
         guide_revision:'a'.repeat(40), content_sha:contentHash, curl
     })) script = replacePin(script, name, value);
-    script = replaceOnce(script, 'my $archive_bytes = 86325073;', 'my $archive_bytes = ' + bytes.length + ';');
+    script = replaceOnce(script, 'my $archive_bytes = 86325412;', 'my $archive_bytes = ' + bytes.length + ';');
     script = replaceOnce(script, '$offset + 4 * 1024 * 1024 - 1', '$offset + 256 - 1');
     script = replaceOnce(script, "DIR => '/private/tmp'", "DIR => '" + stage + "'");
     script = replaceOnce(script, 'sleep $attempt;', 'sleep 0;');
@@ -185,9 +185,9 @@ test('official installer binds the published archive and immutable onboarding fi
         const local = await readFile(new URL('../distribution/onboarding/' + file, import.meta.url));
         assert.ok(source.includes(`my $${key} = '${sha(local)}';`), file + ' must match the published pin');
     }
-    assert.match(source, /12249e5a5b4c79a6c6a3b0d1b6adaad67b25761b495bfcadbd56ceceb76a9f35/);
-    assert.match(source, /my \$archive_bytes = 86325073;/);
-    assert.match(source, /d7617ef05702ab07db36457922abb4d928d792b0a447fb975f93f26fa96c5ae6/);
+    assert.match(source, /9749000516fd8e8e674c76282427992782062c331655ce1160210cf3ffbc3828/);
+    assert.match(source, /my \$archive_bytes = 86325412;/);
+    assert.match(source, /a65d35f41722f87797e40bd19253827fcf3dbe1d92c96a75195237ee3be4bf4c/);
     assert.match(source, /my \$resources = "https:\/\/raw\.githubusercontent\.com\/TanujBuilds\/Mosaic\/\$guide_revision\/distribution\/onboarding"/);
 });
 test('a piped fresh install runs the original package and guide in a terminal; a rerun skips the archive', async t => {

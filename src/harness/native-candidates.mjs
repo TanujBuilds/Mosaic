@@ -78,7 +78,8 @@ function correctionContext(task,goal,journal,store) {
  const context={taskId:task.id,goalVersion:task.goalVersion,round:native.round,worktree:native.worktree,
   objective:preview.string('objective',task.spec.objective,2048),
   acceptance:preview.list('acceptance',task.spec.acceptance,3072,v=>preview.string('acceptance',v,1024)),
-  deadline:task.deadline,changedFiles:preview.list('changedFiles',paths,2048)};
+  deadline:task.deadline,changedFiles:preview.list('changedFiles',paths,2048),
+  checksToRerun:preview.list('checksToRerun',native.manifest.permissions.checks,1024,check=>check.id)};
  if(reviewed||repaired){
   context.previousCommit=native.commit;
   if(previous?.summary)context.previousSummary=preview.string('previousSummary',previous.summary,1024);

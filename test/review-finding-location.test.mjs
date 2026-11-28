@@ -32,6 +32,38 @@ test('preserves previously valid numeric suffix decisions and exact literal appr
   assert.deepEqual(finding(path + ':7', {}, permissions), {path: file, line: 12, message: 'Column 7: Wrong total'});
 });
 
+test('a numeric filename can have a line when it is the approved file', () => {
+  const path = 'src/invoice:2024';
+  const expected = {path, line: 12, message: 'Wrong total'};
+  for (const permissions of [{readPaths: [path]}, {writePaths: [path]}]) {
+    assert.deepEqual(finding(path + ':12', {}, permissions), expected);
+    assert.deepEqual(finding(path + ':12', {line: 12}, permissions), expected);
+    assert.deepEqual(finding(path + ':12:3', {}, permissions), {...expected, message: 'Column 3: Wrong total'});
+    assert.deepEqual(finding(path, {line: 12}, permissions), expected);
+    assert.throws(() => finding(path + ':12', {line: 3}, permissions), /line/i);
+    assert.throws(() => finding(path + ':9007199254740992', {}, permissions), /line/i);
+  }
+  assert.throws(() => finding(path + ':12', {}, {readPaths: ['src/unrelated']}), /scope/);
+  for (const readPaths of [['src/'], ['src/', path], ['src/invoice', path]]) {
+    assert.deepEqual(finding(path + ':12', {}, {readPaths}), {
+      path: 'src/invoice', line: 2024, message: 'Column 12: Wrong total',
+    });
+  }
+});
+
+test('a structured line can disambiguate two approved filename interpretations', () => {
+  const path = 'src/invoice:2024';
+  const permissions = {readPaths: ['src/'], writePaths: [path]};
+  assert.deepEqual(finding(path + ':12', {line: 12}, permissions), {
+    path, line: 12, message: 'Wrong total',
+  });
+  assert.deepEqual(finding(path + ':12', {line: 2024}, permissions), {
+    path: 'src/invoice', line: 2024, message: 'Column 12: Wrong total',
+  });
+  assert.throws(() => finding(path + ':12', {line: 9}, permissions), /line/i);
+  assert.throws(() => finding(path + ':12', {line: 12}, {readPaths: ['src/']}), /line/i);
+});
+
 test('accepts inline locations from reviewers and preserves structured findings', () => {
   const expected = {path: file, line: 12, message: 'Wrong total'};
   assert.deepEqual(finding(file + ':12'), expected);

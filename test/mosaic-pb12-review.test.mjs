@@ -52,6 +52,7 @@ test('Codex receives reusable review guidance with the exact bound candidate', a
 
 test('review correction carries the checked candidate and exact feedback into a new start',async t=>{
  const f=await fixture(t,{beta:true});
+ f.project.checks.push({id:'existing-behavior',argv:[process.execPath,'check.mjs'],timeoutMs:1000});
  const {goal,task}=await f.candidate();
  const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
  const ticket=await f.c.reviewService.reserve(binding,'review');
@@ -67,6 +68,7 @@ test('review correction carries the checked candidate and exact feedback into a 
  assert.equal(context.review.feedback,'Fix the ending');
  assert.equal(context.worktree,task.native.worktree);
  assert.equal(context.previousCommit,task.native.commit);
+ assert.deepEqual(context.checksToRerun,['unit','existing-behavior']);
  assert.equal(restart.deadline,task.deadline);
  assert.equal(await readFile(path.join(context.worktree,'file.txt'),'utf8'),'candidate\n');
 });
@@ -243,6 +245,7 @@ for (const historical of [false,true]) test(`corrected native finish uses fresh 
  const resumed=await f.integration.startNative({taskId:started.id,layout:'candidate_v1'},'inspect-failure');
  assert.deepEqual(resumed.correctionContext.failedChecks,[{id:'unit',code:1,output:'fixture check'}]);
  assert.equal(resumed.correctionContext.worktree,started.native.worktree);
+ assert.deepEqual(resumed.correctionContext.checksToRerun,['unit']);
  await assert.rejects(finish('duplicate'),/correct it before retrying/);
  if (historical) {
   await writeFile(file,'corrected candidate');
