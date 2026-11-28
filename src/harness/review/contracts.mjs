@@ -32,7 +32,8 @@ export function normalizeVerdict(raw,{writePaths,readPaths}={}){
   const scopes=[...(readPaths??[]),...(writePaths??[])];
   let path=relativePath(f.path),line=f.line,message=f.message;
   text(message,'review finding message',2000);
-  const citation=!scopes.includes(path)&&/^(.+?):([1-9]\d*)(?::([1-9]\d*))?$/.exec(path);
+  // A location suffix must leave a filename. Match the whole path to preserve saved verdict hashes.
+  const citation=!scopes.includes(path)&&/^(.+?)(?<!\/):([1-9]\d*)(?::([1-9]\d*))?$/.exec(path);
   if(citation){
    path=relativePath(citation[1]);
    const citedLine=Number(citation[2]);
