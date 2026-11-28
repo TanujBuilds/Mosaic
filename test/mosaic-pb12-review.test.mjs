@@ -138,10 +138,17 @@ test('a matching manifest hash on a new approval cannot carry the old review',as
  goals.activateRevision({revisionId:revision.id,hash:revision.hash},'activate-v2');goals.rebind({taskId:task.id},'rebind');
  const start=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'on-v2');
  assert.equal(start.goalVersion,2);assert.equal(start.correctionContext,undefined);
+ const d=new Dispatcher({c:f.c,worker:{integration:f.integration},config:{beta:true}});
+ const old={...start,correctionContext:{goalVersion:2,review:{feedback:'stale version-one feedback'}}};
+ f.c.store.put('operation',{id:'start-on-255',name:'native_start',status:'completed',result:old});
+ const compact=await d.invoke('operation_get',{operationId:'start-on-255',view:'handoff'});
+ assert.equal(compact.worktree,start.native.worktree);assert.equal(compact.correctionContext,undefined);
+ assert.deepEqual((await d.invoke('operation_get',{operationId:'start-on-255'})).result,old);
 });
 
-test('failed check handoff records an executable-bit-only change',async t=>{
+for(const fileMode of [true,false])test('failed check records a mode-only change with core.filemode='+fileMode,async t=>{
  const f=await fixture(t,{beta:true}),{started,file,finish}=await activeCandidate(f);
+ await git(started.native.worktree,'config','core.filemode',String(fileMode));
  await chmod(file,0o755);f.setChecks(false);await assert.rejects(finish('mode-failed'),/Native checks failed/);
  const retry=await f.integration.startNative({taskId:started.id,layout:'candidate_v1'},'mode-retry');
  assert.deepEqual(retry.correctionContext.changedFiles,['file.txt']);
