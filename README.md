@@ -1,10 +1,10 @@
 # Mosaic
 
-Mosaic coordinates bounded coding work between your coding app and an existing model API. You describe the outcome, review the scope, checks and limits, and keep one record of the plan, implementation, review and corrections.
+Mosaic helps you take a request in your project chat through checks, independent review and a Git commit. With Codex-only, your signed-in Codex handles implementation and review. You can also connect a model API to delegate implementation.
 
 ## Install Mosaic on an Apple Silicon Mac
 
-On an Apple Silicon Mac running macOS 26 or later, paste this line into Terminal from any folder. It installs the [Mosaic Beta .244 release](https://github.com/TanujBuilds/Mosaic/releases/tag/v0.1.0-beta.244) for your Mac account and guides you to your first coding task.
+On an Apple Silicon Mac running macOS 26 or later, paste this line into Terminal from any folder. It installs the [Mosaic Beta .245 release](https://github.com/TanujBuilds/Mosaic/releases/tag/v0.1.0-beta.245) for your Mac account and guides you to your first coding task.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/TanujBuilds/Mosaic/main/install.sh | /bin/sh
@@ -18,7 +18,7 @@ If setup looks connected but your chat cannot start a task, ask “Which Mosaic 
 
 The project-chat workflow uses a local MCP connection to the coding app on your Mac. For a project you usually discuss in ChatGPT, open its local folder in Codex or Claude Code and connect Mosaic there. Ordinary ChatGPT conversations do not load this local bridge.
 
-To pick up after an interruption, run the same install command again. [Read the installer](install.sh) · [Release downloads](https://github.com/TanujBuilds/Mosaic/releases/tag/v0.1.0-beta.244)
+To pick up after an interruption, run the same install command again. [Read the installer](install.sh) · [Release downloads](https://github.com/TanujBuilds/Mosaic/releases/tag/v0.1.0-beta.245)
 
 ## Try the source
 
