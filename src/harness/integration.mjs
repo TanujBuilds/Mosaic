@@ -410,12 +410,11 @@ export class Integration {
   const verifyBinding=current=>{
    const binding=current.status==='accepted'?current.integration?.ownerActionBinding:integrationBinding(this.c.store.get('goal',current.goalId),current);
    if(input.expectedIntegrationBinding!==undefined&&input.expectedIntegrationBinding!==binding)
-    throw Error('Reviewed candidate or goal changed. Refresh the inbox.');
+    throw Error('Reviewed candidate or goal changed. Read owner_action_context with goalId and taskId. If a current candidate is returned, confirm it with the owner and use its binding with a fresh idempotencyKey.');
   };
-  verifyBinding(t);
-  if(t.status==='accepted'&&t.integration)return t;
-  this.c.liveGoal(g);
+  if(t.status==='accepted'&&t.integration){verifyBinding(t);return t;}
   this.c.liveTask(t);
+  verifyBinding(t);
   if(!['awaiting_review','ready_to_integrate'].includes(t.status))throw Error('Candidate is not ready for integration');
   if(!g.manifest.reviewPolicy&&g.manifest.mode.review==='legacy'&&t.legacyDecision?.decision!=='accept')throw Error('Passing legacy review required');
   if(g.manifest.reviewPolicy)await this.c.reviewService.assertCandidate(t);

@@ -602,7 +602,10 @@ test('S9 a new functional repair record cannot extend the original task deadline
   await f.until(task => task.status === 'stopped');
   f.restart();
   f.setTime(boundary.deadline + 1);
-  f.c.control({ taskId: f.task.id, action: 'resume' }, 'resume-deadline-fixture');
+  assert.throws(
+    () => f.c.control({ taskId: f.task.id, action: 'resume' }, 'resume-deadline-fixture'),
+    /Original task deadline exceeded/,
+  );
   const expired = await f.until(task => task.status === 'partial');
 
   assert.match(expired.reason, /original deadline/i);

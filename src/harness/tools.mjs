@@ -74,7 +74,7 @@ export class Dispatcher {
   add('artifacts_list','List only saved allowlisted artifacts with checksums; no arbitrary paths.',{taskId:str},['taskId'],false,i=>this.artifacts.list(i.taskId));
   if(config.beta)add('owner_inbox','List up to 50 saved owner decisions and handoffs without dispatching work.',{goalId:str,itemId:str},[],false,i=>ownerInbox(c,i));
   if(config.beta)add('owner_goal_view','Inspect a compact saved goal with scopes, limits and assignment status.',{goalId:str},['goalId'],false,i=>ownerGoalView(c,i.goalId));
-  if(config.beta)add('owner_action_context','Inspect exact operator scope and saved evidence for one decision.',{goalId:str,taskId:str},['goalId'],false,i=>actionContext(c,i));
+  if(config.beta)add('owner_action_context','Inspect the scope and saved evidence for an owner decision. For integration, pass both goalId and taskId. candidate.binding identifies the saved reviewed candidate. Integration rechecks current state and deadlines. Stop if the lookup fails or returns no candidate.',{goalId:str,taskId:str},['goalId'],false,i=>actionContext(c,i));
   add('observer_snapshot','Read bounded model/task/agent overviews. No execution controls.',{goalId:str,actor:{...str,enum:['codex','deepseek']}},[],false,i=>this.observer.snapshot(i));
   add('observer_timeline','Read chronological activity with a durable scan cursor; captured and reported provenance are explicit.',{goalId:str,actor:{...str,enum:['codex','deepseek']},after:number,recent:bool,limit:{...number,minimum:1,maximum:200}},[],false,i=>this.observer.timeline(i));
   add('observer_current_activity','Read goal activity timestamps within a bounded chronological scan. Returns a cursor for resuming current-project selection.',{after:number},[],false,i=>this.observer.currentActivity(i));
@@ -88,7 +88,7 @@ export class Dispatcher {
   const reviewVerdict={type:'object',properties:{decision:{...str,enum:['accept','revise']},feedback:{...str,maxLength:16384},findings:{type:'array',items:reviewFinding,maxItems:50}},required:['decision','feedback','findings'],additionalProperties:false};
   add('review_inbox','Pull a bounded durable review inbox with the recipient, file paths and check output sizes for the bound candidate. A closed host is not automatically awakened.',{goalId:str,cursor:str,limit:{...number,minimum:1,maximum:20}},[],false,i=>c.reviewService.inbox(i));
   add('review_reserve','Reserve a review of the exact candidate, protected checks and approved rubric. Show the owner the bound inbox disclosure before reserving evidence that the coding app may send to its cloud service.',reviewBindingSchema,bindingFields,true,(i,k)=>c.reviewService.reserve(i,k));
-  add('review_submit','Submit a structured verdict for the exact reserved candidate. This does not integrate code.',{...reviewBindingSchema,ticketId:str,verdict:reviewVerdict},[...bindingFields,'ticketId','verdict'],true,(i,k)=>c.reviewService.submit(i,k));
+  add('review_submit',config.beta?'Submit the verdict for the reserved candidate. When the owner wants to integrate accepted work, read owner_action_context with goalId and taskId. If the lookup succeeds and returns a candidate, confirm that exact candidate with the owner and pass candidate.binding as expectedIntegrationBinding to task_integrate. Otherwise stop.':'Submit a structured verdict for the exact reserved candidate. This does not integrate code.',{...reviewBindingSchema,ticketId:str,verdict:reviewVerdict},[...bindingFields,'ticketId','verdict'],true,(i,k)=>c.reviewService.submit(i,k));
   add('task_review','Main Codex records a bounded review decision.',{taskId:str,decision:{...str,enum:['accept','revise']},feedback:str},['taskId','decision','feedback'],true,(i,k)=>c.review(i,k));
   const modelSchema={type:'object',properties:{requested:{anyOf:[str,{type:'null'}]},resolved:{anyOf:[str,{type:'null'}]}},additionalProperties:false},registrationProperties={version:{...number,enum:[1]},taskId:str,hostAgentId:{anyOf:[str,{type:'null'}]},hostId:{...str,enum:['codex','claude-code','cursor','antigravity']},role:{...str,enum:['implementer','explorer','reviewer','supervisor']},actor:{...str,enum:['codex','deepseek']},model:modelSchema},registrationSchema={type:'object',properties:registrationProperties,required:['version','taskId','role','actor'],additionalProperties:false};
   add('agent_register','Register managed host correlation and model metadata. Roles are cooperative and do not grant execution authority.',registrationProperties,['version','taskId','role','actor'],true,(i,k)=>this.agents.register(i,k));
@@ -97,9 +97,9 @@ export class Dispatcher {
   add('help_link','Link an existing ordinary helper assignment to a live supervisor question; helper must be accepted before the answer resumes its parent.',{version:{...number,enum:[1]},taskId:str,questionId:str,helperTaskId:str,reason:str},['version','taskId','questionId','helperTaskId','reason'],true,(i,k)=>this.agents.linkHelp(i,k));
   for(const [name,method,description,extra,required]of [
    ['task_integration_repair','repair','Supervised inverse of a saved failed import; preserve evidence and return the same task to its remaining correction budget.',{reason:str},['reason']],
-   ['task_integrate','accept',config.beta?'Integrate a reviewed candidate after owner confirmation of the exact integration binding from owner_action_context.':'Main operator integrates a reviewed, checked candidate.',{feedback:str,expectedIntegrationBinding:str},['feedback']],
-   ['task_takeover','takeover','Transfer verified quiescent worker edits; candidate_v1 keeps the worker checkout frozen.',{reason:str,layout:{...str,enum:['candidate_v1']},registration:registrationSchema},['reason']],
-   ['native_start','startNative','Reserve native ownership. Explicit candidate_v1 isolates this task; omitted layout preserves legacy behavior.',{layout:{...str,enum:['candidate_v1']},registration:registrationSchema},[]],
+   ['task_integrate','accept',config.beta?'Integrate a reviewed candidate after owner confirmation. Read owner_action_context with goalId and taskId first.':'Main operator integrates a reviewed, checked candidate.',{feedback:str,expectedIntegrationBinding:config.beta?{...str,description:'For a new integration, copy candidate.binding from the live owner_action_context for this goal and task. After a stale-binding failure, refresh the lookup. Stop on expiry or a missing candidate. After an authorized resume, confirm the returned candidate again. Every new attempt after a terminal failure needs a new idempotencyKey, even for identical arguments. The original key replays the saved operation.'}:str},['feedback']],
+   ['task_takeover','takeover','Transfer verified quiescent worker edits. For a fresh Codex-only task use native_start with candidate_v1.',{reason:str,layout:{...str,enum:['candidate_v1']},registration:registrationSchema},['reason']],
+   ['native_start','startNative','Start a fresh Codex-only coding task with layout candidate_v1. Inspect operation_get for the candidate checkout. Omitted layout preserves legacy behavior.',{layout:{...str,enum:['candidate_v1']},registration:registrationSchema},[]],
    ['native_finish','finishNative','Host confirms editing ended; validate/checkpoint candidate_v1 for separate main review.',{summary:str},['summary']],
    ['native_release','releaseNative','Main host confirms native editing stopped and preserves partial files; reported stop alone is insufficient.',{reason:str},['reason']]
   ])add(name,description,{taskId:str,...extra},['taskId',...required],true,(i,k)=>{
@@ -107,10 +107,16 @@ export class Dispatcher {
     // Let an exact operation from an older release recover under its saved
     // command. Store.command still verifies the original key and complete input.
     const saved=c.store.db.prepare('SELECT hash FROM commands WHERE key=?').get(k);
-    if(saved?.hash!==digest({op:'operation.launch',name,input:i}))throw Error('Exact owner integration binding is required. Refresh the owner action context.');
+    if(saved?.hash!==digest({op:'operation.launch',name,input:i}))throw Error('Exact owner integration binding is required. Call owner_action_context with goalId and taskId, stop if no eligible candidate is returned, otherwise confirm the returned candidate with the owner and pass candidate.binding as expectedIntegrationBinding.');
    }
    return this.launch(name,i,k,()=>this.worker.integration[method](i,`effect-${k}`));
   });
+  if(config.beta){
+   // New MCP calls require owner confirmation. The dispatcher also accepts an
+   // exact pre-binding command replay, verified against its persisted hash above.
+   const integrate=this.definitions.get('task_integrate');
+   integrate.discoverySchema={...integrate.inputSchema,required:[...integrate.inputSchema.required,'expectedIntegrationBinding']};
+  }
   if(!config.beta){
   const reviewCommon={taskId:str,candidateHash:str,rubricHash:str},selector={type:'object',properties:{source_id:str,text_sha256:str,start:number,end:number},required:['source_id','text_sha256','start','end'],additionalProperties:false},finding={type:'object',properties:{unit:str,code:{...str,enum:['missing_context','cross_alternative_attribution','unsupported_premise','lost_condition','unsupported_claim','material_omission','contradiction','other']},message:{...str,maxLength:2000},evidence:{type:'array',items:selector,maxItems:10}},required:['unit','code','message','evidence'],additionalProperties:false};
   add('research_review','Reserve independent review before native dispatch, or submit a bound whole-report verdict. Launches no inference.',{...reviewCommon,action:{...str,enum:['reserve','submit']},ticketId:str,decision:{...str,enum:['accept','revise','reject']},findings:{type:'array',items:finding,maxItems:50},coverage:{type:'array',items:str,maxItems:1000}},['taskId','action','candidateHash','rubricHash'],true,(i,k)=>this.launch('research_review',i,k,()=>this.worker.adapters.research.review(i,`effect-${k}`)));
@@ -155,7 +161,7 @@ export class Dispatcher {
   for(const [name,method,extra]of [['learning_evaluate','evaluate',{}],['learning_promote','promote',{}],['learning_quarantine','quarantine',{reason:str}],['learning_rollback','rollback',{}]])add(name,'Manage a versioned lesson without changing executable authority.',{lessonId:str,...extra},['lessonId',...Object.keys(extra)],true,(i,k)=>method==='quarantine'?c.learning[method](i.lessonId,i.reason,k):c.learning[method](i.lessonId,k));
   add('events_wait','Wait at most30 seconds for durable events.',{after:number,timeoutMs:{...number,maximum:30000}},[],false,async i=>{const end=Date.now()+(i.timeoutMs??0);let events;do{events=c.store.events(i.after??0,200);if(events.length||Date.now()>=end)break;await delay(Math.min(250,end-Date.now()));}while(true);return {events,cursor:events.at(-1)?.seq??i.after??0};});
  }
- tools(){return [...this.definitions.values()].map(({fn,mutating,...tool})=>tool);}
+ tools(){return [...this.definitions.values()].map(({fn,mutating,discoverySchema,...tool})=>discoverySchema?{...tool,inputSchema:discoverySchema}:tool);}
  async recoverOperations(owner){
   const lease=this.c.store.get('lease','coordinator');if(lease.token!==owner||lease.pid!==process.pid)throw Error('Current worker lease required for operation recovery');
   const allowed=new Set(['task_review_evidence_retry','overnight_preflight','task_integration_repair','task_integrate','task_takeover','native_start','native_finish','native_release','research_start','research_action','research_reconcile','research_review']);

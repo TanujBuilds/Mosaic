@@ -4,7 +4,7 @@ Mosaic helps you take a request in your project chat through checks, independent
 
 ## Install Mosaic on an Apple Silicon Mac
 
-On an Apple Silicon Mac running macOS 26 or later, paste this line into Terminal from any folder. It installs the [Mosaic Beta .245 release](https://github.com/TanujBuilds/Mosaic/releases/tag/v0.1.0-beta.245) for your Mac account and guides you to your first coding task.
+On an Apple Silicon Mac running macOS 26 or later, paste this line into Terminal from any folder. It installs the [Mosaic Beta .251 release](https://github.com/TanujBuilds/Mosaic/releases/tag/v0.1.0-beta.251) for your Mac account and guides you to your first coding task.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/TanujBuilds/Mosaic/main/install.sh | /bin/sh
@@ -13,6 +13,7 @@ curl -fsSL https://raw.githubusercontent.com/TanujBuilds/Mosaic/main/install.sh 
 1. **Install.** Mosaic verifies the download and brings its own Node runtime. If Git needs Apple’s Command Line Tools, the guide offers to open the macOS installer and waits while you finish.
 2. **Connect.** Choose your coding app and, if you want it to delegate work, a local model server or hosted provider. Setup collects provider keys privately. Follow the guide in your chosen app to confirm it can call Mosaic.
 3. **Start in your project chat.** Open your Git project in the connected coding app and say “Use Mosaic to fix the failing test.” Your app opens a workflow picker or asks you to choose in chat. In Codex, you can skip the picker by saying “Use Mosaic with Codex only to fix the failing test.” Review the proposed changes, checks and limits, then approve the work in the same conversation. The Terminal guide can also prepare a first task from a local project or public GitHub URL.
+4. **Find your commit.** After review, say “Land the reviewed change and tell me the Git branch and commit.” Open that commit with `git show <commit>` in your project. If you reopen Codex after a pause, ask “Resume my reviewed Mosaic task and land it if it’s still current.” An expired task keeps its original deadline.
 
 If you have uncommitted work and want Mosaic to start from your last commit, run `git worktree add --detach ../mosaic-clean HEAD` in your project. Use an unused folder name, then open that folder in Codex. Your edits stay in the original project.
 
@@ -20,7 +21,7 @@ If setup looks connected but your chat cannot start a task, ask “Which Mosaic 
 
 The project-chat workflow uses a local MCP connection to the coding app on your Mac. For a project you usually discuss in ChatGPT, open its local folder in Codex or Claude Code and connect Mosaic there. Ordinary ChatGPT conversations do not load this local bridge.
 
-To pick up after an interruption, run the same install command again. [Read the installer](install.sh) · [Release downloads](https://github.com/TanujBuilds/Mosaic/releases/tag/v0.1.0-beta.245)
+To pick up after an interruption, run the same install command again. [Read the installer](install.sh) · [Release downloads](https://github.com/TanujBuilds/Mosaic/releases/tag/v0.1.0-beta.251)
 
 ## Try the source
 
