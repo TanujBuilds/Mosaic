@@ -14,16 +14,16 @@ use File::Temp ();
 use JSON::PP ();
 use MIME::Base64 qw(encode_base64);
 
-my $version = '0.1.0-beta.240';
+my $version = '0.1.0-beta.242';
 my $stem = "mosaic-beta-$version-darwin-arm64";
 my $archive_url = "https://github.com/TanujBuilds/Mosaic/releases/download/v$version/$stem.tar.gz";
-my $archive_sha = 'f1775387bd7d1935d7712613255c68642164a1d910c72fa7c98e13c54861c1dd';
-my $archive_bytes = 86319202;
-my $manifest_sha = '915d045c5ec3db55f7bba390b7e5e35b5d3a326da534c8ac506ef82677d39aa4';
-my $content_sha = '13f628aa7beccd1c1fc337971a7a0ce17e083159128db9fe9518ff6719e91360';
+my $archive_sha = '82ed45e39c0c0a91afe6bed4c33b11c4b44850d5369ec8ca4e203afcdc65dcba';
+my $archive_bytes = 86320507;
+my $manifest_sha = '47dd8d3d51146575abce9e4a57f149ee8a6fd0aa8eaf59b17907583cdb4b06b8';
+my $content_sha = '6cb52a13b43eaed6685690250add919d4c4a3cb5b1c603c13ed8ff5474df2bcd';
 # The promotion helper fills this pin after checking the signed, stapled release.
 my $desktop_release = undef;
-my $guide_revision = 'a30b4097f89dc984602c8fc03e8c4906392741f4';
+my $guide_revision = '8d6a5205e3874c849d506bbf3d9066d16c4479ba';
 my $guide_sha = '2b49a550158f3cc98d8e68186a623e484026017deb4846769c70f4a78fc9ff92';
 my $helper_sha = 'e132fceb1b4b0ea25cec4796f2f65d0dc7ed7b2a3afe8541b90c458975811ec8';
 my $resources = "https://raw.githubusercontent.com/TanujBuilds/Mosaic/$guide_revision/distribution/onboarding";
