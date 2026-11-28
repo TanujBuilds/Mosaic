@@ -114,13 +114,18 @@ export async function readNativeHandoff(c,started){
   let live;
   try{live=c.liveTask(started);}catch{return null;}
   const current=live.native;
-  return prior?.layout==='candidate_v1' && live.status==='codex_active' && current?.writerActive &&
-   current.layout==='candidate_v1' && live.goalVersion===started.goalVersion && live.hash===started.hash &&
-   current.generationId===prior.generationId && current.generation===prior.generation && current.round===prior.round &&
-   current.worktree===prior.worktree ? live : null;
+  if(live.status!=='codex_active'||live.executionActor!=='codex'||live.owner||!prior?.worktree||
+     current?.worktree!==prior.worktree||live.goalVersion!==started.goalVersion||live.hash!==started.hash)return null;
+  if(prior.layout===undefined && current.layout===undefined){
+   const goal=c.store.get('goal',live.goalId);
+   return goal.integrationOwner===live.id && goal.integration?.worktree===current.worktree ? live : null;
+  }
+  return current.writerActive && prior.layout==='candidate_v1' && current.layout==='candidate_v1' &&
+   current.generationId===prior.generationId && current.generation===prior.generation && current.round===prior.round ? live : null;
  }
  const before=writer();
  if(!before)return unavailable;
+ if(before.native.layout===undefined)return {taskId:before.id,worktree:before.native.worktree};
  // Historical operations can contain context produced before approval-version checks existed.
  // Keep their full receipt immutable; the compact view always uses current bound evidence.
  const journal=await candidateJournal(c,before).load(),live=writer();
@@ -129,9 +134,8 @@ export async function readNativeHandoff(c,started){
  return {taskId:live.id,worktree:live.native.worktree,...(context?{correctionContext:context}:{})};
 }
 
-async function failedChangePaths(workspace,base,changes,modes,writePaths){
+async function checkedChangePaths(workspace,base,changes,modes,writePaths){
  const paths=new Set(changes.map(change=>change.path));
- if(!modes)return [...paths];
  // Git's working-tree diff can ignore the executable bit under core.filemode=false.
  // The protected check observed actual file modes, so compare those to the approved tree.
  const tree=await git(workspace.root,'ls-tree','-r','-z',base);
@@ -293,8 +297,11 @@ export class NativeCandidates {
    this.assertWriter(t);await this.frozen(t);
    const {workspace,journal}=target;
    // Validate the complete base diff before adopting any manual changes.
-   const snapshot=await workspace.snapshot(),reviewModes=g.manifest.reviewPolicy?await readBehavioralFileModes(workspace,Object.keys(snapshot)):null;
+   const snapshot=await workspace.snapshot(),observedModes=await readBehavioralFileModes(workspace,Object.keys(snapshot));
+   const reviewModes=g.manifest.reviewPolicy?observedModes:null;
    const changes=await this.i.changes(workspace,t.native.baseCommit,t.spec.permissions.writePaths);
+   // Scope errors must be repairable without consuming a protected-check reservation.
+   const changedFiles=await checkedChangePaths(workspace,t.native.baseCommit,changes,observedModes,t.spec.permissions.writePaths);
    // Also reject unexpected commits: manual file writes are allowed, arbitrary Git history is not.
    const expected=journal.last('stage.accepted')?.commit??t.native.baseCommit,head=await git(workspace.root,'rev-parse','HEAD');
    const stage=`native-${t.native.round}`;
@@ -311,10 +318,10 @@ export class NativeCandidates {
    const checkKey=attempt===1?stage:`${stage}-attempt-${attempt}`;
    const runner=this.i.checks(workspace,{goalId:g.id,taskId:t.id,operationKey:'native-finish:'+t.id}),sandbox=await runner.verify(this.i.signal),results=await runner.run(target.manifest.permissions.checks,checkKey,this.i.signal);
    await workspace.assertSnapshot(snapshot);
-   if(reviewModes&&behavioralModeHash(await readBehavioralFileModes(workspace,Object.keys(snapshot)))!==behavioralModeHash(reviewModes))throw Error('Candidate executable mode changed during checks');
+   if(behavioralModeHash(await readBehavioralFileModes(workspace,Object.keys(snapshot)))!==behavioralModeHash(observedModes))throw Error('Candidate executable mode changed during checks');
    await journal.append('native.checks',{round:t.native.round,...(binding?{attempt,binding}:{}),
     ...(!results.every(check=>check.passed)?{goalVersion:t.goalVersion,taskHash:t.hash,generation:t.native.generation,
-     changedFiles:await failedChangePaths(workspace,t.native.baseCommit,changes,reviewModes,t.spec.permissions.writePaths)}:{}),checks:results,sandbox});
+     changedFiles}:{}),checks:results,sandbox});
    if(!results.every(r=>r.passed)){
     if(!binding || !conclusiveCheckFailure(results,target.manifest.permissions.checks))throw Error('Native checks failed');
     const failedIds=results.filter(check=>!check.passed).map(check=>check.id).join(', ');

@@ -154,6 +154,45 @@ for(const fileMode of [true,false])test('failed check records a mode-only change
  assert.deepEqual(retry.correctionContext.changedFiles,['file.txt']);
 });
 
+test('mode scope rejection can be corrected before the first check reservation',async t=>{
+ const f=await fixture(t,{beta:true}),{started,file,finish}=await activeCandidate(f);
+ await git(started.native.worktree,'config','core.filemode','false');
+ const protectedFile=path.join(started.native.worktree,'check.mjs');
+ await writeFile(file,'accepted candidate');await chmod(protectedFile,0o755);f.setChecks(false);
+ await assert.rejects(finish('out-of-scope'),/outside approved scope/);
+ const before=(await f.integration.candidate(started)).journal;
+ assert.ok(!before.events.some(e=>e.data.key==='native-1/review-input'||e.type==='native.checks'));
+ await chmod(protectedFile,0o644);f.setChecks(true);
+ const finished=await finish('restored');
+ assert.equal(finished.status,'awaiting_review');assert.equal(finished.native.checkAttempts,1);
+ assert.equal(finished.deadline,started.deadline);
+});
+
+test('unversioned isolated candidate reports failed mode-only changes',async t=>{
+ const f=await fixture(t),g=f.c.prepareLegacyGoal(f.raw,'legacy');
+ assert.ok(!g.manifest.reviewPolicy);f.c.activateGoal({goalId:g.id,hash:g.hash},'activate');
+ const task=f.c.submitTask({goalId:g.id,submissionId:'legacy',kind:'coding',actor:'codex',objective:'Mode edit',acceptance:['Checked']},'t');
+ const started=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'s');
+ await git(started.native.worktree,'config','core.filemode','false');await chmod(path.join(started.native.worktree,'file.txt'),0o755);
+ f.setChecks(false);await assert.rejects(f.integration.finishNative({taskId:task.id,summary:'check'},'f'),/Native checks failed/);
+ const next=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'next');
+ assert.deepEqual(next.correctionContext.changedFiles,['file.txt']);
+});
+
+test('legacy compact handoff follows the live integration owner and preserves its original receipt',async t=>{
+ const f=await fixture(t),g=f.c.prepareLegacyGoal(f.raw,'legacy');f.c.activateGoal({goalId:g.id,hash:g.hash},'activate');
+ const task=f.c.submitTask({goalId:g.id,submissionId:'legacy',kind:'coding',actor:'codex',objective:'Edit file',acceptance:['Checked']},'t');
+ const d=new Dispatcher({c:f.c,worker:{integration:f.integration},config:{}});
+ const op=await d.invoke('native_start',{taskId:task.id,idempotencyKey:'legacy-start'});await d.whenIdle();
+ const get=()=>d.invoke('operation_get',{operationId:op.id,view:'handoff'});
+ const full=await d.invoke('operation_get',{operationId:op.id}),active=await get();
+ assert.equal(full.status,'completed',full.error);assert.equal(active.worktree,full.result.native.worktree);
+ await writeFile(path.join(active.worktree,'file.txt'),'checked');
+ await f.integration.finishNative({taskId:task.id,summary:'Delivered'},'finish');
+ const historical=await get();assert.ok(historical.handoffUnavailable);assert.ok(!('worktree' in historical));
+ assert.deepEqual((await d.invoke('operation_get',{operationId:op.id})).result,full.result);
+});
+
 async function acceptPrivateReview(f,goal){
  const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
  const ticket=await f.c.reviewService.reserve(binding,'reserve');
