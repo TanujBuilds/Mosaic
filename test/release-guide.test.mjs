@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 const guide = fileURLToPath(new URL('../distribution/onboarding/guide.sh', import.meta.url));
 const mac = process.platform === 'darwin';
 const portable = mac || process.platform === 'linux';
-const fixtureVersion = '0.1.0-beta.917';
+const fixtureVersion = '0.2.1-beta.917';
 const terminal = String.raw`
 import errno, json, os, pty, select, signal, sys, time
 answers = json.loads(sys.argv[1])

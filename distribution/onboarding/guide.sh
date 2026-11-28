@@ -39,13 +39,11 @@ stage=$(CDPATH= cd -P -- "$(/usr/bin/dirname -- "$0")" && pwd -P) ||
   stop 1 'The verified Mosaic setup files are unavailable.'
 launcher="$HOME/.local/bin/mosaic"
 version=${1:-}
-case "$version" in
-  0.1.0-beta.*) build=${version#0.1.0-beta.} ;;
-  *) stop 1 'Run the Mosaic installer to open the setup guide for your release.' ;;
-esac
-case "$build" in
-  ''|*[!0-9]*) stop 1 'The installer supplied an invalid beta version.' ;;
-esac
+# Keep the guide within the version directory selected by the verified bootstrap.
+/usr/bin/perl -e '
+  my $part = qr/(?:0|[1-9][0-9]{0,8})/;
+  exit($ARGV[0] =~ /\A$part\.$part\.$part(?:-beta\.$part)?\z/ ? 0 : 1);
+' -- "$version" || stop 1 'Run the Mosaic installer to open the setup guide for your release.'
 runtime="$HOME/Library/Application Support/Mosaic Beta/versions/$version/runtime"
 node="$runtime/bin/node"
 if [ ! -x "$launcher" ] || [ ! -x "$node" ] || [ ! -f "$stage/host.mjs" ]; then
