@@ -165,7 +165,7 @@ export async function main(args=process.argv.slice(2)){
   const tools=await invoke('tools_list').then(all=>all.filter(tool=>tool.name!=='service_stop')).catch(()=>null);
   const runningVersion=runningPackageVersion(import.meta.url,paths.versions);
   const {chooseWorkflow,pickerInstructions,pickerTool}=await import('./workflow-picker.mjs');
-  return startMcp({name:'mosaic-beta',instructions:pickerInstructions,tools:tools?[connectionTool,pickerTool,...tools]:[connectionTool],invoke:async(name,input,request)=>{
+  return startMcp({name:'mosaic-beta',instructions:pickerInstructions,tools:tools?[pickerTool,...tools,connectionTool]:[connectionTool],invoke:async(name,input,request)=>{
    if(name===connectionTool.name){
     const launcher=await installedLauncher(paths).catch(()=>null);
     const reachable=await invoke('registry_list',{}).then(()=>true,()=>false);
