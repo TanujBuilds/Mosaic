@@ -134,18 +134,33 @@ export async function readNativeHandoff(c,started){
  return {taskId:live.id,worktree:live.native.worktree,...(context?{correctionContext:context}:{})};
 }
 
-async function checkedChangePaths(workspace,base,changes,modes,writePaths){
+// Keep both argv and output bounded even if the baseline contains many unrelated files.
+function* modePathBatches(files){
+ let batch=[],bytes=0;
+ for(const file of files){
+  const size=Buffer.byteLength(file)+1;
+  if(batch.length && (bytes+size>64*1024 || batch.length>=1024)){
+   yield batch;batch=[];bytes=0;
+  }
+  batch.push(file);bytes+=size;
+ }
+ if(batch.length)yield batch;
+}
+
+export async function checkedChangePaths(workspace,base,changes,modes,writePaths){
  const paths=new Set(changes.map(change=>change.path));
  // Git's working-tree diff can ignore the executable bit under core.filemode=false.
- // The protected check observed actual file modes, so compare those to the approved tree.
- const tree=await git(workspace.root,'ls-tree','-r','-z',base);
- for(const entry of tree.split('\0')){
-  const tab=entry.indexOf('\t');
-  if(tab<0)continue;
-  const file=entry.slice(tab+1),mode=modes.get(file);
-  if(!mode||mode===entry.slice(0,6))continue;
-  if(protectedPath(file)||!matches(file,writePaths))throw Error('Candidate mode change outside approved scope');
-  paths.add(file);
+ // Read exact, literal tree entries for the paths whose modes the check will observe.
+ for(const batch of modePathBatches(modes.keys())){
+  const tree=await git(workspace.root,'ls-tree','-z',base,'--',...batch);
+  for(const entry of tree.split('\0')){
+   const tab=entry.indexOf('\t');
+   if(tab<0)continue;
+   const file=entry.slice(tab+1),mode=modes.get(file);
+   if(!mode||mode===entry.slice(0,6))continue;
+   if(protectedPath(file)||!matches(file,writePaths))throw Error('Candidate mode change outside approved scope');
+   paths.add(file);
+  }
  }
  return [...paths];
 }

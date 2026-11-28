@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
+import {execFileSync} from 'node:child_process';
+import {checkedChangePaths} from '../src/harness/native-candidates.mjs';
 import path from 'node:path';
 import {chmod,mkdtemp,mkdir,readFile,writeFile,rm,realpath} from 'node:fs/promises';
 import {Coordinator} from '../src/harness/coordinator.mjs';
@@ -154,6 +156,19 @@ for(const fileMode of [true,false])test('failed check records a mode-only change
  assert.deepEqual(retry.correctionContext.changedFiles,['file.txt']);
 });
 
+test('native mode comparison stays bounded on a large committed tree',async t=>{
+ const f=await fixture(t),cwd=f.project.repo;
+ const blob=await git(cwd,'rev-parse',f.project.baseCommit+':file.txt');
+ const files=Array.from({length:140000},(_,i)=>'file-'+String(i).padStart(6,'0')+'.mjs');
+ // No large checkout is needed. An unfiltered ls-tree of this real Git tree exceeds 8 MiB.
+ const entries=files.map(file=>'100644 blob '+blob+'\t'+file+'\n').join('');
+ assert.ok(Buffer.byteLength(entries)>8*1024*1024);
+ const base=execFileSync('git',['mktree','--missing'],{cwd,input:entries,encoding:'utf8'}).trim();
+ const modes=new Map(files.slice(-1100).map(file=>[file,'100644']));
+ const changed=files.at(-1);modes.set(changed,'100755');
+ assert.deepEqual(await checkedChangePaths({root:cwd},base,[],modes,[changed]),[changed]);
+});
+
 test('mode scope rejection can be corrected before the first check reservation',async t=>{
  const f=await fixture(t,{beta:true}),{started,file,finish}=await activeCandidate(f);
  await git(started.native.worktree,'config','core.filemode','false');
@@ -187,6 +202,10 @@ test('legacy compact handoff follows the live integration owner and preserves it
  const get=()=>d.invoke('operation_get',{operationId:op.id,view:'handoff'});
  const full=await d.invoke('operation_get',{operationId:op.id}),active=await get();
  assert.equal(full.status,'completed',full.error);assert.equal(active.worktree,full.result.native.worktree);
+ f.c.control({taskId:task.id,action:'pause'},'pause');
+ assert.ok((await get()).handoffUnavailable);assert.ok(!('worktree' in await get()));
+ f.c.control({taskId:task.id,action:'resume'},'resume');
+ assert.equal((await get()).worktree,active.worktree);
  await writeFile(path.join(active.worktree,'file.txt'),'checked');
  await f.integration.finishNative({taskId:task.id,summary:'Delivered'},'finish');
  const historical=await get();assert.ok(historical.handoffUnavailable);assert.ok(!('worktree' in historical));
