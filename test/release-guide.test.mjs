@@ -128,9 +128,9 @@ esac
       '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--allow-empty', '-m', 'fixture');
   }
   if (!skipGit) await repo(cwd, true);
-  function invoke(answers, override = {}) {
-    const command = answers === null ? ['/bin/sh', [script, fixtureVersion]] :
-      ['/usr/bin/python3', ['-c', terminal, JSON.stringify(answers), script, fixtureVersion]];
+  function invoke(answers, override = {}, version = fixtureVersion) {
+    const command = answers === null ? ['/bin/sh', [script, version]] :
+      ['/usr/bin/python3', ['-c', terminal, JSON.stringify(answers), script, version]];
     const child = spawn(...command, {cwd, env: {...env, ...override}, stdio: ['ignore', 'pipe', 'pipe']});
     return new Promise((resolve, reject) => {
       let output = '';
@@ -162,6 +162,16 @@ test('a connected user can go straight to project chat without preparing a termi
   completed(0, result);
   assert.match(result.output, /Use Mosaic to fix the failing test/);
   assert.equal(await result.trace, 'host\n');
+});
+
+test('a malformed bootstrap version stops before running project or host setup', {skip: !portable}, async t => {
+  const f = await fixture(t, {skipGit:true});
+  for (const version of ['../current', '0.2.1-beta.01', '1.2']) {
+    const result = await f.invoke([], {}, version);
+    completed(1, result);
+    assert.match(result.output, /Run the Mosaic installer/);
+    assert.equal(await result.trace, '');
+  }
 });
 
 for (const state of ['missing', 'incomplete', 'saved']) {

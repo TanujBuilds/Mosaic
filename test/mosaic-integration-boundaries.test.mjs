@@ -19,6 +19,7 @@ for (const mode of ['codex_only', 'deepseek_only']) {
     t.after(() => c.close());
     const dispatcher = new Dispatcher({c, config: {beta: true, environment: 'fixture'}});
     const manifest = assignment(repo, {mode});
+    if (mode === 'codex_only') manifest.limits.reviewAgentRuns = 1;
     const input = {manifest, idempotencyKey: 'beta-assignment'};
     const prepared = await dispatcher.invoke('assignment_prepare', input);
     assert.equal(prepared.status, 'prepared', JSON.stringify(prepared));
