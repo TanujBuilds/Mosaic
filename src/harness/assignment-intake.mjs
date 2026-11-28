@@ -1,3 +1,5 @@
+import {bindNativeCheckCommands} from './draft-checks.mjs';
+import {isNativeExecution, nativeRuntime} from './execution.mjs';
 import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { digest, goalDispatchInputSchema } from './contracts.mjs';
@@ -8,7 +10,7 @@ import { checkoutGit, repositoryGitMetadata } from '../project/git.mjs';
 
 export const assignmentManifestSchema = {
   type: 'object',
-  description: 'Full or partial coding goal manifest. Provide submissionId, objective, acceptance, explicit mode, project repo/readPaths/writePaths/checks, and limits hours/maxTasks/reviewAgentRuns. The exact checked-out base may be omitted. Check environment overrides are unsupported.',
+  description: 'Full or partial coding goal manifest. Provide submissionId, objective, acceptance, the selected mode, project repo/readPaths/writePaths/checks, and limits hours/maxTasks/reviewAgentRuns. Per-task attempts and reviews belong in limits.taskLimits.coding alongside seconds, modelCalls and questions. Each check takes a lowercase id and literal argv, e.g. {"id":"tests","argv":["node","--test"]}. Use the project’s actual command. The checked-out base may be omitted. Check environment overrides are unsupported.',
 };
 
 const versionsByMode = new Map([
@@ -211,6 +213,15 @@ async function resolveAssignment(raw, c, {legacy=false}={}) {
   if (issues.length) return { issues };
   const { repo, baseCommit } = checkout;
   const manifest = { ...raw, modeVersion: mode.version, project: { ...raw.project, repo, baseCommit } };
+  const executionPolicy = manifest.executionPolicy ?? c.executionPolicy;
+  if (!legacy && isNativeExecution({executionPolicy})) {
+    let executable;
+    try { executable = nativeRuntime(c.executionConfig, executionPolicy.runtimeFingerprint).runtime.executable; }
+    catch { return {issues: [issue('runtime_unavailable', 'project.checks', 'Run mosaic doctor to verify the installed protected-check runtime.')]}; }
+    const checks = bindNativeCheckCommands(manifest.project.checks, executable);
+    if (!checks) return {issues: [issue('unsupported_launcher', 'project.checks', 'Use a Node check such as node checks/verify.mjs. Mosaic binds its bundled Node executable before approval.')]};
+    manifest.project.checks = checks;
+  }
   let expectedHash;
   try { expectedHash = digest(legacy?c.goalManifest(manifest,undefined,{historic:true}):c.goalManifest(c.reviewPreparation(manifest,{portable:true}))); }
   catch { return { issues: [issue('invalid_manifest', 'manifest', 'Check the remaining fields against the coding goal manifest contract.')] }; }

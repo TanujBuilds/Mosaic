@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {normalizeVerdict} from '../src/harness/review/contracts.mjs';
+
+const file = 'src/invoice.mjs';
+const scope = {readPaths: ['src/'], writePaths: [file]};
+function finding(path, extra = {}, permissions = scope) {
+  const verdict = {decision: 'revise', feedback: 'Check the total.', findings: [{path, message: 'Wrong total', ...extra}]};
+  return normalizeVerdict(verdict, permissions).findings[0];
+}
+
+test('accepts inline locations from reviewers and preserves structured findings', () => {
+  const expected = {path: file, line: 12, message: 'Wrong total'};
+  assert.deepEqual(finding(file + ':12'), expected);
+  assert.deepEqual(finding(file, {line: 12}), expected);
+  assert.deepEqual(finding(file + ':12:3', {line: 12}), {...expected, message: 'Column 3: Wrong total'});
+  assert.deepEqual(finding(file), {path: file, message: 'Wrong total'});
+});
+
+test('enforces the approved path and validates locations after parsing', () => {
+  assert.throws(() => finding('other/invoice.mjs:12'), /scope/);
+  assert.throws(() => finding('src/../invoice.mjs:12'), /path/i);
+  assert.throws(() => finding(file + ':12', {line: 2}), /line/i);
+  assert.throws(() => finding(file + ':9007199254740992'), /line/i);
+  assert.throws(() => finding(file + ':12:9007199254740992'), /column/i);
+  assert.throws(() => finding(file + ':12:3', {message: '界'.repeat(1332)}), /message/i);
+});
+
+test('an explicitly approved literal filename takes precedence over citation syntax', () => {
+  const literal = file + ':12';
+  assert.deepEqual(finding(literal, {}, {readPaths: [literal]}), {path: literal, message: 'Wrong total'});
+});

@@ -28,6 +28,7 @@ mosaic host-preview --host ID  Preview a manual host registration; writes nothin
 mosaic mcp               Start the authenticated host MCP stdio bridge
 mosaic serve             Run the coordinator in the foreground (fixture or troubleshooting)
 mosaic uninstall         Remove owned beta bindings and retain evidence
+mosaic --version         Show the package this launcher runs
 mosaic --help            Show these commands
 `;
 
@@ -55,6 +56,11 @@ export async function main(args=process.argv.slice(2)){
  }
  const {currentHome,locations,jsonFile,saveJson,withLock}=await import('./files.mjs');
  const paths=locations(home??currentHome(),!!home),command=args.shift();
+ if(command==='--version' && !args.length){
+  const {runningPackageVersion}=await import('./hosts/connection-status.mjs');
+  process.stdout.write('Mosaic Beta '+(runningPackageVersion(import.meta.url,paths.versions)??'(source checkout)')+'\n');return;
+ }
+
  const runOwnerCommand=async(name,args,options={})=>{
   const commandArgs=[paths,args,options];
   if(name==='act')return (await import('./owner-actions.mjs')).runOwnerAction(...commandArgs);
@@ -93,7 +99,7 @@ export async function main(args=process.argv.slice(2)){
    configuration:settings?'saved':'selected for this guide',
    instructions:'shown above',
    connection,
-   nextAction:'Follow the registration steps in the selected app and check discovery and the registry_list tool result there.'
+   nextAction:'In your project chat, ask Mosaic to check its connection with connection_status. Compare the running version with mosaic --version in Terminal.'
   })+'\nStart a task in your coding app with:\n'+starter+'\n');
   return;
  }
@@ -112,7 +118,7 @@ export async function main(args=process.argv.slice(2)){
   const {readSettings,setup,setupComplete}=await import('./setup.mjs');
   if(command==='setup'||!await readSettings(paths)||!await setupComplete(paths)){
    if(!await setup(paths,{explicitCodex,settings}))process.exitCode=1;
-   else process.stdout.write('\nPrepare your first task with mosaic first-task, or try mosaic first-task --demo.\n');
+   else process.stdout.write('\nOpen your Git project in your connected coding app and say “Use Mosaic to fix the failing test.” For the Terminal guide, run mosaic first-task.\n');
    return;
   }
  }
@@ -152,9 +158,24 @@ export async function main(args=process.argv.slice(2)){
   const [{startMcp},{client},{readSettings},{hostConnectionIdentity,recordHostConnection}]=await Promise.all([
    import('../harness/mcp.mjs'),import('./client.mjs'),import('./settings.mjs'),import('./hosts/connection-evidence.mjs')
   ]);
-  const invoke=client(paths),identity=hostConnectionIdentity(await readSettings(paths));
-  const tools=(await invoke('tools_list')).filter(tool=>tool.name!=='service_stop');
-  return startMcp({name:'mosaic-beta',tools,invoke:async(name,input)=>{
+  const {connectionTool,connectionStatus,runningPackageVersion}=await import('./hosts/connection-status.mjs');
+  const {installedLauncher}=await import('./install.mjs');
+  const invoke=client(paths);
+  const identity=hostConnectionIdentity(await readSettings(paths).catch(()=>null));
+  const tools=await invoke('tools_list').then(all=>all.filter(tool=>tool.name!=='service_stop')).catch(()=>null);
+  const runningVersion=runningPackageVersion(import.meta.url,paths.versions);
+  const {chooseWorkflow,pickerInstructions,pickerTool}=await import('./workflow-picker.mjs');
+  return startMcp({name:'mosaic-beta',instructions:pickerInstructions,tools:tools?[connectionTool,pickerTool,...tools]:[connectionTool],invoke:async(name,input,request)=>{
+   if(name===connectionTool.name){
+    const launcher=await installedLauncher(paths).catch(()=>null);
+    const reachable=await invoke('registry_list',{}).then(()=>true,()=>false);
+    if(reachable)await recordHostConnection(paths,identity).catch(()=>{});
+    return connectionStatus({runningVersion,installedVersion:launcher?.bytes?launcher.receipt.version:null,reachable,toolsLoaded:tools!==null});
+   }
+   if(name===pickerTool.name)return chooseWorkflow(input,request,{
+    readSettings:()=>readSettings(paths),
+    readPreset:async repo=>(await import('./project-presets.mjs')).readProjectPreset(paths,repo)
+   });
    const result=await invoke(name,input);
    if(name==='registry_list')await recordHostConnection(paths,identity).catch(()=>{});
    return result;

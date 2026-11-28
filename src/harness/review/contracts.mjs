@@ -28,11 +28,26 @@ export function normalizeVerdict(raw,{writePaths,readPaths}={}){
  if(Buffer.byteLength(raw.feedback)>16384)throw Error('Review feedback exceeds 16 KiB');
  if(!Array.isArray(raw.findings)||raw.findings.length>50)throw Error('Invalid review findings');
  const findings=raw.findings.map(f=>{
-  keys(f,['path','line','message'],'review finding');relativePath(f.path);
-  if(secretPath(f.path)||(readPaths||writePaths)&&!matches(f.path,[...(readPaths??[]),...(writePaths??[])]))throw Error('Review finding path outside approved scope');
-  text(f.message,'review finding message',2000);if(Buffer.byteLength(f.message)>4000)throw Error('Review finding message too large');
-  if(Object.hasOwn(f,'line'))integer(f.line,'finding line',1,Number.MAX_SAFE_INTEGER);
-  return {path:f.path,...(Object.hasOwn(f,'line')?{line:f.line}:{}),message:f.message};
+  keys(f,['path','line','message'],'review finding');
+  const scopes=[...(readPaths??[]),...(writePaths??[])];
+  let path=relativePath(f.path),line=f.line,message=f.message;
+  text(message,'review finding message',2000);
+  const citation=!scopes.includes(path)&&/^(.+?):([1-9]\d*)(?::([1-9]\d*))?$/.exec(path);
+  if(citation){
+   path=relativePath(citation[1]);
+   const citedLine=Number(citation[2]);
+   integer(citedLine,'finding line',1,Number.MAX_SAFE_INTEGER);
+   if(Object.hasOwn(f,'line')&&line!==citedLine)throw Error('Conflicting review finding line');
+   line=citedLine;
+   if(citation[3]){
+    integer(Number(citation[3]),'finding column',1,Number.MAX_SAFE_INTEGER);
+    message='Column '+citation[3]+': '+message;
+   }
+  }
+  if(secretPath(path)||(readPaths||writePaths)&&!matches(path,scopes))throw Error('Review finding path outside approved scope');
+  text(message,'review finding message',2000);if(Buffer.byteLength(message)>4000)throw Error('Review finding message too large');
+  if(Object.hasOwn(f,'line')||citation)integer(line,'finding line',1,Number.MAX_SAFE_INTEGER);
+  return {path,...(line===undefined?{}:{line}),message};
  });
  return {decision:raw.decision,feedback:raw.feedback,findings};
 }
