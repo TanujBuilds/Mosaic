@@ -75,14 +75,15 @@ for(const beta of [false,true])test(`common host review composes actual checks, 
   const tools=await f.invoke('tools_list');
   assert.match(tools.find(tool=>tool.name==='review_submit').description,/owner_action_context with goalId and taskId.*candidate\.binding as expectedIntegrationBinding/);
   await assert.rejects(f.mutate('task_integrate',{taskId:f.task.id,feedback:'Missing the confirmed plan'}),/owner_action_context with goalId and taskId.*candidate\.binding as expectedIntegrationBinding/);
-  const {candidate}=await f.invoke('owner_action_context',{goalId:f.goal.id,taskId:f.task.id});
-  assert.deepEqual(candidate.changedFiles,[file]);
-  integrationBinding=candidate.binding;
   const stale=await f.mutate('task_integrate',{taskId:f.task.id,feedback:'Prior candidate',expectedIntegrationBinding:'0'.repeat(64)});
   await f.waitIdle();
   const failure=await f.invoke('operation_get',{operationId:stale.id});
   assert.equal(failure.status,'failed');
   assert.match(failure.error,/Reviewed candidate or goal changed/);
+  assert.match(tools.find(tool=>tool.name==='task_integrate').inputSchema.properties.expectedIntegrationBinding.description,/stale-binding failure.*new idempotencyKey/);
+  const {candidate}=await f.invoke('owner_action_context',{goalId:f.goal.id,taskId:f.task.id});
+  assert.deepEqual(candidate.changedFiles,[file]);
+  integrationBinding=candidate.binding;
   assert.equal((await f.invoke('outcomes_report',{goalId:f.goal.id})).counts.usefulAccepted,0);
  }
  const integrate={taskId:f.task.id,feedback:'Import reviewed candidate',...(integrationBinding?{expectedIntegrationBinding:integrationBinding}:{})};
