@@ -26,6 +26,14 @@ function inboxItem(kind,goal,task,detail,action=null,binding=null){
   detail:terminalText(detail).slice(0,500),action,binding};
 }
 
+function currentIntegration(c,goal,task){
+ // A saved candidate identity can outlive a deadline or an owner pause.
+ try{c.liveTask(task);}catch(error){return {reason:error.message};}
+ const binding=integrationBinding(goal,task);
+ if(binding&&goal.manifest.reviewPolicy)c.reviewService.assertAccepted(task);
+ return {binding};
+}
+
 export function actionContext(c,{goalId,taskId}){
  const goal=c.store.get('goal',goalId);
  const scope={id:goal.id,hash:goal.hash,version:goal.version,status:goal.status,deadline:goal.deadline,
@@ -37,9 +45,13 @@ export function actionContext(c,{goalId,taskId}){
  const question=task.questions?.at(-1);
  if(['awaiting_user','awaiting_supervisor'].includes(task.status)&&question)
   scope.question={id:question.id,text:question.text};
- const binding=integrationBinding(goal,task);
+ scope.taskObjective=task.spec.objective;
+ scope.taskStatus=task.status;
+ scope.taskDeadline=task.deadline;
+ if(task.status!=='ready_to_integrate'&&task.controlReturnStatus!=='ready_to_integrate')return scope;
+ const {binding,reason}=currentIntegration(c,goal,task);
+ if(reason)scope.integrationUnavailable=reason;
  if(binding){
-  if(goal.manifest.reviewPolicy)c.reviewService.assertAccepted(task);
   const {changes,newFiles,trackedPaths,diff}=task.result;
   const changedFiles=[...new Set([...(trackedPaths??[]),...[...(changes??[]),...(newFiles??[])].map(file=>file.path)])];
   scope.candidate={binding,permissions:task.spec.permissions,base:task.native?.baseCommit??task.result.baseCommit,
@@ -47,7 +59,6 @@ export function actionContext(c,{goalId,taskId}){
    checks:task.result.checks?.map(({id,passed,code})=>({id,passed,code})),
    review:task.reviewAcceptance??task.legacyDecision??task.feedback?.at(-1)};
  }
- scope.taskObjective=task.spec.objective;
  return scope;
 }
 
@@ -76,11 +87,10 @@ export function ownerInbox(c,{goalId=null,actor=null,itemId=null}={}){
    return inboxItem('question',goal,task,question?.text??'Question unavailable.',live&&question?'answer':null,question?.id??null);
   }
   if(task.status==='ready_to_integrate'){
-   let binding=live?integrationBinding(goal,task):null;
-   if(binding&&goal.manifest.reviewPolicy){
-    try{c.reviewService.assertAccepted(task);}catch{binding=null;}
-   }
-   return inboxItem('integration',goal,task,binding?'Reviewed candidate is ready for protected integration.':'Coordinator integration pending.',binding?'integrate':null,binding);
+   let current;
+   try{current=currentIntegration(c,goal,task);}catch(error){current={reason:error.message};}
+   const binding=current.binding??null;
+   return inboxItem('integration',goal,task,binding?'Reviewed candidate is ready for protected integration.':current.reason??'Coordinator integration pending.',binding?'integrate':null,binding);
   }
   if(['awaiting_review','awaiting_legacy_review'].includes(task.status)){
    const reviewer=goal.manifest.reviewPolicy;

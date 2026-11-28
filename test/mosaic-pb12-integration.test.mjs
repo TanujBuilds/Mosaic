@@ -4,6 +4,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {mkdtemp, mkdir, readFile, realpath, rm, writeFile} from 'node:fs/promises';
+import {actionContext,ownerInbox} from '../src/harness/owner-inbox.mjs';
+import {fixture as historicalFixture,goal as historicalGoal,candidate as historicalCandidate} from './fixtures/mosaic-pb14-integration/fixture.mjs';
 import {Coordinator} from '../src/harness/coordinator.mjs';
 import {Dispatcher} from '../src/harness/tools.mjs';
 import {Worker} from '../src/harness/worker.mjs';
@@ -12,7 +14,7 @@ import {git} from '../src/project/process.mjs';
 
 // Scripted inference/review; real workspace, protected checks and Git integration.
 const file='src/value.mjs',original='export const value = 0;\n',fixed='export const value = 42;\n';
-async function fixture(t,beta,{api=false}={}) {
+async function fixture(t,beta,{api=false,taskSeconds}={}) {
  const root=await realpath(await mkdtemp(path.join(os.tmpdir(),'mosaic-pb12-composition-'))),repo=path.join(root,'repo'),state=path.join(root,'state');
  const calls=[];
  const server=http.createServer(async(req,res)=>{
@@ -43,7 +45,7 @@ async function fixture(t,beta,{api=false}={}) {
  const manifest={submissionId:'review-composition',objective:'Set the value to 42',acceptance:['Value is 42'],environment:'fixture',mode:'collaborative',limits:{hours:1,maxTasks:1,reviewAgentRuns:4},project,providerPolicy:{version:1,workers,plannerWorkerId:'worker',defaultWorkerId:'worker',maxConcurrentTasks:1,capacityGroups:[{id:'fixture-service',limit:1}]},...(api?{reviewPolicy:{version:1,source:'api',reviewer:c.providerRegistry.get('reviewer','r1'),fallback:'wait'}}:{})};
  const draft=await mutate('assignment_prepare',{manifest});assert.equal(draft.status,'prepared',JSON.stringify(draft));
  const goal=await mutate('goal_activate',{goalId:draft.goalId,hash:draft.hash});
- const task=await mutate('task_submit',{goalId:goal.id,task:{submissionId:'value',kind:'coding',actor:'deepseek',objective:'Set src/value.mjs to 42',acceptance:['Value is 42'],permissions:{readPaths:['src/','checks/'],writePaths:[file],checks:['value-check']}}});
+ const task=await mutate('task_submit',{goalId:goal.id,task:{submissionId:'value',...(taskSeconds?{limits:{seconds:taskSeconds}}:{}),kind:'coding',actor:'deepseek',objective:'Set src/value.mjs to 42',acceptance:['Value is 42'],permissions:{readPaths:['src/','checks/'],writePaths:[file],checks:['value-check']}}});
  const operation=async(name,input,key)=>{const op=await mutate(name,input,key);await d.whenIdle();const result=await invoke('operation_get',{operationId:op.id});assert.equal(result.status,'completed',result.error);return result.result;};
  return {root,repo,file,goal,task,manifest,calls,baseUrl,outsideMarker,invoke,mutate,operation,current:()=>c,worker:()=>worker,waitIdle:()=>d.whenIdle(),recover:()=>d.recoverOperations(owner),restart:async(nextBeta=beta)=>{await d.whenIdle();c.releaseWorker(owner);c.close();beta=nextBeta;connect();}};
 }
@@ -105,6 +107,69 @@ for(const beta of [false,true])test(`common host review composes actual checks, 
   await assert.rejects(f.mutate('task_integrate',{...integrate,feedback:'Changed feedback'},'integrate'),/Exact owner integration binding is required/);
   assert.equal(f.current().store.events(0,1000).filter(e=>e.type==='task.integrated'&&e.task_id===f.task.id).length,1);
  }
+});
+
+async function acceptReview(f){
+ await candidate(f);
+ const item=await row(f),ticket=await f.mutate('review_reserve',binding(item));
+ return f.mutate('review_submit',{...binding(item),ticketId:ticket.ticketId,verdict:{decision:'accept',feedback:'Verified the candidate and checks',findings:[]}});
+}
+
+test('portable discovery requires the binding and retry after pause imports exactly once',async t=>{
+ const f=await fixture(t,true);await acceptReview(f);
+ const def=(await f.invoke('tools_list')).find(tool=>tool.name==='task_integrate');
+ assert.ok(def.inputSchema.required.includes('expectedIntegrationBinding'));
+ const ids={goalId:f.goal.id,taskId:f.task.id};
+ const context=()=>f.invoke('owner_action_context',ids);
+ const confirmed=(await context()).candidate.binding;
+ const input={taskId:f.task.id,feedback:'Owner confirmed this candidate',expectedIntegrationBinding:confirmed};
+ await f.mutate('work_control',{taskId:f.task.id,action:'pause'});
+ const paused=await context();assert.equal(paused.candidate,undefined);assert.match(paused.integrationUnavailable,/paused/i);
+ const old=await f.mutate('task_integrate',input,'interrupted-import');await f.waitIdle();
+ const failed=await f.invoke('operation_get',{operationId:old.id});
+ assert.equal(failed.status,'failed');assert.match(failed.error,/paused/i);
+ await f.restart();
+ await f.mutate('work_control',{taskId:f.task.id,action:'resume'});
+ assert.equal((await context()).candidate.binding,confirmed);
+ const replay=await f.mutate('task_integrate',input,'interrupted-import');
+ assert.equal(replay.id,old.id);assert.equal(replay.status,'failed');
+ const accepted=await f.operation('task_integrate',input,'reconfirmed-import');
+ await f.restart();
+ assert.deepEqual(await f.operation('task_integrate',input,'reconfirmed-import'),accepted);
+ assert.equal(await git(f.repo,'rev-list','--count',f.goal.manifest.project.baseCommit+'..'+accepted.integration.commit),'1');
+ assert.equal(f.current().store.events(0,2000).filter(e=>e.type==='task.integrated'&&e.task_id===ids.taskId).length,1);
+});
+
+test('expired task has no integration binding or task-level resume after restart',async t=>{
+ const f=await fixture(t,true,{taskSeconds:120}),ready=await acceptReview(f),ids={goalId:f.goal.id,taskId:f.task.id};
+ const confirmed=(await f.invoke('owner_action_context',ids)).candidate.binding;
+ const deadline=ready.deadline;
+ assert.ok(deadline<f.goal.deadline);
+ await f.restart();f.current().now=()=>deadline;
+ const expired=await f.invoke('owner_action_context',ids);
+ assert.equal(expired.candidate,undefined);assert.match(expired.integrationUnavailable,/deadline/i);
+ const inbox=await f.invoke('owner_inbox',{goalId:ids.goalId});
+ assert.ok(!inbox.items.some(item=>item.taskId===ids.taskId&&item.action==='integrate'));
+ const op=await f.mutate('task_integrate',{taskId:ids.taskId,feedback:'Was confirmed earlier',expectedIntegrationBinding:confirmed});await f.waitIdle();
+ const failed=await f.invoke('operation_get',{operationId:op.id});assert.equal(failed.status,'failed');assert.match(failed.error,/deadline/i);
+ await f.mutate('work_control',{taskId:ids.taskId,action:'pause'});
+ await assert.rejects(f.mutate('work_control',{taskId:ids.taskId,action:'resume'}),/task deadline/i);
+ assert.equal(f.current().getTask(ids.taskId).deadline,deadline);
+ assert.equal(f.current().store.events(0,2000).filter(e=>e.type==='task.integrated').length,0);
+});
+
+test('a saved legacy approval never offers integration after its goal deadline',async t=>{
+ const f=await historicalFixture(t),g=historicalGoal(f,'expired-legacy',{legacy:true});
+ const a=await historicalCandidate(f,g,'a');await a.finish();
+ const reviewed=f.c.review({taskId:a.task.id,decision:'accept',feedback:'Historical operator accepted this patch'},'legacy-review');
+ assert.equal(reviewed.status,'ready_to_integrate');assert.equal(g.manifest.reviewPolicy,undefined);
+ const ids={goalId:g.id,taskId:a.task.id},confirmed=actionContext(f.c,ids).candidate.binding;
+ f.c.now=()=>g.deadline;
+ const context=actionContext(f.c,ids);
+ assert.equal(context.candidate,undefined);assert.match(context.integrationUnavailable,/goal deadline/i);
+ assert.ok(!ownerInbox(f.c,{goalId:g.id}).items.some(item=>item.taskId===a.task.id&&item.action==='integrate'));
+ await assert.rejects(f.i.accept({taskId:a.task.id,feedback:'Old approval',expectedIntegrationBinding:confirmed},'late-import'),/goal deadline/i);
+ assert.equal(f.c.store.events(0,2000).filter(e=>e.type==='task.integrated').length,0);
 });
 
 test('an old verdict has no integration handoff between goal revision and task rebind',async t=>{

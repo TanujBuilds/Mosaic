@@ -607,7 +607,11 @@ export class Coordinator {
   for(const t of targets){
    if(TERMINAL.has(t.status))continue;if(t.status==='uncertain'){if(input.action==='resume'&&isNativeExecution(g.manifest)&&this.workerLease){this.recoverSaved(t.id,this.workerLease.token);Object.assign(t,this.store.get('task',t.id));}else throw Error('Uncertain ownership must be reconciled');}
    if(input.action==='resume'){
-    if(t.deadline&&this.now()>=t.deadline)continue;t.stopRequested=t.pauseRequested=false;
+    if(t.deadline&&this.now()>=t.deadline){
+     if(input.taskId)throw Error('Original task deadline exceeded');
+     continue;
+    }
+    t.stopRequested=t.pauseRequested=false;
     if(['paused','stopped'].includes(t.status)){t.status=t.controlReturnStatus??(t.executionActor==='codex'?'codex_active':t.spec.actor==='codex'?'codex_ready':'queued');delete t.controlReturnStatus;}
    }else if(['running','legacy_reviewing'].includes(t.status)){t.pauseRequested=input.action==='pause';t.stopRequested=input.action==='stop';}
    else if(!t.owner&&!['paused','stopped'].includes(t.status)){t.controlReturnStatus=t.status;t.status=input.action==='stop'?'stopped':'paused';t.pauseRequested=input.action==='pause';t.stopRequested=input.action==='stop';}
