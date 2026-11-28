@@ -32,10 +32,10 @@ export function normalizeVerdict(raw,{writePaths,readPaths}={}){
   const scopes=[...(readPaths??[]),...(writePaths??[])];
   let path=relativePath(f.path),line=f.line,message=f.message;
   text(message,'review finding message',2000);
-  const filenameStart=path.lastIndexOf('/')+1;
-  const citation=!scopes.includes(path)&&/^(.+?):([1-9]\d*)(?::([1-9]\d*))?$/.exec(path.slice(filenameStart));
+  // A location suffix must leave a filename. Match the whole path to preserve saved verdict hashes.
+  const citation=!scopes.includes(path)&&/^(.+?)(?<!\/):([1-9]\d*)(?::([1-9]\d*))?$/.exec(path);
   if(citation){
-   path=relativePath(path.slice(0,filenameStart)+citation[1]);
+   path=relativePath(citation[1]);
    const citedLine=Number(citation[2]);
    integer(citedLine,'finding line',1,Number.MAX_SAFE_INTEGER);
    if(Object.hasOwn(f,'line')&&line!==citedLine)throw Error('Conflicting review finding line');

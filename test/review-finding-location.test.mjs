@@ -18,6 +18,13 @@ test('a citation leaves a filename before its line and column', () => {
   assert.throws(() => finding(path + ':2', {}, {readPaths: ['other/']}), /scope/);
 });
 
+test('preserves saved literal findings with Unicode line separators in the parent path', () => {
+  for (const separator of ['\u2028', '\u2029']) {
+    const path = 'src/team' + separator + 'docs/file.mjs:2';
+    assert.deepEqual(finding(path), {path, message: 'Wrong total'});
+  }
+});
+
 test('preserves previously valid numeric suffix decisions and exact literal approvals', () => {
   const path = file + ':12';
   const permissions = {readPaths: [file, path]};
