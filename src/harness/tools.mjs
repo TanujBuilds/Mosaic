@@ -30,6 +30,17 @@ function validate(schema,value,label='input'){
  else if(schema.type==='boolean'&&typeof value!=='boolean')throw Error(`Invalid ${label}`);
  if(schema.enum&&!schema.enum.includes(value))throw Error(`Invalid ${label}`);
 }
+function currentNativeHandoff(c,started){
+ const unavailable={taskId:started.id,handoffUnavailable:'This saved start no longer identifies a live candidate writer. Inspect the current task before continuing.'};
+ let live;
+ try{live=c.liveTask(started);}catch{return unavailable;}
+ const current=live.native,prior=started.native;
+ if(prior?.layout!=='candidate_v1'||live.status!=='codex_active'||!current?.writerActive||current.layout!=='candidate_v1'||
+    live.goalVersion!==started.goalVersion||live.hash!==started.hash||current.generationId!==prior?.generationId||
+    current.generation!==prior.generation||current.round!==prior.round||current.worktree!==prior.worktree)return unavailable;
+ return {taskId:live.id,worktree:current.worktree,...(started.correctionContext?{correctionContext:started.correctionContext}:{})};
+}
+
 export class Dispatcher {
  constructor({c,worker=new Worker({c}),config={}}){this.c=c;this.worker=worker;this.goals=new Goals(c);this.nativeResearch=new NativeResearch({c,config});this.artifacts=new Artifacts(c);this.observer=new Observer({c,artifacts:this.artifacts});this.agents=new Agents({c,config});this.definitions=new Map();this.running=new Set();this.promises=new Map();
   const add=(name,description,properties,required,mutating,fn)=>{if(config.beta&&['mode_register','workflow_register'].includes(name))return;const p=mutating?{...properties,idempotencyKey:str}:properties,r=mutating?[...required,'idempotencyKey']:required;this.definitions.set(name,{name,description:config.beta?description.replaceAll('DeepSeek-only','API-worker-only').replaceAll('DeepSeek','API worker'):description,inputSchema:{type:'object',properties:p,required:r,additionalProperties:false},annotations:{readOnlyHint:!mutating,idempotentHint:true},fn,mutating});};
@@ -136,8 +147,7 @@ export class Dispatcher {
    if(i.view==='handoff' && ['native_start','task_integrate'].includes(operation.name)){
     const {id,name,status,error}=operation;
     return {id,name,status,observerCursor:cursor,...(error?{error}:{}),...(delivery?{delivery}:{}),
-     ...(name==='native_start'&&status==='completed'?{taskId:task.id,worktree:task.native.worktree,
-      ...(task.correctionContext?{correctionContext:task.correctionContext}:{})}:{})};
+     ...(name==='native_start'&&status==='completed'?currentNativeHandoff(c,task):{})};
    }
    return {...(delivery?{delivery}:{}),...operation,observerCursor:cursor};
   });

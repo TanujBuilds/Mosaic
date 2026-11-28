@@ -5,6 +5,7 @@ import path from 'node:path';
 import {chmod,mkdtemp,mkdir,readFile,writeFile,rm,realpath} from 'node:fs/promises';
 import {Coordinator} from '../src/harness/coordinator.mjs';
 import {Dispatcher} from '../src/harness/tools.mjs';
+import {Goals} from '../src/harness/goals.mjs';
 import {Integration} from '../src/harness/integration.mjs';
 import {normalizeReviewPolicy,normalizeVerdict} from '../src/harness/review/contracts.mjs';
 import {normalizeGoal,digest} from '../src/harness/contracts.mjs';
@@ -68,7 +69,7 @@ test('review correction carries the checked candidate and exact feedback into a 
  assert.equal(await readFile(path.join(context.worktree,'file.txt'),'utf8'),'candidate\n');
 });
 
-test('a failed combined integration check reopens with its own saved evidence',async t=>{
+for(const rebind of [false,true])test('combined failure handoff respects the original approval (rebind='+rebind+')',async t=>{
  const f=await fixture(t,{beta:true}),{goal,task}=await f.candidate();
  await acceptPrivateReview(f,goal);
  const checks=f.integration.integrationChecks.bind(f.integration);
@@ -79,7 +80,12 @@ test('a failed combined integration check reopens with its own saved evidence',a
  });
  await assert.rejects(f.integration.accept({taskId:task.id,feedback:'Import checked work'},'import'),/Integrated checks failed/);
  await f.integration.repair({taskId:task.id,reason:'Correct the combined failure'},'repair');
+ if(rebind){
+  const goals=new Goals(f.c),revision=goals.prepareRevision({goalId:goal.id,expectedHash:goal.hash,manifest:f.raw},'prepare-v2');
+  goals.activateRevision({revisionId:revision.id,hash:revision.hash},'approve-v2');goals.rebind({taskId:task.id},'rebind');
+ }
  const restart=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'retry');
+ if(rebind){assert.equal(restart.correctionContext,undefined);return;}
  assert.equal(restart.correctionContext.previousCommit,task.native.commit);
  assert.deepEqual(restart.correctionContext.integrationFailure.checks,[{id:'unit',code:1,output:'fixture check'}]);
  assert.deepEqual(restart.correctionContext.changedFiles,['file.txt']);
@@ -102,6 +108,43 @@ test('compact correction binds the failed attempt and bounds large approved text
  assert.ok(Buffer.byteLength(JSON.stringify(compact))<24*1024);
  assert.equal(compact.worktree,started.native.worktree);
  assert.ok(!('result' in compact));
+});
+
+test('a compact historical native start stops offering the checkout after finish',async t=>{
+ const f=await fixture(t,{beta:true}),{started,file,finish}=await activeCandidate(f);
+ const d=new Dispatcher({c:f.c,worker:{integration:f.integration},config:{beta:true}});
+ const op=await d.invoke('native_start',{taskId:started.id,layout:'candidate_v1',idempotencyKey:'active-start'});
+ await d.whenIdle();
+ const get=()=>d.invoke('operation_get',{operationId:op.id,view:'handoff'});
+ assert.equal((await get()).worktree,started.native.worktree);
+ await writeFile(file,'checked');await finish('finish');
+ const stale=await get();assert.equal(stale.status,'completed');assert.ok(stale.handoffUnavailable);assert.ok(!('worktree' in stale));
+ assert.equal((await d.invoke('operation_get',{operationId:op.id})).result.native.worktree,started.native.worktree);
+ const {binding}=(await f.c.reviewService.inbox({goalId:started.goalId})).items[0];
+ const ticket=await f.c.reviewService.reserve(binding,'ticket');
+ await f.c.reviewService.submit({...binding,ticketId:ticket.ticketId,verdict:{decision:'revise',feedback:'Revise the file',findings:[]}},'review');
+ const live=await f.integration.startNative({taskId:started.id,layout:'candidate_v1'},'new-round');
+ assert.equal(live.native.round,2);assert.ok((await get()).handoffUnavailable);
+});
+
+test('a matching manifest hash on a new approval cannot carry the old review',async t=>{
+ const f=await fixture(t,{beta:true}),{goal,task}=await f.candidate();
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const ticket=await f.c.reviewService.reserve(binding,'r');
+ await f.c.reviewService.submit({...binding,ticketId:ticket.ticketId,verdict:{decision:'revise',feedback:'Earlier approval only',findings:[]}},'v');
+ const goals=new Goals(f.c);
+ const revision=goals.prepareRevision({goalId:goal.id,expectedHash:goal.hash,manifest:f.raw},'prepare-v2');
+ assert.equal(revision.hash,goal.hash);
+ goals.activateRevision({revisionId:revision.id,hash:revision.hash},'activate-v2');goals.rebind({taskId:task.id},'rebind');
+ const start=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'on-v2');
+ assert.equal(start.goalVersion,2);assert.equal(start.correctionContext,undefined);
+});
+
+test('failed check handoff records an executable-bit-only change',async t=>{
+ const f=await fixture(t,{beta:true}),{started,file,finish}=await activeCandidate(f);
+ await chmod(file,0o755);f.setChecks(false);await assert.rejects(finish('mode-failed'),/Native checks failed/);
+ const retry=await f.integration.startNative({taskId:started.id,layout:'candidate_v1'},'mode-retry');
+ assert.deepEqual(retry.correctionContext.changedFiles,['file.txt']);
 });
 
 async function acceptPrivateReview(f,goal){

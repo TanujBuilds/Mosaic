@@ -51,18 +51,25 @@ function correctionContext(task,goal,journal,store) {
  const {native}=task,feedback=task.feedback.at(-1);
  const ticket=feedback?.ticketId && store.get('review_ticket',feedback.ticketId);
  const reviewed=ticket?.status==='completed' && ticket.verdict?.decision==='revise' &&
-  ticket.binding.goalHash===goal.hash && ticket.binding.generation===native.generation &&
+  ticket.binding.goalHash===goal.hash && ticket.binding.goalVersion===task.goalVersion &&
+  ticket.savedCandidateIdentity.taskHash===task.hash && ticket.binding.generation===native.generation &&
   ticket.savedCandidateIdentity.native?.commit===native.commit && ticket.taskId===task.id;
  const priorFailure=task.integrationFailures?.at(-1);
- const repaired=feedback?.kind==='integration_check' && priorFailure?.candidateCommit===native.commit && !!native.commit;
+ // Pre-version receipts can only have an unambiguous approval on an unrebound first version.
+ const matchesApproval=record=>record && (record.goalVersion===undefined
+  ? task.goalVersion===1 && native.generation===1
+  : record.goalVersion===task.goalVersion && record.taskHash===task.hash && record.generation===native.generation);
+ const repaired=feedback?.kind==='integration_check' && matchesApproval(priorFailure) && priorFailure.candidateCommit===native.commit && !!native.commit;
  const checked=journal.events.findLast(event=>event.type==='native.checks' && event.data.round===native.round);
- const failed=checked?.data.checks.some(check=>!check.passed);
+ const failed=matchesApproval(checked?.data) && checked.data.checks.some(check=>!check.passed);
  if(!reviewed && !repaired && !failed)return null;
 
  const preview=handoffPreview(),previous=repaired?priorFailure.result:task.result;
  let paths=previous?.changes?.map(change=>change.path)??[];
- if(failed){
-  // A newer interrupted finish may already have saved an adoption without a check receipt.
+ if(failed && checked.data.changedFiles){
+  paths=checked.data.changedFiles;
+ }else if(failed){
+  // Older receipts have only content hashes. A newer interrupted finish may already have saved an adoption without a check receipt.
   const adopted=journal.events.findLast(event=>event.sequence<checked.sequence && event.type==='native.adopted' && event.data.round===native.round)?.data.snapshot;
   const baseline=journal.last('workspace.created')?.snapshot;
   if(adopted && baseline)paths=[...new Set([...Object.keys(baseline),...Object.keys(adopted)])].filter(file=>baseline[file]!==adopted[file]);
@@ -90,6 +97,7 @@ function correctionContext(task,goal,journal,store) {
   context.checkAttempt=checked.data.attempt??1;
   context.failedChecks=diagnostics(checked.data.checks,context.checkAttempt,checked.sequence,'failedChecks');
  }
+ if(failed && !checked.data.changedFiles)context.changedFilesComplete=false;
  if(preview.truncated.size)context.truncatedFields=[...preview.truncated];
  return context;
 }
@@ -260,7 +268,9 @@ export class NativeCandidates {
    const runner=this.i.checks(workspace,{goalId:g.id,taskId:t.id,operationKey:'native-finish:'+t.id}),sandbox=await runner.verify(this.i.signal),results=await runner.run(target.manifest.permissions.checks,checkKey,this.i.signal);
    await workspace.assertSnapshot(snapshot);
    if(reviewModes&&behavioralModeHash(await readBehavioralFileModes(workspace,Object.keys(snapshot)))!==behavioralModeHash(reviewModes))throw Error('Candidate executable mode changed during checks');
-   await journal.append('native.checks',{round:t.native.round,...(binding?{attempt,binding}:{}),checks:results,sandbox});
+   await journal.append('native.checks',{round:t.native.round,...(binding?{attempt,binding}:{}),
+    ...(!results.every(check=>check.passed)?{goalVersion:t.goalVersion,taskHash:t.hash,generation:t.native.generation,
+     changedFiles:changes.map(change=>change.path)}:{}),checks:results,sandbox});
    if(!results.every(r=>r.passed)){
     if(!binding || !conclusiveCheckFailure(results,target.manifest.permissions.checks))throw Error('Native checks failed');
     const failedIds=results.filter(check=>!check.passed).map(check=>check.id).join(', ');

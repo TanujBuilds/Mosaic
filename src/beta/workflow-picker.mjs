@@ -20,6 +20,8 @@ export const pickerInstructions = [
   'If no mode is known, omit mode. Never infer a mode from the task, the host, or the absence of a worker.',
   'If choose_workflow returns choice_required, present its question and choices once using the host’s native choice control when available, otherwise in chat. Wait for the answer and pass the selected mode. On cancellation stop.',
   'If setup_required is returned, explain how to connect a worker or let the user choose app-only. After selection, keep the original project and request. Use assignment_prepare for a new draft. For a reviewed first commit, propose at least one independent review in limits.reviewAgentRuns and one coding review per task. Allow two of each if the draft includes a correction and re-review. Keep explicit user limits. When the user gives task limits, put seconds, attempts, modelCalls, reviews and questions in limits.taskLimits.coding. Use one stable submission ID and key for a retry of the same request. When preparation returns prepared, show that saved draft and wait for approval. Read the exact checks with goal_get if needed.',
+  'For corrections continue in the same implementation chat and candidate. On a fresh host, use the native start handoff to recover the saved request and feedback. If the handoff is unavailable, inspect the current task.',
+  'When a completed integration returns delivery, include its exact branch and commit in your visible reply even when the user only asks if the task is ready. The integration receipt includes a ready-to-send sentence. For an earlier accepted task read owner_action_context with its goal and task IDs.',
 ].join(' ');
 
 function workflowChoices(host, worker) {
