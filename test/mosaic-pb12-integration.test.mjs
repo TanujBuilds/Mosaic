@@ -70,13 +70,12 @@ for(const beta of [false,true])test(`common host review composes actual checks, 
  assert.deepEqual(await f.mutate('review_submit',input,'host-submit'),reviewed);
  assert.equal((await f.invoke('outcomes_report',{goalId:f.goal.id})).counts.usefulAccepted,0);
  let integrationBinding;
- if(!beta)assert.equal(reviewed.nextAction,undefined);
+ assert.deepEqual(reviewed,f.current().store.get('review_ticket',ticket.ticketId).result);
  if(beta){
-  assert.equal(reviewed.nextAction.tool,'owner_action_context');
-  assert.deepEqual(reviewed.nextAction.arguments,{goalId:f.goal.id,taskId:f.task.id});
-  assert.match(reviewed.nextAction.instructions,/candidate\.binding as expectedIntegrationBinding/);
+  const tools=await f.invoke('tools_list');
+  assert.match(tools.find(tool=>tool.name==='review_submit').description,/owner_action_context with goalId and taskId.*candidate\.binding as expectedIntegrationBinding/);
   await assert.rejects(f.mutate('task_integrate',{taskId:f.task.id,feedback:'Missing the confirmed plan'}),/owner_action_context with goalId and taskId.*candidate\.binding as expectedIntegrationBinding/);
-  const {candidate}=await f.invoke(reviewed.nextAction.tool,reviewed.nextAction.arguments);
+  const {candidate}=await f.invoke('owner_action_context',{goalId:f.goal.id,taskId:f.task.id});
   assert.deepEqual(candidate.changedFiles,[file]);
   integrationBinding=candidate.binding;
   const stale=await f.mutate('task_integrate',{taskId:f.task.id,feedback:'Prior candidate',expectedIntegrationBinding:'0'.repeat(64)});
@@ -91,10 +90,7 @@ for(const beta of [false,true])test(`common host review composes actual checks, 
  assert.equal(await readFile(path.join(accepted.integration.worktree,file),'utf8'),fixed);
  assert.equal(await readFile(path.join(f.repo,file),'utf8'),original);
  assert.equal((await f.invoke('outcomes_report',{goalId:f.goal.id})).counts.usefulAccepted,1);
- if(beta){
-  const {nextAction,...receipt}=reviewed;
-  assert.deepEqual(await f.mutate('review_submit',input,'host-submit'),receipt);
- }
+ assert.deepEqual(await f.mutate('review_submit',input,'host-submit'),reviewed);
  const originalOperation=await f.mutate('task_integrate',integrate,'integrate');
  const posts=f.calls.filter(x=>x.body).length;await f.restart();
  assert.deepEqual(await f.operation('task_integrate',integrate,'integrate'),accepted);
@@ -114,13 +110,12 @@ test('an old verdict has no integration handoff between goal revision and task r
  const f=await fixture(t,true);await candidate(f);
  const item=await row(f),ticket=await f.mutate('review_reserve',binding(item));
  const input={...binding(item),ticketId:ticket.ticketId,verdict:{decision:'accept',feedback:'Reviewed',findings:[]}};
- const {nextAction,...receipt}=await f.mutate('review_submit',input,'review-before-revision');
- assert.equal(nextAction.tool,'owner_action_context');
+ const receipt=await f.mutate('review_submit',input,'review-before-revision');
  const revision=await f.mutate('goal_revision_prepare',{goalId:f.goal.id,expectedHash:f.goal.hash,
   manifest:{...f.manifest,reviewPolicy:f.goal.manifest.reviewPolicy,acceptance:['Value is 42','Record the reviewed result']}});
  await f.mutate('goal_revision_activate',{revisionId:revision.id,hash:revision.hash});
  assert.equal((await f.invoke('task_get',{taskId:f.task.id})).status,'ready_to_integrate');
- assert.equal((await f.invoke(nextAction.tool,nextAction.arguments)).candidate,undefined);
+ assert.equal((await f.invoke('owner_action_context',{goalId:f.goal.id,taskId:f.task.id})).candidate,undefined);
  assert.deepEqual(await f.mutate('review_submit',input,'review-before-revision'),receipt);
 });
 

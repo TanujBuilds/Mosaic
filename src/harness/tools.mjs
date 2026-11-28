@@ -1,4 +1,4 @@
-import {actionContext,controlBinding,integrationBinding,ownerGoalView,ownerInbox} from './owner-inbox.mjs';
+import {actionContext,controlBinding,ownerGoalView,ownerInbox} from './owner-inbox.mjs';
 import {bindingFields} from './review/contracts.mjs';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -88,15 +88,7 @@ export class Dispatcher {
   const reviewVerdict={type:'object',properties:{decision:{...str,enum:['accept','revise']},feedback:{...str,maxLength:16384},findings:{type:'array',items:reviewFinding,maxItems:50}},required:['decision','feedback','findings'],additionalProperties:false};
   add('review_inbox','Pull a bounded durable review inbox with the recipient, file paths and check output sizes for the bound candidate. A closed host is not automatically awakened.',{goalId:str,cursor:str,limit:{...number,minimum:1,maximum:20}},[],false,i=>c.reviewService.inbox(i));
   add('review_reserve','Reserve a review of the exact candidate, protected checks and approved rubric. Show the owner the bound inbox disclosure before reserving evidence that the coding app may send to its cloud service.',reviewBindingSchema,bindingFields,true,(i,k)=>c.reviewService.reserve(i,k));
-  add('review_submit','Submit a structured verdict for the exact reserved candidate. This does not integrate code.',{...reviewBindingSchema,ticketId:str,verdict:reviewVerdict},[...bindingFields,'ticketId','verdict'],true,async(i,k)=>{
-   const reviewed=await c.reviewService.submit(i,k);
-   if(!config.beta||reviewed.status!=='ready_to_integrate')return reviewed;
-   // The durable verdict can replay after this particular candidate has landed or been superseded.
-   const current=c.getTask(reviewed.id);
-   if(current.reviewAcceptance?.ticketId!==i.ticketId||!integrationBinding(c.store.get('goal',current.goalId),current))return reviewed;
-   return {...reviewed,nextAction:{tool:'owner_action_context',arguments:{goalId:reviewed.goalId,taskId:reviewed.id},
-    instructions:'Read the reviewed candidate. With owner confirmation, pass candidate.binding as expectedIntegrationBinding to task_integrate.'}};
-  });
+  add('review_submit',config.beta?'Submit the verdict for the reserved candidate. When the owner wants to integrate accepted work, read owner_action_context with goalId and taskId. After owner confirmation, pass candidate.binding as expectedIntegrationBinding to task_integrate.':'Submit a structured verdict for the exact reserved candidate. This does not integrate code.',{...reviewBindingSchema,ticketId:str,verdict:reviewVerdict},[...bindingFields,'ticketId','verdict'],true,(i,k)=>c.reviewService.submit(i,k));
   add('task_review','Main Codex records a bounded review decision.',{taskId:str,decision:{...str,enum:['accept','revise']},feedback:str},['taskId','decision','feedback'],true,(i,k)=>c.review(i,k));
   const modelSchema={type:'object',properties:{requested:{anyOf:[str,{type:'null'}]},resolved:{anyOf:[str,{type:'null'}]}},additionalProperties:false},registrationProperties={version:{...number,enum:[1]},taskId:str,hostAgentId:{anyOf:[str,{type:'null'}]},hostId:{...str,enum:['codex','claude-code','cursor','antigravity']},role:{...str,enum:['implementer','explorer','reviewer','supervisor']},actor:{...str,enum:['codex','deepseek']},model:modelSchema},registrationSchema={type:'object',properties:registrationProperties,required:['version','taskId','role','actor'],additionalProperties:false};
   add('agent_register','Register managed host correlation and model metadata. Roles are cooperative and do not grant execution authority.',registrationProperties,['version','taskId','role','actor'],true,(i,k)=>this.agents.register(i,k));
@@ -105,7 +97,7 @@ export class Dispatcher {
   add('help_link','Link an existing ordinary helper assignment to a live supervisor question; helper must be accepted before the answer resumes its parent.',{version:{...number,enum:[1]},taskId:str,questionId:str,helperTaskId:str,reason:str},['version','taskId','questionId','helperTaskId','reason'],true,(i,k)=>this.agents.linkHelp(i,k));
   for(const [name,method,description,extra,required]of [
    ['task_integration_repair','repair','Supervised inverse of a saved failed import; preserve evidence and return the same task to its remaining correction budget.',{reason:str},['reason']],
-   ['task_integrate','accept',config.beta?'Integrate a reviewed candidate after owner confirmation. Read owner_action_context with goalId and taskId first.':'Main operator integrates a reviewed, checked candidate.',{feedback:str,expectedIntegrationBinding:config.beta?{...str,description:'For a new integration, pass candidate.binding from owner_action_context for this goal and task.'}:str},['feedback']],
+   ['task_integrate','accept',config.beta?'Integrate a reviewed candidate after owner confirmation. Read owner_action_context with goalId and taskId first.':'Main operator integrates a reviewed, checked candidate.',{feedback:str,expectedIntegrationBinding:config.beta?{...str,description:'For a new integration, copy candidate.binding from owner_action_context for this exact goal and task.'}:str},['feedback']],
    ['task_takeover','takeover','Transfer verified quiescent worker edits; candidate_v1 keeps the worker checkout frozen.',{reason:str,layout:{...str,enum:['candidate_v1']},registration:registrationSchema},['reason']],
    ['native_start','startNative','Reserve native ownership. Explicit candidate_v1 isolates this task; omitted layout preserves legacy behavior.',{layout:{...str,enum:['candidate_v1']},registration:registrationSchema},[]],
    ['native_finish','finishNative','Host confirms editing ended; validate/checkpoint candidate_v1 for separate main review.',{summary:str},['summary']],
