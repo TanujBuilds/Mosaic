@@ -21,6 +21,19 @@ export function assertReviewMode(mode,policy){
  if(!policy)return;
  if(!['collaborative','codex_only','overnight_review'].includes(mode.id)||mode.id==='codex_only'&&policy.source!=='host')throw Error('Mode prohibits selected review policy');
 }
+function findingLocation(path,scopes,explicitLine){
+ if(scopes.includes(path))return null;
+ const match=/^(.+?)(?<!\/):([1-9]\d*)(?::([1-9]\d*))?$/.exec(path);
+ if(!match)return null;
+ const [,file,line,column]=match;
+ // Retain existing in-scope interpretations so completed verdicts replay identically.
+ const lineSelectsNumberedFile=explicitLine===Number(column) && explicitLine!==Number(line);
+ if(column && (!matches(file,scopes)||lineSelectsNumberedFile)){
+  const numberedFile=file+':'+line;
+  if(scopes.includes(numberedFile))return {file:numberedFile,line:column};
+ }
+ return {file,line,column};
+}
 export function normalizeVerdict(raw,{writePaths,readPaths}={}){
  keys(raw,['decision','feedback','findings'],'review verdict');
  if(!['accept','revise'].includes(raw.decision))throw Error('Invalid review decision');
@@ -32,17 +45,16 @@ export function normalizeVerdict(raw,{writePaths,readPaths}={}){
   const scopes=[...(readPaths??[]),...(writePaths??[])];
   let path=relativePath(f.path),line=f.line,message=f.message;
   text(message,'review finding message',2000);
-  // A location suffix must leave a filename. Match the whole path to preserve saved verdict hashes.
-  const citation=!scopes.includes(path)&&/^(.+?)(?<!\/):([1-9]\d*)(?::([1-9]\d*))?$/.exec(path);
+  const citation=findingLocation(path,scopes,line);
   if(citation){
-   path=relativePath(citation[1]);
-   const citedLine=Number(citation[2]);
+   path=relativePath(citation.file);
+   const citedLine=Number(citation.line);
    integer(citedLine,'finding line',1,Number.MAX_SAFE_INTEGER);
    if(Object.hasOwn(f,'line')&&line!==citedLine)throw Error('Conflicting review finding line');
    line=citedLine;
-   if(citation[3]){
-    integer(Number(citation[3]),'finding column',1,Number.MAX_SAFE_INTEGER);
-    message='Column '+citation[3]+': '+message;
+   if(citation.column){
+    integer(Number(citation.column),'finding column',1,Number.MAX_SAFE_INTEGER);
+    message='Column '+citation.column+': '+message;
    }
   }
   if(secretPath(path)||(readPaths||writePaths)&&!matches(path,scopes))throw Error('Review finding path outside approved scope');
