@@ -55,7 +55,7 @@ export async function repairIntegration(i,input,key){
    if(!receipt){receipt={key:rollbackKey,taskId:t.id,baseCommit:intent.baseCommit,failedSnapshotHash:digest(repair.failedSnapshot),restoredSnapshotHash:digest(intent.snapshotBefore),checks:repair.checks,reason:input.reason,snapshot:intent.snapshotBefore};await journal.append('integration.repaired',receipt);}
    return c.store.tx(()=>{
     const {task:current,goal}=assertPendingRepair(i,repairPin);
-    current.integrationFailures??=[];current.integrationFailures.push({repairKey:key,importKey,candidateCommit:pending.candidateCommit,result:current.result,receipt,at:c.now()});
+    current.integrationFailures??=[];current.integrationFailures.push({goalVersion:current.goalVersion,taskHash:current.hash,...(current.native?.generation?{generation:current.native.generation}:{}),repairKey:key,importKey,candidateCommit:pending.candidateCommit,result:current.result,receipt,at:c.now()});
     current.feedback.push({kind:'integration_check',text:'Combined project checks failed. Correct this same assignment using the saved check evidence.',checks:repair.checks,at:c.now()});
     const exhausted=current.reviews>=current.spec.limits.reviews||current.attempts>=current.spec.limits.attempts||(c.store.spent(t.id).model??0)>=current.spec.limits.modelCalls;
     const controlled=goal.status!=='active'||current.pauseRequested||current.stopRequested||c.now()>=Math.min(goal.deadline,current.deadline??goal.deadline);

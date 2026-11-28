@@ -1,14 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
+import {execFileSync} from 'node:child_process';
+import {checkedChangePaths} from '../src/harness/native-candidates.mjs';
 import path from 'node:path';
 import {chmod,mkdtemp,mkdir,readFile,writeFile,rm,realpath} from 'node:fs/promises';
 import {Coordinator} from '../src/harness/coordinator.mjs';
 import {Dispatcher} from '../src/harness/tools.mjs';
+import {Goals} from '../src/harness/goals.mjs';
 import {Integration} from '../src/harness/integration.mjs';
 import {normalizeReviewPolicy,normalizeVerdict} from '../src/harness/review/contracts.mjs';
 import {normalizeGoal,digest} from '../src/harness/contracts.mjs';
 import {git} from '../src/project/process.mjs';
+import {actionContext} from '../src/harness/owner-inbox.mjs';
 import {Journal} from '../src/project/journal.mjs';
 import {Workspace} from '../src/project/workspace.mjs';
 
@@ -46,16 +50,178 @@ test('Codex receives reusable review guidance with the exact bound candidate', a
  assert.deepEqual(await f.c.reviewService.reserve(binding,'codex-review'),ticket);
 });
 
+test('review correction carries the checked candidate and exact feedback into a new start',async t=>{
+ const f=await fixture(t,{beta:true});
+ const {goal,task}=await f.candidate();
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const ticket=await f.c.reviewService.reserve(binding,'review');
+ const findings=[{path:'file.txt',line:1,message:'Keep the trailing newline'}];
+ await f.c.reviewService.submit({...binding,ticketId:ticket.ticketId,verdict:{decision:'revise',feedback:'Fix the ending',findings}},'revise');
+ const restart=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'round-two');
+ const context=restart.correctionContext;
+ assert.equal(context.objective,task.spec.objective);
+ assert.deepEqual(context.acceptance,task.spec.acceptance);
+ assert.equal(context.previousSummary,'Changed fixture');
+ assert.deepEqual(context.changedFiles,['file.txt']);
+ assert.deepEqual(context.review.findings,findings);
+ assert.equal(context.review.feedback,'Fix the ending');
+ assert.equal(context.worktree,task.native.worktree);
+ assert.equal(context.previousCommit,task.native.commit);
+ assert.equal(restart.deadline,task.deadline);
+ assert.equal(await readFile(path.join(context.worktree,'file.txt'),'utf8'),'candidate\n');
+});
+
+for(const rebind of [false,true])test('combined failure handoff respects the original approval (rebind='+rebind+')',async t=>{
+ const f=await fixture(t,{beta:true}),{goal,task}=await f.candidate();
+ await acceptPrivateReview(f,goal);
+ const checks=f.integration.integrationChecks.bind(f.integration);
+ t.mock.method(f.integration,'integrationChecks',(workspace,task,key)=>{
+  const runner=checks(workspace,task,key);
+  if(key.startsWith('candidate-accept:'))return runner;
+  return {...runner,run:async specs=>specs.map(({id})=>({id,passed:false,code:1,stdout:'fixture check',stderr:''}))};
+ });
+ await assert.rejects(f.integration.accept({taskId:task.id,feedback:'Import checked work'},'import'),/Integrated checks failed/);
+ await f.integration.repair({taskId:task.id,reason:'Correct the combined failure'},'repair');
+ if(rebind){
+  const goals=new Goals(f.c),revision=goals.prepareRevision({goalId:goal.id,expectedHash:goal.hash,manifest:f.raw},'prepare-v2');
+  goals.activateRevision({revisionId:revision.id,hash:revision.hash},'approve-v2');goals.rebind({taskId:task.id},'rebind');
+ }
+ const restart=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'retry');
+ if(rebind){assert.equal(restart.correctionContext,undefined);return;}
+ assert.equal(restart.correctionContext.previousCommit,task.native.commit);
+ assert.deepEqual(restart.correctionContext.integrationFailure.checks,[{id:'unit',code:1,output:'fixture check'}]);
+ assert.deepEqual(restart.correctionContext.changedFiles,['file.txt']);
+});
+
+test('compact correction binds the failed attempt and bounds large approved text',async t=>{
+ const f=await fixture(t,{beta:true});
+ const {started,file,finish}=await activeCandidate(f,2,Array.from({length:50},(_,i)=>i+'界'.repeat(6000)));
+ await writeFile(file,'candidate');f.setChecks(false);await assert.rejects(finish('failed'),/Native checks failed/);
+ const {journal}=await f.integration.candidate(started);
+ await journal.append('native.adopted',{taskId:started.id,round:1,snapshot:journal.last('workspace.created').snapshot});
+ const d=new Dispatcher({c:f.c,worker:{integration:f.integration},config:{beta:true}});
+ const op=await d.invoke('native_start',{taskId:started.id,layout:'candidate_v1',idempotencyKey:'reopen'});
+ await d.whenIdle();
+ const compact=await d.invoke('operation_get',{operationId:op.id,view:'handoff'});
+ assert.equal(compact.status,'completed');
+ assert.equal(compact.correctionContext.checkAttempt,1);
+ assert.deepEqual(compact.correctionContext.changedFiles,['file.txt']);
+ assert.deepEqual(compact.correctionContext.truncatedFields,['acceptance']);
+ assert.ok(Buffer.byteLength(JSON.stringify(compact))<24*1024);
+ assert.equal(compact.worktree,started.native.worktree);
+ assert.ok(!('result' in compact));
+});
+
+test('a compact historical native start stops offering the checkout after finish',async t=>{
+ const f=await fixture(t,{beta:true}),{started,file,finish}=await activeCandidate(f);
+ const d=new Dispatcher({c:f.c,worker:{integration:f.integration},config:{beta:true}});
+ const op=await d.invoke('native_start',{taskId:started.id,layout:'candidate_v1',idempotencyKey:'active-start'});
+ await d.whenIdle();
+ const get=()=>d.invoke('operation_get',{operationId:op.id,view:'handoff'});
+ assert.equal((await get()).worktree,started.native.worktree);
+ await writeFile(file,'checked');await finish('finish');
+ const stale=await get();assert.equal(stale.status,'completed');assert.ok(stale.handoffUnavailable);assert.ok(!('worktree' in stale));
+ assert.equal((await d.invoke('operation_get',{operationId:op.id})).result.native.worktree,started.native.worktree);
+ const {binding}=(await f.c.reviewService.inbox({goalId:started.goalId})).items[0];
+ const ticket=await f.c.reviewService.reserve(binding,'ticket');
+ await f.c.reviewService.submit({...binding,ticketId:ticket.ticketId,verdict:{decision:'revise',feedback:'Revise the file',findings:[]}},'review');
+ const live=await f.integration.startNative({taskId:started.id,layout:'candidate_v1'},'new-round');
+ assert.equal(live.native.round,2);assert.ok((await get()).handoffUnavailable);
+});
+
+test('a matching manifest hash on a new approval cannot carry the old review',async t=>{
+ const f=await fixture(t,{beta:true}),{goal,task}=await f.candidate();
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const ticket=await f.c.reviewService.reserve(binding,'r');
+ await f.c.reviewService.submit({...binding,ticketId:ticket.ticketId,verdict:{decision:'revise',feedback:'Earlier approval only',findings:[]}},'v');
+ const goals=new Goals(f.c);
+ const revision=goals.prepareRevision({goalId:goal.id,expectedHash:goal.hash,manifest:f.raw},'prepare-v2');
+ assert.equal(revision.hash,goal.hash);
+ goals.activateRevision({revisionId:revision.id,hash:revision.hash},'activate-v2');goals.rebind({taskId:task.id},'rebind');
+ const start=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'on-v2');
+ assert.equal(start.goalVersion,2);assert.equal(start.correctionContext,undefined);
+ const d=new Dispatcher({c:f.c,worker:{integration:f.integration},config:{beta:true}});
+ const old={...start,correctionContext:{goalVersion:2,review:{feedback:'stale version-one feedback'}}};
+ f.c.store.put('operation',{id:'start-on-255',name:'native_start',status:'completed',result:old});
+ const compact=await d.invoke('operation_get',{operationId:'start-on-255',view:'handoff'});
+ assert.equal(compact.worktree,start.native.worktree);assert.equal(compact.correctionContext,undefined);
+ assert.deepEqual((await d.invoke('operation_get',{operationId:'start-on-255'})).result,old);
+});
+
+for(const fileMode of [true,false])test('failed check records a mode-only change with core.filemode='+fileMode,async t=>{
+ const f=await fixture(t,{beta:true}),{started,file,finish}=await activeCandidate(f);
+ await git(started.native.worktree,'config','core.filemode',String(fileMode));
+ await chmod(file,0o755);f.setChecks(false);await assert.rejects(finish('mode-failed'),/Native checks failed/);
+ const retry=await f.integration.startNative({taskId:started.id,layout:'candidate_v1'},'mode-retry');
+ assert.deepEqual(retry.correctionContext.changedFiles,['file.txt']);
+});
+
+test('native mode comparison stays bounded on a large committed tree',async t=>{
+ const f=await fixture(t),cwd=f.project.repo;
+ const blob=await git(cwd,'rev-parse',f.project.baseCommit+':file.txt');
+ const files=Array.from({length:140000},(_,i)=>'file-'+String(i).padStart(6,'0')+'.mjs');
+ // No large checkout is needed. An unfiltered ls-tree of this real Git tree exceeds 8 MiB.
+ const entries=files.map(file=>'100644 blob '+blob+'\t'+file+'\n').join('');
+ assert.ok(Buffer.byteLength(entries)>8*1024*1024);
+ const base=execFileSync('git',['mktree','--missing'],{cwd,input:entries,encoding:'utf8'}).trim();
+ const modes=new Map(files.slice(-1100).map(file=>[file,'100644']));
+ const changed=files.at(-1);modes.set(changed,'100755');
+ assert.deepEqual(await checkedChangePaths({root:cwd},base,[],modes,[changed]),[changed]);
+});
+
+test('mode scope rejection can be corrected before the first check reservation',async t=>{
+ const f=await fixture(t,{beta:true}),{started,file,finish}=await activeCandidate(f);
+ await git(started.native.worktree,'config','core.filemode','false');
+ const protectedFile=path.join(started.native.worktree,'check.mjs');
+ await writeFile(file,'accepted candidate');await chmod(protectedFile,0o755);f.setChecks(false);
+ await assert.rejects(finish('out-of-scope'),/outside approved scope/);
+ const before=(await f.integration.candidate(started)).journal;
+ assert.ok(!before.events.some(e=>e.data.key==='native-1/review-input'||e.type==='native.checks'));
+ await chmod(protectedFile,0o644);f.setChecks(true);
+ const finished=await finish('restored');
+ assert.equal(finished.status,'awaiting_review');assert.equal(finished.native.checkAttempts,1);
+ assert.equal(finished.deadline,started.deadline);
+});
+
+test('unversioned isolated candidate reports failed mode-only changes',async t=>{
+ const f=await fixture(t),g=f.c.prepareLegacyGoal(f.raw,'legacy');
+ assert.ok(!g.manifest.reviewPolicy);f.c.activateGoal({goalId:g.id,hash:g.hash},'activate');
+ const task=f.c.submitTask({goalId:g.id,submissionId:'legacy',kind:'coding',actor:'codex',objective:'Mode edit',acceptance:['Checked']},'t');
+ const started=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'s');
+ await git(started.native.worktree,'config','core.filemode','false');await chmod(path.join(started.native.worktree,'file.txt'),0o755);
+ f.setChecks(false);await assert.rejects(f.integration.finishNative({taskId:task.id,summary:'check'},'f'),/Native checks failed/);
+ const next=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'next');
+ assert.deepEqual(next.correctionContext.changedFiles,['file.txt']);
+});
+
+test('legacy compact handoff follows the live integration owner and preserves its original receipt',async t=>{
+ const f=await fixture(t),g=f.c.prepareLegacyGoal(f.raw,'legacy');f.c.activateGoal({goalId:g.id,hash:g.hash},'activate');
+ const task=f.c.submitTask({goalId:g.id,submissionId:'legacy',kind:'coding',actor:'codex',objective:'Edit file',acceptance:['Checked']},'t');
+ const d=new Dispatcher({c:f.c,worker:{integration:f.integration},config:{}});
+ const op=await d.invoke('native_start',{taskId:task.id,idempotencyKey:'legacy-start'});await d.whenIdle();
+ const get=()=>d.invoke('operation_get',{operationId:op.id,view:'handoff'});
+ const full=await d.invoke('operation_get',{operationId:op.id}),active=await get();
+ assert.equal(full.status,'completed',full.error);assert.equal(active.worktree,full.result.native.worktree);
+ f.c.control({taskId:task.id,action:'pause'},'pause');
+ assert.ok((await get()).handoffUnavailable);assert.ok(!('worktree' in await get()));
+ f.c.control({taskId:task.id,action:'resume'},'resume');
+ assert.equal((await get()).worktree,active.worktree);
+ await writeFile(path.join(active.worktree,'file.txt'),'checked');
+ await f.integration.finishNative({taskId:task.id,summary:'Delivered'},'finish');
+ const historical=await get();assert.ok(historical.handoffUnavailable);assert.ok(!('worktree' in historical));
+ assert.deepEqual((await d.invoke('operation_get',{operationId:op.id})).result,full.result);
+});
+
 async function acceptPrivateReview(f,goal){
  const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
  const ticket=await f.c.reviewService.reserve(binding,'reserve');
  await f.c.reviewService.submit({...binding,ticketId:ticket.ticketId,verdict:{decision:'accept',feedback:'Fixture host checked the supplied evidence',findings:[]}},'submit');
 }
 
-async function activeCandidate(f, attempts = 2) {
+async function activeCandidate(f, attempts = 2, acceptance = ['checked']) {
  const goal = f.c.prepareGoal(f.raw, 'prepare');
  f.c.activateGoal({goalId:goal.id,hash:goal.hash}, 'activate');
- const task = f.c.submitTask({goalId:goal.id,submissionId:'task',kind:'coding',actor:'codex',objective:'Change file',acceptance:['checked'],limits:{attempts}}, 'task');
+ const task = f.c.submitTask({goalId:goal.id,submissionId:'task',kind:'coding',actor:'codex',objective:'Change file',acceptance,limits:{attempts}}, 'task');
  const started = await f.integration.startNative({taskId:task.id,layout:'candidate_v1'}, 'start');
  return {goal, started, file:path.join(started.native.worktree,'file.txt'), finish:key => f.integration.finishNative({taskId:task.id,summary:'Changed fixture'}, key)};
 }
@@ -74,6 +240,9 @@ for (const historical of [false,true]) test(`corrected native finish uses fresh 
  }
  await assert.rejects(finish('bad'),/Native checks failed.*Correct the files in this candidate/);
  if (historical) t.mock.restoreAll();
+ const resumed=await f.integration.startNative({taskId:started.id,layout:'candidate_v1'},'inspect-failure');
+ assert.deepEqual(resumed.correctionContext.failedChecks,[{id:'unit',code:1,output:'fixture check'}]);
+ assert.equal(resumed.correctionContext.worktree,started.native.worktree);
  await assert.rejects(finish('duplicate'),/correct it before retrying/);
  if (historical) {
   await writeFile(file,'corrected candidate');
@@ -96,6 +265,19 @@ for (const historical of [false,true]) test(`corrected native finish uses fresh 
  const accepted = await f.integration.accept(input,'integrate');
  assert.equal((await f.integration.accept(input,'replay')).integration.commit,accepted.integration.commit);
  assert.equal(accepted.reviews,1);
+ const branch=await git(accepted.integration.worktree,'branch','--show-current');
+ const delivery={branch,commit:accepted.integration.commit};
+ assert.equal(await git(accepted.integration.worktree,'rev-parse','refs/heads/'+branch),delivery.commit);
+ assert.equal(accepted.integration.branch,branch);
+ assert.deepEqual(actionContext(f.c,{goalId:goal.id,taskId:accepted.id}).delivery,delivery);
+ const old=structuredClone(accepted);delete old.integration.branch;
+ const operation={id:'pre-upgrade-integration',status:'completed',name:'task_integrate',result:old};
+ f.c.store.put('operation',operation);
+ const dispatcher=new Dispatcher({c:f.c,worker:{},config:{beta:true}});
+ const replay=await dispatcher.invoke('operation_get',{operationId:operation.id});
+ assert.deepEqual(replay.delivery,delivery);
+ assert.deepEqual(replay.result,old);
+ assert.deepEqual((await dispatcher.invoke('operation_get',{operationId:operation.id,view:'handoff'})).delivery,delivery);
  assert.equal(await readFile(path.join(accepted.integration.worktree,'file.txt'),'utf8'),historical?'corrected candidate':'first candidate');
 });
 

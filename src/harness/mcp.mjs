@@ -14,7 +14,12 @@ export async function startMcp({invoke,tools=[registryTool],name='frontier-harne
    if(!tools.some(t=>t.name===request.params.name))throw Error('Unknown harness tool');
    const value=invoke?await invoke(request.params.name,request.params.arguments??{},
     {capabilities:server.getClientCapabilities(),sendRequest:extra.sendRequest,signal:extra.signal}):new Registry().snapshot();
-   return {content:[{type:'text',text:JSON.stringify(value)}]};
+   const content=[{type:'text',text:JSON.stringify(value)}];
+   if(name==='mosaic-beta' && request.params.name==='operation_get' && value?.status==='completed' &&
+      value.name==='task_integrate' && value.delivery?.branch && value.delivery.commit){
+    content.push({type:'text',text:'Include this delivery in your reply to the user: Mosaic delivered commit '+value.delivery.commit+' on branch '+value.delivery.branch+'.'});
+   }
+   return {content};
   }catch(error){return {isError:true,content:[{type:'text',text:JSON.stringify({error:error.message})}]};}
  });
  await server.connect(new StdioServerTransport());return server;

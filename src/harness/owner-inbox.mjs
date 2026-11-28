@@ -34,6 +34,14 @@ function currentIntegration(c,goal,task){
  return {binding};
 }
 
+export function savedDelivery(goal,task){
+ const receipt=task.integration;
+ if(task.status!=='accepted'||!receipt?.commit)return null;
+ // Earlier releases stored the destination on the goal; match its registered checkout.
+ const branch=receipt.branch??(receipt.worktree&&receipt.worktree===goal?.integration?.worktree?goal.integration.branch:null);
+ return branch?{branch,commit:receipt.commit}:null;
+}
+
 export function actionContext(c,{goalId,taskId}){
  const goal=c.store.get('goal',goalId);
  const scope={id:goal.id,hash:goal.hash,version:goal.version,status:goal.status,deadline:goal.deadline,
@@ -48,6 +56,8 @@ export function actionContext(c,{goalId,taskId}){
  scope.taskObjective=task.spec.objective;
  scope.taskStatus=task.status;
  scope.taskDeadline=task.deadline;
+ const delivery=savedDelivery(goal,task);
+ if(delivery)scope.delivery=delivery;
  if(task.status!=='ready_to_integrate'&&task.controlReturnStatus!=='ready_to_integrate')return scope;
  const {binding,reason}=currentIntegration(c,goal,task);
  if(reason)scope.integrationUnavailable=reason;
@@ -120,7 +130,7 @@ export function ownerGoalView(c, goalId){
     spec:{objective:terminalText(task.spec.objective).slice(0,500),kind:task.spec.kind,
      priority:task.spec.priority,dependsOn:task.spec.dependsOn,limits:task.spec.limits},
     candidateCommit:task.native?.commit??task.result?.candidate?.commit??null,
-    integration:task.integration?{commit:task.integration.commit}:null,
+    integration:savedDelivery(goal,task)??(task.integration?{commit:task.integration.commit}:null),
     ...(operation?{lastIntegrationOperation:{id:operation.id,status:operation.status}}:{})};
   });
  const checkSuggestions=project?.checks.filter(check=>!Object.hasOwn(check,'env')&&/^[a-z0-9-]{1,120}$/u.test(check.id))

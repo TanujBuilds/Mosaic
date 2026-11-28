@@ -182,6 +182,12 @@ async function assertCheckedCommit(workspace,checkpoint,snapshot,modes){
  if(await git(workspace.root,'rev-parse','HEAD')!==checkpoint.commit)throw Error('Commit changed after checking the snapshot');
 }
 
+async function checkedDelivery(workspace,commit) {
+ if(await git(workspace.root,'rev-parse','--verify','refs/heads/'+workspace.branch)!==commit)
+  throw Error('Delivery branch does not point to the checked integration commit');
+ return {branch:workspace.branch,commit};
+}
+
 export class Integration {
  constructor({c,checksFactory,config={},signal}){this.signal=signal;this.c=c;this.checksFactory=checksFactory;this.config=config;this.inflight=new Map();this.repositoryTurns=new Map();this.executionContext=new AsyncLocalStorage();this.nativeCandidates=new NativeCandidates(this);}
  async effect(key,input,action){
@@ -491,8 +497,9 @@ export class Integration {
     if(bindTargetSnapshot)await checkedBlobIds(target.workspace,snapshot,combinedModes,{beforeCommit:true});
     const stage=`task-${t.id}-${checkpoint.commit}`,imported=await target.journal.memo(`${stage}/checkpoint`,()=>target.workspace.checkpoint({id:stage,writePaths:t.spec.permissions.writePaths}));
     if(bindTargetSnapshot)await assertCheckedCommit(target.workspace,imported,snapshot,combinedModes);
+    const delivery=await checkedDelivery(target.workspace,imported.commit);
     if(!target.journal.events.some(e=>e.type==='stage.accepted'&&e.data.stageId===stage))await target.journal.append('stage.accepted',{stageId:stage,...imported,...(integrationContract?{integrationContract}: {})});
-    this.c.store.tx(()=>{const current=this.currentCandidate(t);verifyBinding(current);current.status='accepted';if(current.native?.layout==='candidate_v1')current.native.status='integrated';current.integration={commit:imported.commit,candidateCommit:checkpoint.commit,worktree:target.workspace.root,checks:results,...(input.expectedIntegrationBinding!==undefined?{ownerActionBinding:input.expectedIntegrationBinding}:{}),...(combinedEvidence?{combinedEvidence}:{}),review:g.manifest.reviewPolicy?(g.manifest.reviewPolicy.source==='host'?'host_review':'api_review'):g.manifest.mode.review==='checks'?'none':g.manifest.mode.review==='legacy'?'codex_legacy':'codex_operator',...(g.manifest.reviewPolicy?{reviewAcceptance:current.reviewAcceptance}:{}),...(behavioralEvidence?{candidateBehavioralEvidence,behavioralEvidence}:{})};this.c.store.put('task',current);const goal=this.c.store.get('goal',g.id);goal.integrationPending=null;this.c.store.put('goal',goal);this.c.emit('task.integrated',g.id,t.id,current.integration);});
+    this.c.store.tx(()=>{const current=this.currentCandidate(t);verifyBinding(current);current.status='accepted';if(current.native?.layout==='candidate_v1')current.native.status='integrated';current.integration={...delivery,candidateCommit:checkpoint.commit,worktree:target.workspace.root,checks:results,...(input.expectedIntegrationBinding!==undefined?{ownerActionBinding:input.expectedIntegrationBinding}:{}),...(combinedEvidence?{combinedEvidence}:{}),review:g.manifest.reviewPolicy?(g.manifest.reviewPolicy.source==='host'?'host_review':'api_review'):g.manifest.mode.review==='checks'?'none':g.manifest.mode.review==='legacy'?'codex_legacy':'codex_operator',...(g.manifest.reviewPolicy?{reviewAcceptance:current.reviewAcceptance}:{}),...(behavioralEvidence?{candidateBehavioralEvidence,behavioralEvidence}:{})};this.c.store.put('task',current);const goal=this.c.store.get('goal',g.id);goal.integrationPending=null;this.c.store.put('goal',goal);this.c.emit('task.integrated',g.id,t.id,current.integration);});
     return this.c.getTask(t.id);
    }finally{await release();}
   }finally{await releaseCandidate();}
@@ -553,8 +560,9 @@ export class Integration {
    if(behavioralEvidence)await checkedBlobIds(target.workspace,snapshot,modes,{beforeCommit:true});
    const stage=`native-${t.id}`,checkpoint=await target.journal.memo(`${stage}/checkpoint`,()=>target.workspace.checkpoint({id:stage,writePaths:t.spec.permissions.writePaths}));
    if(behavioralEvidence)await assertCheckedCommit(target.workspace,checkpoint,snapshot,modes);
+   const delivery=await checkedDelivery(target.workspace,checkpoint.commit);
    if(!target.journal.events.some(e=>e.type==='stage.accepted'&&e.data.stageId===stage))await target.journal.append('stage.accepted',{stageId:stage,...checkpoint});
-   this.c.store.tx(()=>{const current=this.c.liveTask(t);const goal=this.c.store.get('goal',g.id);if(current.status!=='codex_active'||goal.integrationOwner!==t.id)throw Error('Native task ownership changed');current.status='accepted';current.result={summary:input.summary,checks:results};current.integration={commit:checkpoint.commit,worktree:target.workspace.root,checks:results,review:'codex_native',...(behavioralEvidence?{behavioralEvidence}:{})};this.c.store.put('task',current);goal.integrationOwner=null;this.c.store.put('goal',goal);this.c.emit('task.native_finished',g.id,t.id,current.integration);});return this.c.getTask(t.id);
+   this.c.store.tx(()=>{const current=this.c.liveTask(t);const goal=this.c.store.get('goal',g.id);if(current.status!=='codex_active'||goal.integrationOwner!==t.id)throw Error('Native task ownership changed');current.status='accepted';current.result={summary:input.summary,checks:results};current.integration={...delivery,worktree:target.workspace.root,checks:results,review:'codex_native',...(behavioralEvidence?{behavioralEvidence}:{})};this.c.store.put('task',current);goal.integrationOwner=null;this.c.store.put('goal',goal);this.c.emit('task.native_finished',g.id,t.id,current.integration);});return this.c.getTask(t.id);
   }finally{await release();}
  });}
  async releaseNative(input,key){return this.effect(key,{op:'native.release',...input},async()=>{

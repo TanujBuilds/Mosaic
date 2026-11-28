@@ -15,7 +15,7 @@ import {locations, privateDirectories, saveJson} from '../src/beta/files.mjs';
 import {repositoryCommonDirectory} from '../src/harness/assignment-intake.mjs';
 import {digest} from '../src/harness/contracts.mjs';
 
-async function bridge(t, {elicitation, answer, worker = false} = {}) {
+async function bridge(t, {elicitation, answer, worker = false, operation} = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'mosaic-project-chat-'));
   const paths = locations(home, true);
   await privateDirectories(paths);
@@ -34,8 +34,10 @@ async function bridge(t, {elicitation, answer, worker = false} = {}) {
     for await (const chunk of req) body += chunk;
     const {name} = JSON.parse(body);
     calls.push(name);
-    res.writeHead(name === 'tools_list' ? 200 : 400, {'content-type':'application/json'});
-    res.end(JSON.stringify(name === 'tools_list' ? [] : {error:'Unexpected coordinator call'}));
+    const tools=operation?[{name:'operation_get',inputSchema:{type:'object',properties:{}}}]:[];
+    const result=name==='tools_list'?tools:name==='operation_get'?operation:null;
+    res.writeHead(result?200:400,{'content-type':'application/json'});
+    res.end(JSON.stringify(result??{error:'Unexpected coordinator call'}));
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -139,4 +141,14 @@ test('an owner-saved project workflow is reused, and an explicit choice wins', a
   assert.equal(saved.mode, 'overnight_review');
   assert.equal((await choose({repo, mode:'codex_only'})).mode, 'codex_only');
   assert.deepEqual(calls, ['tools_list']);
+});
+
+test('completed delivery gives the host a visible sentence alongside the original receipt',async t=>{
+ const delivery={branch:'orchestrator/example',commit:'a'.repeat(40)};
+ const operation={id:'example',name:'task_integrate',status:'completed',delivery};
+ const {client}=await bridge(t,{operation});
+ const result=await client.callTool({name:'operation_get',arguments:{}});
+ assert.deepEqual(JSON.parse(result.content[0].text),operation);
+ assert.ok(result.content[1].text.includes('commit '+delivery.commit+' on branch '+delivery.branch));
+ assert.match(client.getInstructions(),/visible reply/);
 });
