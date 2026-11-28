@@ -13,6 +13,7 @@ curl -fsSL https://raw.githubusercontent.com/TanujBuilds/Mosaic/main/install.sh 
 1. **Install.** Mosaic verifies the download and brings its own Node runtime. If Git needs Apple’s Command Line Tools, the guide offers to open the macOS installer and waits while you finish.
 2. **Connect.** Choose your coding app and, if you want it to delegate work, a local model server or hosted provider. Setup collects provider keys privately. Follow the guide in your chosen app to confirm it can call Mosaic.
 3. **Start in your project chat.** Open your Git project in the connected coding app and say “Use Mosaic to fix the failing test.” Your app opens a workflow picker or asks you to choose in chat. In Codex, you can skip the picker by saying “Use Mosaic with Codex only to fix the failing test.” Review the proposed changes, checks and limits, then approve the work in the same conversation. The Terminal guide can also prepare a first task from a local project or public GitHub URL.
+4. **Find your commit.** After review, say “Land the reviewed change and tell me the Git branch and commit.” Open that commit with `git show <commit>` in your project. If you reopen Codex after a pause, ask “Resume my reviewed Mosaic task and land it if it’s still current.” An expired task keeps its original deadline.
 
 If you have uncommitted work and want Mosaic to start from your last commit, run `git worktree add --detach ../mosaic-clean HEAD` in your project. Use an unused folder name, then open that folder in Codex. Your edits stay in the original project.
 
