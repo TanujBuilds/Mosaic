@@ -9,6 +9,22 @@ function finding(path, extra = {}, permissions = scope) {
   return normalizeVerdict(verdict, permissions).findings[0];
 }
 
+test('a citation leaves a filename before its line and column', () => {
+  const path = 'src/:2024';
+  const permissions = {readPaths: ['src/']};
+  assert.deepEqual(finding(path, {line: 2}, permissions), {path, line: 2, message: 'Wrong total'});
+  assert.deepEqual(finding(path + ':2', {}, permissions), {path, line: 2, message: 'Wrong total'});
+  assert.deepEqual(finding(path + ':2:3', {}, permissions), {path, line: 2, message: 'Column 3: Wrong total'});
+  assert.throws(() => finding(path + ':2', {}, {readPaths: ['other/']}), /scope/);
+});
+
+test('preserves previously valid numeric suffix decisions and exact literal approvals', () => {
+  const path = file + ':12';
+  const permissions = {readPaths: [file, path]};
+  assert.deepEqual(finding(path, {line: 7}, permissions), {path, line: 7, message: 'Wrong total'});
+  assert.deepEqual(finding(path + ':7', {}, permissions), {path: file, line: 12, message: 'Column 7: Wrong total'});
+});
+
 test('accepts inline locations from reviewers and preserves structured findings', () => {
   const expected = {path: file, line: 12, message: 'Wrong total'};
   assert.deepEqual(finding(file + ':12'), expected);
