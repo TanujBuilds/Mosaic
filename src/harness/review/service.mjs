@@ -13,6 +13,12 @@ const codexCodingReviewInstructions = [
  'Revise for a material defect. Give the input or code path, observed result, and expected behavior with its basis. Accept when the available evidence supports the requested behavior.',
 ].join(' ');
 
+const filenameReviewExamples = [
+ 'When the requested behavior distinguishes literal filenames from appended line or column locations, trace the parsing code under one permitted directory.',
+ 'Try a digit-leading mixed component, a whole numeric interior component followed by literal text, and repeated numeric components before literal text.',
+ 'Exercise each as a structured finding and with a valid location appended. Replay the normalized result and group each distinct failing form in the first verdict.',
+].join(' ');
+
 const apiAuthority=Symbol('API review submission');
 function apiError(reasonCode,message){const error=Error(message);error.reviewReasonCode=reasonCode;return error;}
 function reviewDisclosure(policy,evidence,deletedPaths){
@@ -110,6 +116,9 @@ export class ReviewService {
    const reservation = {ticketId:ticket.id,binding,disclosure:context.disclosure,evidence:context.candidate.evidence,reviewer:ticket.reviewer,expiresAt:ticket.expiresAt};
    if (policy.source === 'host' && policy.hostId === 'codex' && t.spec.kind === 'coding') {
     reservation.reviewInstructions = codexCodingReviewInstructions;
+    // A full packet can omit prior history. The charged reservation count is independent of packet fitting.
+    if(t.reviews===1)
+     reservation.reviewInstructions+=' '+filenameReviewExamples;
     if(reservation.evidence.fileDelivery?.view==='changed')reservation.reviewInstructions+=' The files array contains changed files. The snapshot lists all checked file hashes. Use review_file with this ticket and an exact snapshot path for any omitted file you need.';
    }
    return reservation;

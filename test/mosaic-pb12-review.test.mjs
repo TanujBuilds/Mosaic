@@ -28,9 +28,9 @@ async function fixture(t,{beta=false,mode='codex_only',selectedHost='cursor',rev
  let checksPass=true;
  const integration=new Integration({c,checksFactory:()=>({verify:async()=>({fixture:true}),run:async specs=>specs.map(x=>({id:x.id,passed:checksPass,code:checksPass?0:1,stdout:'fixture check',stderr:''}))})});
  t.after(async()=>{c.close();await rm(root,{recursive:true,force:true});});
- return {c,raw,project,integration,setChecks:pass=>{checksPass=pass;},async candidate({content='candidate\n',executable=false,acceptance=['checked']}={}){
+ return {c,raw,project,integration,setChecks:pass=>{checksPass=pass;},async candidate({content='candidate\n',executable=false,objective='Change file',acceptance=['checked']}={}){
   const goal=c.prepareGoal(raw,'prepare');c.activateGoal({goalId:goal.id,hash:goal.hash},'activate');
-  const task=c.submitTask({goalId:goal.id,submissionId:'task',kind:'coding',actor:'codex',objective:'Change file',acceptance},'task');
+  const task=c.submitTask({goalId:goal.id,submissionId:'task',kind:'coding',actor:'codex',objective,acceptance},'task');
   const started=await integration.startNative({taskId:task.id,layout:'candidate_v1'},'start');
   const file=path.join(started.native.worktree,'file.txt');
   await writeFile(file,content);
@@ -47,10 +47,53 @@ test('Codex receives reusable review guidance with the exact bound candidate', a
  const ticket=await f.c.reviewService.reserve(binding,'codex-review');
  assert.match(ticket.reviewInstructions,/protected checks/i);
  assert.match(ticket.reviewInstructions,/counterexample/i);
+ assert.match(ticket.reviewInstructions,/When the requested behavior distinguishes literal filenames/);
  assert.ok(ticket.evidence.files.some(file=>file.content==='candidate\n'));
  assert.equal(ticket.evidence.previousReview,undefined);
  assert.deepEqual(ticket.binding,binding);
  assert.deepEqual(await f.c.reviewService.reserve(binding,'codex-review'),ticket);
+});
+
+test('first Codex reservations give the reviewer one conditional rule across task phrasings',async t=>{
+ const specs=[
+  {objective:'Parse reviewer line and column references without splitting on colons embedded in filenames.'},
+  {objective:'Fix Unicode matching in grep.',acceptance:['Display a match as src/example.mjs:12:match.']},
+  {objective:'Fix Unicode matching in grep.',acceptance:['Retain filename prefixes.','Keep audit findings on separate lines.']},
+ ];
+ let firstInstructions;
+ for(const spec of specs){
+  const f=await fixture(t,{selectedHost:'codex'});
+  const {goal}=await f.candidate({...spec,content:'Incidental citation: src/report:12:draft:5.\n'});
+  const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+  const ticket=await f.c.reviewService.reserve(binding,'first');
+  assert.match(ticket.reviewInstructions,/When the requested behavior distinguishes literal filenames/);
+  assert.match(ticket.reviewInstructions,/whole numeric interior component/);
+  firstInstructions??=ticket.reviewInstructions;
+  assert.equal(ticket.reviewInstructions,firstInstructions);
+ }
+});
+
+test('location reviews group filename cases once even when the corrected packet omits history',async t=>{
+ const f=await fixture(t,{beta:true,selectedHost:'codex'});
+ const {goal,task}=await f.candidate({acceptance:['Preserve path:line and path:line:column citations.']});
+ const service=f.c.reviewService;
+ const {binding}=(await service.inbox({goalId:goal.id})).items[0];
+ const first=await service.reserve(binding,'first');
+ assert.match(first.reviewInstructions,/whole numeric interior component/);
+ assert.match(first.reviewInstructions,/each distinct failing form/);
+ await service.submit({...binding,ticketId:first.ticketId,verdict:{decision:'revise',feedback:'Fix the suffix',findings:[{path:'file.txt',message:'Keep the literal filename'}]}},'revise');
+ const next=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'correct');
+ const empty={...first.evidence,files:first.evidence.files.map(file=>file.path==='file.txt'?{...file,content:''}:file)};
+ const room=512*1024-Buffer.byteLength(JSON.stringify(empty));
+ await writeFile(path.join(next.native.worktree,'file.txt'),'\u0001'.repeat(Math.floor(room/6))+'x'.repeat(room%6));
+ await f.integration.finishNative({taskId:task.id,summary:'Corrected suffix'},'finish-correction');
+ const current=(await service.inbox({goalId:goal.id})).items[0].binding;
+ const second=await service.reserve(current,'second');
+ assert.equal(Buffer.byteLength(JSON.stringify(second.evidence)),512*1024);
+ assert.equal(second.evidence.previousReview,undefined);
+ assert.doesNotMatch(second.reviewInstructions,/whole numeric interior component/);
+ assert.match(second.reviewInstructions,/On a correction, recheck any previousReview/);
+ assert.deepEqual(await service.reserve(binding,'first'),first);
 });
 
 test('adaptive Codex review returns exact omitted bytes for the live ticket',async t=>{
