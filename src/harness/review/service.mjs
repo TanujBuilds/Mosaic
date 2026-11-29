@@ -14,13 +14,14 @@ const codexCodingReviewInstructions = [
 
 const apiAuthority=Symbol('API review submission');
 function apiError(reasonCode,message){const error=Error(message);error.reviewReasonCode=reasonCode;return error;}
-function reviewDisclosure(policy,evidence){
+function reviewDisclosure(policy,evidence,deletedPaths){
  const recipient=policy.source==='host'
   ?{source:'host',hostId:policy.hostId,mayUseCloudService:true}
   :{source:'api',baseUrl:policy.reviewer.baseUrl,model:policy.reviewer.model,transport:policy.reviewer.transport};
  return {
   recipient,
   files:Object.keys(evidence.snapshot??{}),
+  ...(deletedPaths?.length?{deletedPaths}:{}),
   checks:evidence.checks.map(({id,stdout,stderr})=>({id,stdoutCharacters:stdout.length,stderrCharacters:stderr.length})),
   includesTaskSummary:Object.hasOwn(evidence,'summary'),
  };
@@ -43,14 +44,20 @@ function policyFor(c,t,{allowReviewed=false}={}){
 }
 export class ReviewService {
  #runs=new Map();
+ #fileReads=new Map();
  constructor({c,providers,hostRegistry}={}){this.c=c;this.providers=providers??c.providerRegistry;this.hostRegistry=hostRegistry??null;}
  async context(taskId,options={}){
-  const t=this.c.getTask(taskId),{g,policy}=policyFor(this.c,t,{allowReviewed:true}),candidate=await candidateEvidence(this.c,t,options);
-  // Filesystem/network awaits never extend an approval or a task generation.
-  const current=this.c.getTask(taskId),fresh=policyFor(this.c,current,{allowReviewed:true});
-  if(g.hash!==fresh.g.hash||g.version!==fresh.g.version||digest(savedCandidateIdentity(current))!==digest(savedCandidateIdentity(t)))throw Error('Candidate or approval changed while collecting evidence');
-  const binding={goalId:g.id,goalVersion:g.version,goalHash:g.hash,taskId:t.id,candidateHash:candidate.candidateHash,checksHash:candidate.checksHash,rubricHash:digest(reviewRubric(g,t)),reviewPolicyHash:g.manifest.reviewPolicyHash,generation:t.native?.generation??t.checkpoint?.attempt??1,expiresAt:Math.min(g.deadline,t.deadline??g.deadline)};
-  return {t,g,policy,binding,candidate,disclosure:reviewDisclosure(policy,candidate.evidence)};
+  const t=this.c.getTask(taskId),{g,policy}=policyFor(this.c,t,{allowReviewed:true});
+  const currentBinding=candidate=>{
+   // Filesystem awaits never extend an approval or a task generation.
+   const current=this.c.getTask(taskId),fresh=policyFor(this.c,current,{allowReviewed:true});
+   if(g.hash!==fresh.g.hash||g.version!==fresh.g.version||digest(savedCandidateIdentity(current))!==digest(savedCandidateIdentity(t)))throw Error('Candidate or approval changed while collecting evidence');
+   return {goalId:g.id,goalVersion:g.version,goalHash:g.hash,taskId:t.id,candidateHash:candidate.candidateHash,checksHash:candidate.checksHash,rubricHash:digest(reviewRubric(g,t)),reviewPolicyHash:g.manifest.reviewPolicyHash,generation:t.native?.generation??t.checkpoint?.attempt??1,expiresAt:Math.min(g.deadline,t.deadline??g.deadline)};
+  };
+  const {lookupTicket,...readOptions}=options;
+  if(lookupTicket)readOptions.verifyLookup=identity=>assertBinding(currentBinding(identity),lookupTicket().binding);
+  const candidate=await candidateEvidence(this.c,t,readOptions),binding=currentBinding(candidate);
+  return {t,g,policy,binding,candidate,disclosure:reviewDisclosure(policy,candidate.evidence,candidate.deletedPaths)};
  }
  async inbox({goalId,cursor,limit=20}={}){
   if(goalId!==undefined)identifier(goalId,'goalId');integer(limit,'review inbox limit',1,20);
@@ -72,12 +79,13 @@ export class ReviewService {
   return {limit,spent,remaining:Math.max(0,limit-spent)};
  }
  async reserve(input,key){
-  keys(input,[...bindingFields],'review reservation');
+  keys(input,[...bindingFields,'evidenceView'],'review reservation');
+  if(input.evidenceView!==undefined && input.evidenceView!=='adaptive')throw Error('Unknown review evidence view');
   const command={op:'review.reserve',...input},old=commandReplay(this.c,key,command);
   const hostOnly=source=>{if(source==='api')throw Error('API review evidence is reserved for the approved API reviewer');};
   if(old){hostOnly(old.result.reviewer?.source);return old.result;}
   hostOnly(policyFor(this.c,this.c.getTask(input.taskId)).policy.source);
-  const context=await this.context(input.taskId);hostOnly(context.policy.source);assertBinding(input,context.binding);
+  const context=await this.context(input.taskId,{evidenceView:input.evidenceView});hostOnly(context.policy.source);assertBinding(input,context.binding);
   return this.#reserveContext(input,key,context);
  }
  #reserveContext(input,key,context){
@@ -101,9 +109,39 @@ export class ReviewService {
    const reservation = {ticketId:ticket.id,binding,disclosure:context.disclosure,evidence:context.candidate.evidence,reviewer:ticket.reviewer,expiresAt:ticket.expiresAt};
    if (policy.source === 'host' && policy.hostId === 'codex' && t.spec.kind === 'coding') {
     reservation.reviewInstructions = codexCodingReviewInstructions;
+    if(reservation.evidence.fileDelivery?.view==='changed')reservation.reviewInstructions+=' The files array contains changed files. The snapshot lists all checked file hashes. Use review_file with this ticket and an exact snapshot path for any omitted file you need.';
    }
    return reservation;
   });
+ }
+ async file({ticketId,path}){
+  identifier(ticketId,'ticketId');
+  const activeTicket=()=>{
+   const ticket=this.c.store.get('review_ticket',ticketId);
+   if(ticket?.status!=='reserved'||ticket.reviewer.source!=='host'||ticket.reviewer.hostId!=='codex'||
+      this.c.now()>=ticket.expiresAt)throw Error('An active Codex review ticket is required');
+   return ticket;
+  };
+  const ticket=activeTicket();
+  let batch=this.#fileReads.get(ticketId);
+  if(!batch||batch.started){
+   // Same-turn calls share one snapshot. Late arrivals queue behind its lock.
+   const previous=batch?.done;
+   batch={paths:new Set(),started:false};
+   batch.done=Promise.resolve(previous).catch(()=>{}).then(()=>{
+    batch.started=true;
+    activeTicket();
+    return this.context(ticket.taskId,{includeFiles:false,lookupPaths:batch.paths,lookupTicket:activeTicket});
+   }).finally(()=>{if(this.#fileReads.get(ticketId)===batch)this.#fileReads.delete(ticketId);});
+   this.#fileReads.set(ticketId,batch);
+  }
+  batch.paths.add(path);
+  const context=await batch.done;
+  activeTicket();
+  assertBinding(context.binding,ticket.binding);
+  const file=context.candidate.lookedUp?.get(path);
+  if(!file)throw Error('File is absent from the checked review snapshot');
+  return {ticketId,candidateHash:ticket.binding.candidateHash,file};
  }
  async submit(input,key,authority){
   keys(input,['ticketId','verdict',...bindingFields],'review submission');
