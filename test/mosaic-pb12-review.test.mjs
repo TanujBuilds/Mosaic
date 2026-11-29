@@ -47,6 +47,8 @@ test('Codex receives reusable review guidance with the exact bound candidate', a
  const ticket=await f.c.reviewService.reserve(binding,'codex-review');
  assert.match(ticket.reviewInstructions,/protected checks/i);
  assert.match(ticket.reviewInstructions,/counterexample/i);
+ assert.match(ticket.reviewInstructions,/whole numeric interior component/);
+ assert.match(ticket.reviewInstructions,/distinct failing form together/);
  assert.ok(ticket.evidence.files.some(file=>file.content==='candidate\n'));
  assert.equal(ticket.evidence.previousReview,undefined);
  assert.deepEqual(ticket.binding,binding);
@@ -326,6 +328,8 @@ test('review correction carries the checked candidate and exact feedback into a 
  const corrected=(await f.c.reviewService.inbox({goalId:goal.id})).items[0].binding;
  const next=await f.c.reviewService.reserve(corrected,'review-two');
  assert.deepEqual(next.evidence.previousReview,{round:1,feedback:'Fix the ending',findings});
+ assert.match(next.reviewInstructions,/Replay the previous findings/);
+ assert.doesNotMatch(next.reviewInstructions,/trace a small table/);
  assert.deepEqual(await f.c.reviewService.reserve(corrected,'review-two'),next);
 });
 
