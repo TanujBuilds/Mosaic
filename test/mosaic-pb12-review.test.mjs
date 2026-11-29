@@ -47,12 +47,34 @@ test('Codex receives reusable review guidance with the exact bound candidate', a
  const ticket=await f.c.reviewService.reserve(binding,'codex-review');
  assert.match(ticket.reviewInstructions,/protected checks/i);
  assert.match(ticket.reviewInstructions,/counterexample/i);
- assert.match(ticket.reviewInstructions,/whole numeric interior component/);
- assert.match(ticket.reviewInstructions,/distinct failing form together/);
+ assert.doesNotMatch(ticket.reviewInstructions,/whole numeric interior component/);
  assert.ok(ticket.evidence.files.some(file=>file.content==='candidate\n'));
  assert.equal(ticket.evidence.previousReview,undefined);
  assert.deepEqual(ticket.binding,binding);
  assert.deepEqual(await f.c.reviewService.reserve(binding,'codex-review'),ticket);
+});
+
+test('location reviews group filename cases once even when the corrected packet omits history',async t=>{
+ const f=await fixture(t,{beta:true,selectedHost:'codex'});
+ const {goal,task}=await f.candidate({acceptance:['Preserve path:line and path:line:column citations.']});
+ const service=f.c.reviewService;
+ const {binding}=(await service.inbox({goalId:goal.id})).items[0];
+ const first=await service.reserve(binding,'first');
+ assert.match(first.reviewInstructions,/whole numeric interior component/);
+ assert.match(first.reviewInstructions,/each distinct failing form/);
+ await service.submit({...binding,ticketId:first.ticketId,verdict:{decision:'revise',feedback:'Fix the suffix',findings:[{path:'file.txt',message:'Keep the literal filename'}]}},'revise');
+ const next=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'correct');
+ const empty={...first.evidence,files:first.evidence.files.map(file=>file.path==='file.txt'?{...file,content:''}:file)};
+ const room=512*1024-Buffer.byteLength(JSON.stringify(empty));
+ await writeFile(path.join(next.native.worktree,'file.txt'),'\u0001'.repeat(Math.floor(room/6))+'x'.repeat(room%6));
+ await f.integration.finishNative({taskId:task.id,summary:'Corrected suffix'},'finish-correction');
+ const current=(await service.inbox({goalId:goal.id})).items[0].binding;
+ const second=await service.reserve(current,'second');
+ assert.equal(Buffer.byteLength(JSON.stringify(second.evidence)),512*1024);
+ assert.equal(second.evidence.previousReview,undefined);
+ assert.doesNotMatch(second.reviewInstructions,/whole numeric interior component/);
+ assert.match(second.reviewInstructions,/On a correction, recheck any previousReview/);
+ assert.deepEqual(await service.reserve(binding,'first'),first);
 });
 
 test('adaptive Codex review returns exact omitted bytes for the live ticket',async t=>{
@@ -328,8 +350,6 @@ test('review correction carries the checked candidate and exact feedback into a 
  const corrected=(await f.c.reviewService.inbox({goalId:goal.id})).items[0].binding;
  const next=await f.c.reviewService.reserve(corrected,'review-two');
  assert.deepEqual(next.evidence.previousReview,{round:1,feedback:'Fix the ending',findings});
- assert.match(next.reviewInstructions,/Replay the previous findings/);
- assert.doesNotMatch(next.reviewInstructions,/trace a small table/);
  assert.deepEqual(await f.c.reviewService.reserve(corrected,'review-two'),next);
 });
 
