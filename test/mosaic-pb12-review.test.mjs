@@ -11,6 +11,7 @@ import {Goals} from '../src/harness/goals.mjs';
 import {Integration} from '../src/harness/integration.mjs';
 import {normalizeReviewPolicy,normalizeVerdict} from '../src/harness/review/contracts.mjs';
 import {normalizeGoal,digest} from '../src/harness/contracts.mjs';
+import {behavioralModeHash,readBehavioralFileModes} from '../src/harness/behavioral-validation.mjs';
 import {git} from '../src/project/process.mjs';
 import {actionContext} from '../src/harness/owner-inbox.mjs';
 import {Journal} from '../src/project/journal.mjs';
@@ -130,6 +131,47 @@ for(const fileMode of [true,false])test('compact evidence reports checked modes 
  assert.deepEqual(ticket.evidence.fileDelivery.deleted,disclosure.deletedPaths);
  assert.deepEqual(ticket.evidence.fileDelivery.modeChanges,[{path:'file.txt',before:'100644',after:'100755'},{path:'removed.txt',before:'100644',after:null}]);
  assert.equal(ticket.evidence.snapshot['removed.txt'],undefined);
+});
+
+for(const size of [8,90000])test('adaptive full evidence includes the executable change for '+size+' changed bytes',async t=>{
+ const f=await fixture(t,{selectedHost:'codex'});
+ await git(f.project.repo,'config','core.filemode','false');
+ const {goal}=await f.candidate({content:'x'.repeat(size),executable:true});
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const ticket=await f.c.reviewService.reserve({...binding,evidenceView:'adaptive'},'full-mode');
+ assert.deepEqual(ticket.evidence.files.map(f=>f.path),['check.mjs','file.txt']);
+ assert.deepEqual(ticket.evidence.fileDelivery,{view:'full',deleted:[],modeChanges:[{path:'file.txt',before:'100644',after:'100755'}]});
+ assert.doesNotMatch(ticket.reviewInstructions,/array contains changed files/);
+ assert.ok(Buffer.byteLength(JSON.stringify(ticket.evidence))<=512*1024);
+});
+
+for(const hasBaseline of [true,false])test('checked coding workspace with baseline '+hasBaseline+' serves the appropriate evidence',async t=>{
+ const f=await fixture(t,{selectedHost:'codex',mode:'collaborative',checkContent:'// large reference\n'.repeat(4500)});
+ const goal=f.c.prepareGoal(f.raw,'prepare');f.c.activateGoal({goalId:goal.id,hash:goal.hash},'activate');
+ const task=f.c.submitTask({goalId:goal.id,submissionId:'worker',kind:'coding',actor:'deepseek',objective:'Change file',acceptance:['checked']},'task');
+ const {workspace,journal,manifest}=await f.integration.candidate(task);
+ await workspace.initialize();
+ const original=await workspace.content('file.txt');
+ await workspace.apply('edit',{writePaths:['file.txt']},[{path:'file.txt',action:'write',content:'checked\n',baseHash:original.hash}]);
+ const snapshot=await workspace.snapshot();
+ const modes=await readBehavioralFileModes(workspace,Object.keys(snapshot));
+ const checks=await journal.memo('harness-attempt-1/checks',()=>{
+  execFileSync(process.execPath,['check.mjs'],{cwd:workspace.root});
+  return [{id:'unit',passed:true,code:0,stdout:'',stderr:''}];
+ });
+ const result={...await workspace.evidence({includeTrackedPaths:true}),baseCommit:manifest.baseCommit,checks,
+  reviewCheckBinding:{snapshotHash:digest(snapshot),executableModesHash:behavioralModeHash(modes),checksHash:digest(checks)}};
+ f.c.store.put('task',{...task,result,status:'awaiting_review',checkpoint:{...task.checkpoint,attempt:1}});
+ if(!hasBaseline){
+  const last=Journal.prototype.last;
+  t.mock.method(Journal.prototype,'last',function(type){return type==='workspace.created'?undefined:last.call(this,type);});
+ }
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const ticket=await f.c.reviewService.reserve({...binding,evidenceView:'adaptive'},'checkpoint');
+ assert.deepEqual(ticket.evidence.files.map(f=>f.path),hasBaseline?['file.txt']:['check.mjs','file.txt']);
+ assert.equal(ticket.evidence.fileDelivery?.view,hasBaseline?'changed':undefined);
+ const read=await f.c.reviewService.file({ticketId:ticket.ticketId,path:'check.mjs'});
+ assert.equal(read.file.hash,ticket.evidence.snapshot['check.mjs']);
 });
 
 test('review correction carries the checked candidate and exact feedback into a new start',async t=>{

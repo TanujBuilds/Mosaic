@@ -104,7 +104,7 @@ export class ReviewService {
    const reservation = {ticketId:ticket.id,binding,disclosure:context.disclosure,evidence:context.candidate.evidence,reviewer:ticket.reviewer,expiresAt:ticket.expiresAt};
    if (policy.source === 'host' && policy.hostId === 'codex' && t.spec.kind === 'coding') {
     reservation.reviewInstructions = codexCodingReviewInstructions;
-    if(reservation.evidence.fileDelivery)reservation.reviewInstructions+=' The files array contains changed files. The snapshot lists all checked file hashes. Use review_file with this ticket and an exact snapshot path for any omitted file you need.';
+    if(reservation.evidence.fileDelivery?.view==='changed')reservation.reviewInstructions+=' The files array contains changed files. The snapshot lists all checked file hashes. Use review_file with this ticket and an exact snapshot path for any omitted file you need.';
    }
    return reservation;
   });
