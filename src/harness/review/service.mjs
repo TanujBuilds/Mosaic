@@ -13,22 +13,11 @@ const codexCodingReviewInstructions = [
  'Revise for a material defect. Give the input or code path, observed result, and expected behavior with its basis. Accept when the available evidence supports the requested behavior.',
 ].join(' ');
 
-// Use approved task text to identify location parsing; filenames in candidate data can be incidental.
-function requestsFilenameLocations({objective,acceptance}){
- const text=[objective,...acceptance].join('\n');
- if(/\b(?:file(?:name)?|path)>?\s*:\s*<?line(?:no)?\b/i.test(text))return true;
- // Normalize spelling so the same phrases work for file names, filenames and file paths.
- const words=text.toLowerCase().replace(/(["'`]):\1/g,'colon').replace(/\bfile[ -]names?\b|\bfilenames?\b|\b(?:file )?paths?\b/g,'filename');
- if(!/\bfilename\b/.test(words))return false;
- if(/\b(?:citations?|finding locations?|location suffix(?:es)?)\b/.test(words))return true;
- if(/\bfindings?\b/.test(words) && /\b(?:lines?|columns?)\b/.test(words))return true;
- // “Colon-separated filenames” can describe a list. Match punctuation inside the name.
- const delimiterBeforeName=/\b(?:(?:delimiter|colon)[ -]sensitive|colon[ -]containing) (?:literal )?filename\b|\b(?:colons?|delimiters?) (?:in|inside|within) (?:an? |the |literal )*filename\b/;
- const delimiterAfterName=/\bfilename (?:that |which )?(?:contains?|containing|with|includes?|including) (?:an? |the |literal |embedded )*(?:colons?|delimiters?)\b/;
- const literalExample=/[\w./-]:\d+(?::\d+)*:[\p{L}_.-]/u;
- return delimiterBeforeName.test(words) || delimiterAfterName.test(words) || literalExample.test(text);
-}
-const filenameReviewExamples='For filename location parsing, trace a small table under the same permitted scope: a digit-leading mixed component, a whole numeric interior component followed by literal text, and repeated numeric components before literal text. Try each literal as a structured finding and with a valid location appended, then replay its normalized output. Group the demonstrated failures in one verdict, with a short concrete example for each distinct failing form.';
+const filenameReviewExamples = [
+ 'When the requested behavior distinguishes literal filenames from appended line or column locations, trace the parsing code under one permitted directory.',
+ 'Try a digit-leading mixed component, a whole numeric interior component followed by literal text, and repeated numeric components before literal text.',
+ 'Exercise each as a structured finding and with a valid location appended. Replay the normalized result and group each distinct failing form in the first verdict.',
+].join(' ');
 
 const apiAuthority=Symbol('API review submission');
 function apiError(reasonCode,message){const error=Error(message);error.reviewReasonCode=reasonCode;return error;}
@@ -128,7 +117,7 @@ export class ReviewService {
    if (policy.source === 'host' && policy.hostId === 'codex' && t.spec.kind === 'coding') {
     reservation.reviewInstructions = codexCodingReviewInstructions;
     // A full packet can omit prior history. The charged reservation count is independent of packet fitting.
-    if(t.reviews===1 && requestsFilenameLocations(t.spec))
+    if(t.reviews===1)
      reservation.reviewInstructions+=' '+filenameReviewExamples;
     if(reservation.evidence.fileDelivery?.view==='changed')reservation.reviewInstructions+=' The files array contains changed files. The snapshot lists all checked file hashes. Use review_file with this ticket and an exact snapshot path for any omitted file you need.';
    }

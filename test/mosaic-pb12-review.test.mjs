@@ -47,35 +47,29 @@ test('Codex receives reusable review guidance with the exact bound candidate', a
  const ticket=await f.c.reviewService.reserve(binding,'codex-review');
  assert.match(ticket.reviewInstructions,/protected checks/i);
  assert.match(ticket.reviewInstructions,/counterexample/i);
- assert.doesNotMatch(ticket.reviewInstructions,/whole numeric interior component/);
+ assert.match(ticket.reviewInstructions,/When the requested behavior distinguishes literal filenames/);
  assert.ok(ticket.evidence.files.some(file=>file.content==='candidate\n'));
  assert.equal(ticket.evidence.previousReview,undefined);
  assert.deepEqual(ticket.binding,binding);
  assert.deepEqual(await f.c.reviewService.reserve(binding,'codex-review'),ticket);
 });
 
-test('first Codex reservation recognizes approved filename wording and ignores unrelated candidate text',async t=>{
- const cases=[
-  {objective:'Have the first signed-in Codex review detect related delimiter-sensitive filename failures together.',expected:true},
-  {objective:'Preserve literal filenames containing colons when parsing finding locations.',expected:true},
-  {objective:'Preserve literal file names.',acceptance:['Handle whole numeric components when parsing finding locations.'],expected:true},
-  {objective:'Review the related filename cases for src/report:2024:final.mjs.',expected:true},
-  {objective:'Fix Unicode case-insensitive grep.',acceptance:['Retain filename prefixes.'],expected:false},
-  {objective:'Use colons as delimiters in output.',acceptance:['Retain filename prefixes.'],expected:false},
-  {objective:'When the filename contains a colon, preserve it while parsing the line and column of a finding.',expected:true},
-  {objective:'Preserve a colon in a filename.',expected:true},
-  {objective:'Parse the line and column of a finding without splitting its filename too early.',expected:true},
-  {objective:'Preserve a filename containing ":" in the middle.',expected:true},
-  {objective:'Fix case-insensitive Unicode matching in grep.',acceptance:['Emit colon-separated filenames in grep output.'],expected:false},
+test('first Codex reservations give the reviewer one conditional rule across task phrasings',async t=>{
+ const specs=[
+  {objective:'Parse reviewer line and column references without splitting on colons embedded in filenames.'},
+  {objective:'Fix Unicode matching in grep.',acceptance:['Display a match as src/example.mjs:12:match.']},
+  {objective:'Fix Unicode matching in grep.',acceptance:['Retain filename prefixes.','Keep audit findings on separate lines.']},
  ];
- for(const {objective,acceptance,expected} of cases){
-  await t.test(objective,async t=>{
-   const f=await fixture(t,{selectedHost:'codex'});
-   const {goal}=await f.candidate({objective,acceptance,content:'Incidental filename examples: src/report:12:draft and path:line.\n'});
-   const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
-   const ticket=await f.c.reviewService.reserve(binding,'first');
-   assert.equal(ticket.reviewInstructions.includes('whole numeric interior component'),expected);
-  });
+ let firstInstructions;
+ for(const spec of specs){
+  const f=await fixture(t,{selectedHost:'codex'});
+  const {goal}=await f.candidate({...spec,content:'Incidental citation: src/report:12:draft:5.\n'});
+  const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+  const ticket=await f.c.reviewService.reserve(binding,'first');
+  assert.match(ticket.reviewInstructions,/When the requested behavior distinguishes literal filenames/);
+  assert.match(ticket.reviewInstructions,/whole numeric interior component/);
+  firstInstructions??=ticket.reviewInstructions;
+  assert.equal(ticket.reviewInstructions,firstInstructions);
  }
 });
 
