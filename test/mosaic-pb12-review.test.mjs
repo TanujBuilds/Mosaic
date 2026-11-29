@@ -12,6 +12,7 @@ import {Integration} from '../src/harness/integration.mjs';
 import {normalizeReviewPolicy,normalizeVerdict} from '../src/harness/review/contracts.mjs';
 import {normalizeGoal,digest} from '../src/harness/contracts.mjs';
 import {behavioralModeHash,readBehavioralFileModes} from '../src/harness/behavioral-validation.mjs';
+import {compactReviewEvidence} from '../src/harness/review/evidence.mjs';
 import {git} from '../src/project/process.mjs';
 import {actionContext} from '../src/harness/owner-inbox.mjs';
 import {Journal} from '../src/project/journal.mjs';
@@ -243,10 +244,34 @@ test('large aggregate reference corpus retains bounded evidence and exact concur
  }
 });
 
-test('an escaped reference must fit its single-file response envelope',async t=>{
- const f=await fixture(t,{selectedHost:'codex',checkContent:'\u0001'.repeat(87360)}),{goal}=await f.candidate();
+test('an escaped candidate file must fit its single-file response envelope',async t=>{
+ const f=await fixture(t,{selectedHost:'codex'}),{goal}=await f.candidate({content:'\u0001'.repeat(87360)});
  const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
- await assert.rejects(f.c.reviewService.reserve({...binding,evidenceView:'adaptive'},'escaped'),/512 KiB/);
+ await assert.rejects(f.c.reviewService.reserve({...binding,evidenceView:'adaptive'},'escaped'),/Single review file response exceeds 512 KiB/);
+});
+
+test('the checked ticket binding is required before requested contents are read',async t=>{
+ const f=await fixture(t,{selectedHost:'codex'}),{goal}=await f.candidate();
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const {ticketId}=await f.c.reviewService.reserve(binding,'old-ticket');
+ const saved=f.c.store.get('review_ticket',ticketId);
+ f.c.store.put('review_ticket',{...saved,binding:{...saved.binding,candidateHash:'0'.repeat(64)}});
+ const reads=t.mock.method(Workspace.prototype,'readFiles');
+ await assert.rejects(f.c.reviewService.file({ticketId,path:'file.txt'}),/stale review binding/i);
+ assert.equal(reads.mock.callCount(),0);
+});
+
+test('a sub-threshold packet preserves prior findings when mode evidence crowds out history',()=>{
+ const files=['a','b','c','d','reference'].map((path,i)=>({path,hash:'a'.repeat(64),content:'x'.repeat(i===4?8000:128000)}));
+ const evidence={files,snapshot:Object.fromEntries(files.map(f=>[f.path,f.hash])),checks:[]};
+ const paths=['a','b','c','d'],modeChanges=[{path:'a',before:'100644',after:'100755'}];
+ const full={...evidence,fileDelivery:{view:'full',deleted:[],modeChanges}};
+ files[3].content+='x'.repeat(512*1024-35-Buffer.byteLength(JSON.stringify(full)));
+ const prior={round:1,feedback:'Correct the demonstrated regression',findings:[{path:'a',line:3,message:'Retain earlier matches.'}]};
+ const selected=compactReviewEvidence(evidence,paths,modeChanges,true,prior);
+ assert.equal(selected.fileDelivery.view,'changed');assert.deepEqual(selected.fileDelivery.modeChanges,modeChanges);
+ assert.deepEqual(selected.previousReview,prior);
+ assert.ok(Buffer.byteLength(JSON.stringify(selected))<=512*1024);
 });
 
 test('a lookup arriving during another validation queues behind its journal lock',async t=>{

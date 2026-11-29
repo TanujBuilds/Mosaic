@@ -47,11 +47,16 @@ export class ReviewService {
  #fileReads=new Map();
  constructor({c,providers,hostRegistry}={}){this.c=c;this.providers=providers??c.providerRegistry;this.hostRegistry=hostRegistry??null;}
  async context(taskId,options={}){
-  const t=this.c.getTask(taskId),{g,policy}=policyFor(this.c,t,{allowReviewed:true}),candidate=await candidateEvidence(this.c,t,options);
-  // Filesystem/network awaits never extend an approval or a task generation.
-  const current=this.c.getTask(taskId),fresh=policyFor(this.c,current,{allowReviewed:true});
-  if(g.hash!==fresh.g.hash||g.version!==fresh.g.version||digest(savedCandidateIdentity(current))!==digest(savedCandidateIdentity(t)))throw Error('Candidate or approval changed while collecting evidence');
-  const binding={goalId:g.id,goalVersion:g.version,goalHash:g.hash,taskId:t.id,candidateHash:candidate.candidateHash,checksHash:candidate.checksHash,rubricHash:digest(reviewRubric(g,t)),reviewPolicyHash:g.manifest.reviewPolicyHash,generation:t.native?.generation??t.checkpoint?.attempt??1,expiresAt:Math.min(g.deadline,t.deadline??g.deadline)};
+  const t=this.c.getTask(taskId),{g,policy}=policyFor(this.c,t,{allowReviewed:true});
+  const currentBinding=candidate=>{
+   // Filesystem awaits never extend an approval or a task generation.
+   const current=this.c.getTask(taskId),fresh=policyFor(this.c,current,{allowReviewed:true});
+   if(g.hash!==fresh.g.hash||g.version!==fresh.g.version||digest(savedCandidateIdentity(current))!==digest(savedCandidateIdentity(t)))throw Error('Candidate or approval changed while collecting evidence');
+   return {goalId:g.id,goalVersion:g.version,goalHash:g.hash,taskId:t.id,candidateHash:candidate.candidateHash,checksHash:candidate.checksHash,rubricHash:digest(reviewRubric(g,t)),reviewPolicyHash:g.manifest.reviewPolicyHash,generation:t.native?.generation??t.checkpoint?.attempt??1,expiresAt:Math.min(g.deadline,t.deadline??g.deadline)};
+  };
+  const {lookupTicket,...readOptions}=options;
+  if(lookupTicket)readOptions.verifyLookup=identity=>assertBinding(currentBinding(identity),lookupTicket().binding);
+  const candidate=await candidateEvidence(this.c,t,readOptions),binding=currentBinding(candidate);
   return {t,g,policy,binding,candidate,disclosure:reviewDisclosure(policy,candidate.evidence,candidate.deletedPaths)};
  }
  async inbox({goalId,cursor,limit=20}={}){
@@ -126,7 +131,7 @@ export class ReviewService {
    batch.done=Promise.resolve(previous).catch(()=>{}).then(()=>{
     batch.started=true;
     activeTicket();
-    return this.context(ticket.taskId,{includeFiles:false,lookupPaths:batch.paths});
+    return this.context(ticket.taskId,{includeFiles:false,lookupPaths:batch.paths,lookupTicket:activeTicket});
    }).finally(()=>{if(this.#fileReads.get(ticketId)===batch)this.#fileReads.delete(ticketId);});
    this.#fileReads.set(ticketId,batch);
   }

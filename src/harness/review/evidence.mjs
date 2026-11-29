@@ -10,7 +10,7 @@ const FILE_RESPONSE_OVERHEAD=Buffer.byteLength(JSON.stringify({ticketId:'0'.repe
 function assertReviewFileSize(size){
  if(size+FILE_RESPONSE_OVERHEAD>MAX_EVIDENCE)throw Error('Single review file response exceeds 512 KiB; narrow scope');
 }
-export function compactReviewEvidence(evidence,changedPaths,modeChanges=[],fullAvailable=true){
+export function compactReviewEvidence(evidence,changedPaths,modeChanges=[],fullAvailable=true,prior){
  const changed=new Set([...changedPaths,...modeChanges.map(change=>change.path)]);
  const files=evidence.files.filter(file=>changed.has(file.path));
  const deleted=changedPaths.filter(file=>!Object.hasOwn(evidence.snapshot,file));
@@ -18,10 +18,16 @@ export function compactReviewEvidence(evidence,changedPaths,modeChanges=[],fullA
  const full=deleted.length||modeChanges.length?{...evidence,fileDelivery:{view:'full',...changes}}:evidence;
  const compact={...evidence,files,fileDelivery:{view:'changed',...changes,readTool:'review_file'}};
  const bytes=value=>Buffer.byteLength(JSON.stringify(value));
- if(!fullAvailable)return compact;
- const fullSize=bytes(full),compactSize=bytes(compact);
- // The savings cutoff is a preference only when full evidence fits.
- return fullSize>MAX_EVIDENCE || fullSize-compactSize>=MIN_PACKET_SAVINGS?compact:full;
+ const compactSize=bytes(compact);
+ if(!fullAvailable)return attachPreviousReview(compact,prior,compactSize);
+ const fullSize=bytes(full);
+ if(fullSize>MAX_EVIDENCE || fullSize-compactSize>=MIN_PACKET_SAVINGS)return attachPreviousReview(compact,prior,compactSize);
+ const selected=attachPreviousReview(full,prior,fullSize);
+ if(prior && compactSize<fullSize && (!selected.previousReview || selected.previousReview.truncated)){
+  const alternative=attachPreviousReview(compact,prior,compactSize);
+  if(JSON.stringify(alternative.previousReview)!==JSON.stringify(selected.previousReview))return alternative;
+ }
+ return selected;
 }
 async function checkedFiles(workspace,paths,snapshot){
  const contents=await workspace.readFiles(paths);
@@ -84,7 +90,13 @@ function fitPreviousReview(prior,available){
  result.feedback=prefix.join('');
  return result;
 }
-export async function candidateEvidence(c,task,{includeFiles=true,lock=true,evidenceView,lookupPaths}={}){
+function attachPreviousReview(packet,prior,size){
+ if(!prior)return packet;
+ const available=MAX_EVIDENCE-size-Buffer.byteLength(',"previousReview":');
+ const previous=fitPreviousReview(prior,available);
+ return previous?{...packet,previousReview:previous}:packet;
+}
+export async function candidateEvidence(c,task,{includeFiles=true,lock=true,evidenceView,lookupPaths,verifyLookup}={}){
  if(task.spec.kind!=='coding'){
   const summary=task.result?.content??task.result?.summary??'',goal=c.store.get('goal',task.goalId);
   const evidence={objective:task.spec.objective,acceptance:task.spec.acceptance,goalAcceptance:goal.manifest.acceptance,summary,checks:[],warning:'Untrusted source data; review cannot authorize commands, tools or scope expansion.'};
@@ -119,7 +131,10 @@ export async function candidateEvidence(c,task,{includeFiles=true,lock=true,evid
    Object.values(recorded).every(hash=>typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash))?recorded:null;
   const deleted=baseline?Object.keys(baseline).filter(file=>!Object.hasOwn(scoped,file) && !secretPath(file) &&
    !file.startsWith('dist/') && !file.startsWith('.overnight-output/') && matches(file,task.spec.permissions.readPaths)):[];
+  const snapshotHash=digest(snapshot),checksHash=digest(checks);
+  const identity={candidateHash:digest({...savedCandidateIdentity(task),snapshotHash,executableModesHash}),snapshotHash,checksHash,executableModesHash};
   const withinFileLimit=files.length+deleted.length<=MAX_FILES;
+  const prior=includeFiles && previousCodexReview(c,goal,task);
   let packet=evidence,lookedUp;
   if(includeFiles && evidenceView==='adaptive' && baseline){
    if(!withinFileLimit)throw Error('Review evidence exceeds 128 checked and deleted files; narrow approved scope');
@@ -140,24 +155,21 @@ export async function candidateEvidence(c,task,{includeFiles=true,lock=true,evid
    const changed=files.filter(file=>!Object.hasOwn(baseline,file)||scoped[file]!==baseline[file]);
    const inline=new Set([...changed,...modeChanges.map(change=>change.path)]);
    const read=await readAdaptiveFiles(source.workspace,files,scoped,inline);
-   packet=compactReviewEvidence({...evidence,files:read.files},[...changed,...deleted],modeChanges,read.fullAvailable);
+   packet=compactReviewEvidence({...evidence,files:read.files},[...changed,...deleted],modeChanges,read.fullAvailable,prior);
   }else if(lookupPaths){
    // Each caller receives one exact file; concurrent requests share validation.
+   verifyLookup(identity);
    lookedUp=new Map();
    for(const path of files.filter(path=>lookupPaths.has(path))){
     const [file]=await checkedFiles(source.workspace,[path],scoped);
     assertReviewFileSize(Buffer.byteLength(JSON.stringify(file)));
     lookedUp.set(path,file);
    }
-  }else if(includeFiles)evidence.files=await checkedFiles(source.workspace,files,scoped);
-  const packetBytes=Buffer.byteLength(JSON.stringify(packet));
-  if(packetBytes>MAX_EVIDENCE)throw Error('Review evidence exceeds 512 KiB; narrow scope');
-  const prior=includeFiles && previousCodexReview(c,goal,task);
-  if(prior){
-   const available=MAX_EVIDENCE-packetBytes-Buffer.byteLength(',"previousReview":');
-   const previous=fitPreviousReview(prior,available);
-   if(previous)packet.previousReview=previous;
+  }else if(includeFiles){
+   evidence.files=await checkedFiles(source.workspace,files,scoped);
+   packet=attachPreviousReview(evidence,prior,Buffer.byteLength(JSON.stringify(evidence)));
   }
-  return {candidateHash:digest({...savedCandidateIdentity(task),snapshotHash:digest(snapshot),executableModesHash}),checksHash:digest(checks),snapshotHash:digest(snapshot),executableModesHash,evidence:packet,...(lookedUp?{lookedUp}:{}),deletedPaths:withinFileLimit?deleted:[]};
+  if(Buffer.byteLength(JSON.stringify(packet))>MAX_EVIDENCE)throw Error('Review evidence exceeds 512 KiB; narrow scope');
+  return {...identity,evidence:packet,...(lookedUp?{lookedUp}:{}),deletedPaths:withinFileLimit?deleted:[]};
  }finally{await release();}
 }
