@@ -1,0 +1,42 @@
+name: Stage verified Mac beta .267
+on:
+  push:
+    branches: [codex/stage-tested-mac-267]
+permissions: {}
+jobs:
+  stage:
+    if: github.repository == 'TanujBuilds/Mosaic'
+    runs-on: macos-26
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 8604449cdf834e179054b91924f52a7f5d2ed8e1
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.0'
+          package-manager-cache: false
+      - name: Rebuild the exact pinned archive using the public runtime
+        env:
+          DEFAULT_BRANCH: main
+        run: bash .github/scripts/stage-candidate.sh
+      - name: Attach verified bytes to the qualified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v0.1.0-beta.267
+          ASSET: mosaic-beta-0.1.0-beta.267-darwin-arm64.tar.gz
+          SHA: b2142becfebeb958d8944c6f91c5924403b16c83bdb466f66728afaa86bd6fa9
+          HEAD_SHA: 8604449cdf834e179054b91924f52a7f5d2ed8e1
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/releases/461971377" > "$RUNNER_TEMP/draft.json"
+          jq -e --arg tag "$TAG" --arg head "$HEAD_SHA" '.draft and .prerelease and .tag_name == $tag and .target_commitish == $head' "$RUNNER_TEMP/draft.json"
+          if jq -e --arg asset "$ASSET" --arg digest "sha256:$SHA" '.assets[] | select(.name == $asset and .digest == $digest and .state == "uploaded")' "$RUNNER_TEMP/draft.json" >/dev/null; then exit 0; fi
+          cp "$HOME/Library/Caches/Mosaic Beta Installer/$ASSET.part" "$RUNNER_TEMP/$ASSET"
+          cd "$RUNNER_TEMP"
+          echo "$SHA  $ASSET" | shasum -a 256 -c -
+          gh release upload "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
