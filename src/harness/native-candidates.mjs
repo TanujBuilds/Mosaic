@@ -75,16 +75,29 @@ function correctionContext(task,goal,journal,store) {
   const baseline=journal.last('workspace.created')?.snapshot;
   if(adopted && baseline)paths=[...new Set([...Object.keys(baseline),...Object.keys(adopted)])].filter(file=>baseline[file]!==adopted[file]);
  }
- const context={taskId:task.id,goalVersion:task.goalVersion,round:native.round,worktree:native.worktree,
+ const context={taskId:task.id,goalId:goal.id,goalVersion:task.goalVersion,round:native.round,worktree:native.worktree,
   objective:preview.string('objective',task.spec.objective,2048),
   acceptance:preview.list('acceptance',task.spec.acceptance,3072,v=>preview.string('acceptance',v,1024)),
   deadline:task.deadline,changedFiles:preview.list('changedFiles',paths,2048),
   checksToRerun:preview.list('checksToRerun',native.manifest.permissions.checks,1024,check=>check.id)};
+ // A task can narrow the owner's request. Keep distinct goal requirements on every retry.
+ if(goal.manifest.objective!==task.spec.objective)
+  context.goalObjective=preview.string('goalObjective',goal.manifest.objective,2048);
+ // A shared requirement may have been clipped or omitted from the task preview.
+ const criteria=goal.manifest.acceptance.filter(value=>!context.acceptance.includes(value));
+ if(criteria.length){
+  context.additionalGoalAcceptance=preview.list('additionalGoalAcceptance',criteria,2048,value=>preview.string('additionalGoalAcceptance',value,1024));
+ }
  if(reviewed||repaired){
   context.previousCommit=native.commit;
   if(previous?.summary)context.previousSummary=preview.string('previousSummary',previous.summary,1024);
  }
  if(reviewed){
+  context.baseCommit=native.baseCommit;
+  context.correctionInstructions='Reproduce each finding against the approved requirements and the previous checked commit. Preserve passing examples and existing output constraints. If a suggested change conflicts with them, retain the contract and explain the discrepancy to the next reviewer. Rerun the protected checks and the affected boundary examples.';
+  const checks=previous?.checks;
+  if(Array.isArray(checks) && digest(checks)===ticket.binding.checksHash)
+   context.previouslyPassedChecks=preview.list('previouslyPassedChecks',checks.filter(check=>check.passed && check.code===0 && !check.stopped),1024,check=>check.id);
   const {feedback,findings}=ticket.verdict;
   context.review={feedback:preview.string('review.feedback',feedback,2048),
    findings:preview.list('review.findings',findings,4096,f=>({...f,message:preview.string('review.findings',f.message,1024)}))};
@@ -100,7 +113,11 @@ function correctionContext(task,goal,journal,store) {
   context.failedChecks=diagnostics(checked.data.checks,context.checkAttempt,checked.sequence,'failedChecks');
  }
  if(failed && !checked.data.changedFiles)context.changedFilesComplete=false;
- if(preview.truncated.size)context.truncatedFields=[...preview.truncated];
+ if(preview.truncated.size){
+  context.truncatedFields=[...preview.truncated];
+  if(['objective','acceptance','goalObjective','additionalGoalAcceptance'].some(field=>preview.truncated.has(field)))
+   context.requirementsLookup='Read task_get and goal_get with these IDs for the full approved requirements.';
+ }
  return context;
 }
 

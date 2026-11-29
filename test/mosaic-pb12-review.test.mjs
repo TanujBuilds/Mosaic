@@ -28,9 +28,9 @@ async function fixture(t,{beta=false,mode='codex_only',selectedHost='cursor',rev
  let checksPass=true;
  const integration=new Integration({c,checksFactory:()=>({verify:async()=>({fixture:true}),run:async specs=>specs.map(x=>({id:x.id,passed:checksPass,code:checksPass?0:1,stdout:'fixture check',stderr:''}))})});
  t.after(async()=>{c.close();await rm(root,{recursive:true,force:true});});
- return {c,raw,project,integration,setChecks:pass=>{checksPass=pass;},async candidate({content='candidate\n',executable=false}={}){
+ return {c,raw,project,integration,setChecks:pass=>{checksPass=pass;},async candidate({content='candidate\n',executable=false,acceptance=['checked']}={}){
   const goal=c.prepareGoal(raw,'prepare');c.activateGoal({goalId:goal.id,hash:goal.hash},'activate');
-  const task=c.submitTask({goalId:goal.id,submissionId:'task',kind:'coding',actor:'codex',objective:'Change file',acceptance:['checked']},'task');
+  const task=c.submitTask({goalId:goal.id,submissionId:'task',kind:'coding',actor:'codex',objective:'Change file',acceptance},'task');
   const started=await integration.startNative({taskId:task.id,layout:'candidate_v1'},'start');
   const file=path.join(started.native.worktree,'file.txt');
   await writeFile(file,content);
@@ -307,6 +307,11 @@ test('review correction carries the checked candidate and exact feedback into a 
  const context=restart.correctionContext;
  assert.equal(context.objective,task.spec.objective);
  assert.deepEqual(context.acceptance,task.spec.acceptance);
+ assert.equal(context.goalObjective,f.raw.objective);
+ assert.deepEqual(context.additionalGoalAcceptance,f.raw.acceptance);
+ assert.equal(context.baseCommit,task.native.baseCommit);
+ assert.deepEqual(context.previouslyPassedChecks,['unit','existing-behavior']);
+ assert.match(context.correctionInstructions,/previous checked commit/);
  assert.equal(context.previousSummary,'Changed fixture');
  assert.deepEqual(context.changedFiles,['file.txt']);
  assert.deepEqual(context.review.findings,findings);
@@ -322,6 +327,41 @@ test('review correction carries the checked candidate and exact feedback into a 
  const next=await f.c.reviewService.reserve(corrected,'review-two');
  assert.deepEqual(next.evidence.previousReview,{round:1,feedback:'Fix the ending',findings});
  assert.deepEqual(await f.c.reviewService.reserve(corrected,'review-two'),next);
+});
+
+test('goal preview retains a shared criterion omitted from the bounded task preview',async t=>{
+ const f=await fixture(t,{beta:true,selectedHost:'codex'});
+ const keep='Preserve the exact stored filename.';
+ f.raw.acceptance=[keep,'Preserve the trailing newline.'];
+ const acceptance=[...Array.from({length:4},(_,i)=>String(i).repeat(1000)),keep];
+ const {goal,task}=await f.candidate({acceptance});
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const ticket=await f.c.reviewService.reserve(binding,'review');
+ await f.c.reviewService.submit({...binding,ticketId:ticket.ticketId,verdict:{decision:'revise',feedback:'Repair the new case',findings:[]}},'revise');
+ const {correctionContext:context}=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'retry');
+ assert.ok(!context.acceptance.includes(keep));
+ assert.deepEqual(context.additionalGoalAcceptance,f.raw.acceptance);
+ assert.ok(context.truncatedFields.includes('acceptance'));
+ assert.equal(context.goalId,goal.id);
+ assert.match(context.requirementsLookup,/goal_get/);
+});
+
+test('corrected filename findings stay within the stored verdict contract',()=>{
+ const scope={readPaths:['src/']};
+ const normalize=finding=>normalizeVerdict({decision:'revise',feedback:'Check the entry',findings:[finding]},scope);
+ for(const finding of [{path:'src/:7',line:12,message:'wrong'},{path:'src/:7:9',message:'wrong'}]){
+  const result=normalize(finding);
+  assert.deepEqual(result.findings,[{path:'src/:7',line:finding.line??9,message:'wrong'}]);
+  assert.deepEqual(normalizeVerdict(result,scope),result);
+ }
+ const path='src/invoice.mjs:2:3';
+ for(const message of ['a'.repeat(1990),'界'.repeat(1330)]){
+  const result=normalize({path,message});
+  assert.equal(result.findings[0].message,'Column 3: '+message);
+  assert.deepEqual(normalizeVerdict(result,scope),result);
+ }
+ for(const message of ['a'.repeat(1991),'界'.repeat(1331)])
+  assert.throws(()=>normalize({path,message}),/message/i);
 });
 
 test('a large checked packet keeps prior findings before truncating feedback',async t=>{
