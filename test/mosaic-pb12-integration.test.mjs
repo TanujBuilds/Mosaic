@@ -14,14 +14,14 @@ import {git} from '../src/project/process.mjs';
 
 // Scripted inference/review; real workspace, protected checks and Git integration.
 const file='src/value.mjs',original='export const value = 0;\n',fixed='export const value = 42;\n';
-async function fixture(t,beta,{api=false,taskSeconds}={}) {
+async function fixture(t,beta,{api=false,taskSeconds,reviewFindings=[]}={}) {
  const root=await realpath(await mkdtemp(path.join(os.tmpdir(),'mosaic-pb12-composition-'))),repo=path.join(root,'repo'),state=path.join(root,'state');
  const calls=[];
  const server=http.createServer(async(req,res)=>{
   let raw='';for await(const chunk of req)raw+=chunk;
   const body=raw?JSON.parse(raw):null;calls.push({url:req.url,body});res.setHeader('content-type','application/json');
   if(req.url==='/v1/models')return res.end(JSON.stringify({data:[{id:'fixture-worker'}]}));
-  if(body.model==='fixture-reviewer')return res.end(JSON.stringify({model:'reported-reviewer-alias',choices:[{message:{role:'assistant',content:JSON.stringify({decision:'accept',feedback:'Scripted API assessment of protected evidence',findings:[]})},finish_reason:'stop'}],usage:{prompt_tokens:31,completion_tokens:8,total_tokens:39}}));
+  if(body.model==='fixture-reviewer')return res.end(JSON.stringify({model:'reported-reviewer-alias',choices:[{message:{role:'assistant',content:JSON.stringify({decision:'accept',feedback:'Scripted API assessment of protected evidence',findings:reviewFindings})},finish_reason:'stop'}],usage:{prompt_tokens:31,completion_tokens:8,total_tokens:39}}));
   const inventory=JSON.parse(body.messages.at(-1).content).inventory;
   res.end(JSON.stringify({model:'fixture-worker',choices:[{message:{role:'assistant',content:JSON.stringify({type:'submit_changes',paths:[],summary:'Return the required value',edits:[{path:file,action:'write',baseHash:inventory.find(x=>x.path===file).hash,content:fixed}]})},finish_reason:'stop'}],usage:{prompt_tokens:11,completion_tokens:5,total_tokens:16}}));
  });
@@ -52,6 +52,68 @@ async function fixture(t,beta,{api=false,taskSeconds}={}) {
 async function candidate(f){for(let n=0;n<12;n++){const task=await f.invoke('task_get',{taskId:f.task.id});if(task.status==='awaiting_review')return task;assert.ok(['queued','running'].includes(task.status),JSON.stringify(task));await f.worker().tick();}assert.fail('Candidate did not finish within bounded fixture');}
 async function row(f){const inbox=await f.invoke('review_inbox',{goalId:f.goal.id,limit:5});return (inbox.items??inbox.tasks??inbox.entries??inbox)[0];}
 function binding(item){return item.binding??item;}
+const numericFindings = [
+ {path: 'src/value.mjs:5:5:2', message: 'first'},
+ {path: 'src/value.mjs:7:5:2', message: 'second'},
+];
+const storedFindings = [
+ {path: 'src/value.mjs:5', line: 5, message: 'Column 2: first'},
+ {path: 'src/value.mjs:7', line: 5, message: 'Column 2: second'},
+];
+
+test('a saved API review preserves numeric filenames on first submission and restart', async t => {
+ const f = await fixture(t, true, {api: true, reviewFindings: numericFindings});
+ await candidate(f);
+ const input = binding(await row(f));
+ const receipt = await f.current().reviewService.runApi(input, 'numeric-review');
+ assert.deepEqual(receipt.feedback.at(-1).findings, storedFindings);
+ await f.restart();
+ assert.deepEqual(await f.current().reviewService.runApi(input, 'numeric-review'), receipt);
+ assert.equal(f.calls.filter(call => call.body?.model === 'fixture-reviewer').length, 1);
+ assert.equal((await f.invoke('task_get', {taskId: f.task.id})).reviews, 1);
+});
+
+test('a completed pre-fix API ticket returns its original filename and command receipt', async t => {
+ // .278 stored this shortened path after parsing the same response twice.
+ const previous = {path: 'src/value.mjs', line: 5, message: 'Column 2: first'};
+ const f = await fixture(t, true, {api: true, reviewFindings: [previous]});
+ await candidate(f);
+ const input = binding(await row(f));
+ const receipt = await f.current().reviewService.runApi(input, 'old-review');
+ assert.deepEqual(receipt.feedback.at(-1).findings, [previous]);
+ // Restore the raw response bytes that produced this historical ticket on .278.
+ const db = f.current().store.db;
+ const request = db.prepare("SELECT id,data FROM requests WHERE kind='apiReview'").get();
+ const data = JSON.parse(request.data);
+ const raw = JSON.parse(data.result.content);
+ raw.findings = [numericFindings[0]];
+ data.result.content = JSON.stringify(raw);
+ db.prepare('UPDATE requests SET data=? WHERE id=?').run(JSON.stringify(data), request.id);
+ await f.restart();
+ assert.deepEqual(await f.current().reviewService.runApi(input, 'old-review'), receipt);
+ assert.equal(f.calls.filter(call => call.body?.model === 'fixture-reviewer').length, 1);
+});
+
+test('a completed host ticket replays its returned findings after restart', async t => {
+ const f = await fixture(t, true);
+ await candidate(f);
+ const input = binding(await row(f));
+ const {ticketId} = await f.mutate('review_reserve', input, 'reserve');
+ const submit = (verdict, key, fields = {}) => f.mutate('review_submit', {...input, ticketId, ...fields, verdict}, key);
+ const raw = {decision: 'accept', feedback: 'Recorded location.', findings: numericFindings};
+ const receipt = await submit(raw, 'submit');
+ const findings = receipt.feedback.at(-1).findings;
+ assert.deepEqual(findings, storedFindings);
+ await f.restart();
+ const saved = {...raw, findings};
+ assert.deepEqual(await submit(raw, 'original-recovery'), receipt);
+ assert.deepEqual(await submit(saved, 'submit'), receipt);
+ assert.deepEqual(await submit(saved, 'receipt-recovery'), receipt);
+ await assert.rejects(submit(saved, 'wrong-binding', {generation: input.generation + 1}), /binding/i);
+ await assert.rejects(submit({...saved, feedback: 'Different'}, 'changed-verdict'));
+ assert.equal((await f.invoke('task_get', {taskId: f.task.id})).reviews, 1);
+});
+
 for(const beta of [false,true])test(`common host review composes actual checks, disconnect, bound verdict, exactly-once integration (${beta?'beta':'core'})`,{timeout:120000},async t=>{
  const f=await fixture(t,beta),ready=await candidate(f);
  assert.ok(ready.result.checks.every(x=>x.passed));
