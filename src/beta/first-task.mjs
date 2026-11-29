@@ -1,3 +1,4 @@
+import {savedDelivery} from '../harness/owner-inbox.mjs';
 import {bindNativeCheckCommands} from '../harness/draft-checks.mjs';
 import {macGitReady, gitRecovery} from './git-readiness.mjs';
 import {execFile} from 'node:child_process';
@@ -328,6 +329,8 @@ function showResult(output, goal, tasks, integrationOperations = new Map()) {
     if (commit) line(output, `  Candidate commit: ${display(commit)}`);
     if (task.integration?.commit) {
       checkEvidence(output, 'Integration checks', task.integration.checks);
+      const delivery = savedDelivery(goal, task);
+      if (delivery) line(output, `  Integrated branch: ${display(delivery.branch)}`);
       line(output, `  Integrated commit: ${display(task.integration.commit)}`);
       if (task.integration.worktree) line(output, `  Integration checkout: ${display(task.integration.worktree)}`);
     } else if (integrationOperations.has(task.id)) {
