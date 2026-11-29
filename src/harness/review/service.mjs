@@ -122,13 +122,13 @@ export class ReviewService {
   if(!pending){
    // Concurrent reads of one reservation share its locked snapshot validation.
    // Later reads always acquire a fresh one, including after a failed attempt.
-   pending=this.context(ticket.taskId).finally(()=>this.#fileReads.delete(ticketId));
+   pending=this.context(ticket.taskId,{forFileLookup:true}).finally(()=>this.#fileReads.delete(ticketId));
    this.#fileReads.set(ticketId,pending);
   }
   const context=await pending;
   activeTicket();
   assertBinding(context.binding,ticket.binding);
-  const file=context.candidate.evidence.files?.find(entry=>entry.path===path);
+  const file=context.candidate.checkedFiles?.find(entry=>entry.path===path);
   if(!file)throw Error('File is absent from the checked review snapshot');
   return {ticketId,candidateHash:ticket.binding.candidateHash,file};
  }

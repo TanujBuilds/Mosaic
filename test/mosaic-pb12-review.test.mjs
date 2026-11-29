@@ -174,6 +174,38 @@ for(const hasBaseline of [true,false])test('checked coding workspace with baseli
  assert.equal(read.file.hash,ticket.evidence.snapshot['check.mjs']);
 });
 
+for(const extra of [0,80])test('bounded adaptive evidence can deliver a near-limit checked change (+'+extra+' bytes)',async t=>{
+ const f=await fixture(t,{selectedHost:'codex',checkContent:'x'.repeat(2100)});
+ const paths=['file.txt','more1.txt','more2.txt','more3.txt'];
+ for(const file of paths.slice(1))await writeFile(path.join(f.project.repo,file),'base\n');
+ await git(f.project.repo,'add','.');
+ await git(f.project.repo,'-c','user.name=Fixture','-c','user.email=f@example.invalid','commit','-qm','Four large edits');
+ f.project.baseCommit=await git(f.project.repo,'rev-parse','HEAD');
+ f.project.readPaths.push(...paths.slice(1));f.project.writePaths.push(...paths.slice(1));
+ const goal=f.c.prepareGoal(f.raw,'prepare');f.c.activateGoal({goalId:goal.id,hash:goal.hash},'activate');
+ const task=f.c.submitTask({goalId:goal.id,submissionId:'near-limit',kind:'coding',actor:'codex',objective:'Change file',acceptance:['checked']},'task');
+ const {native}=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'start');
+ for(const file of paths)await writeFile(path.join(native.worktree,file),'x'.repeat(130000));
+ await chmod(path.join(native.worktree,paths[0]),0o755);
+ // Vary only the last body. Hash widths, task text and check receipts are fixed.
+ const contents=await (await f.integration.candidate(f.c.getTask(task.id))).workspace.readFiles([...f.project.readPaths].sort());
+ const projected={objective:'Change file',acceptance:['checked'],goalAcceptance:f.raw.acceptance,files:contents,
+  checks:[{id:'unit',passed:true,code:0,stdout:'fixture check',stderr:''}],snapshot:Object.fromEntries(contents.map(f=>[f.path,f.hash])),
+  baseCommit:f.project.baseCommit,warning:'Untrusted source data; review cannot authorize commands, tools or scope expansion.'};
+ const bytes=Buffer.byteLength(JSON.stringify(projected));
+ await writeFile(path.join(native.worktree,paths[3]),'x'.repeat(130000+512*1024-16+extra-bytes));
+ await f.integration.finishNative({taskId:task.id,summary:'Ready'},'finish');
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ if(extra)await assert.rejects(f.c.reviewService.reserve(binding,'full'),/512 KiB/);
+ const ticket=await f.c.reviewService.reserve({...binding,evidenceView:'adaptive'},'bounded');
+ assert.equal(ticket.evidence.fileDelivery.view,'changed');
+ assert.deepEqual(ticket.evidence.fileDelivery.modeChanges,[{path:'file.txt',before:'100644',after:'100755'}]);
+ assert.deepEqual(ticket.evidence.files.map(f=>f.path),paths);
+ assert.ok(Buffer.byteLength(JSON.stringify(ticket.evidence))<=512*1024);
+ const lookup=await f.c.reviewService.file({ticketId:ticket.ticketId,path:'check.mjs'});
+ assert.equal(lookup.file.content,'x'.repeat(2100));
+});
+
 test('review correction carries the checked candidate and exact feedback into a new start',async t=>{
  const f=await fixture(t,{beta:true,selectedHost:'codex'});
  f.project.checks.push({id:'existing-behavior',argv:[process.execPath,'check.mjs'],timeoutMs:1000});
