@@ -606,6 +606,101 @@ async function activeCandidate(f, attempts = 2, acceptance = ['checked']) {
  return {goal, started, file:path.join(started.native.worktree,'file.txt'), finish:key => f.integration.finishNative({taskId:task.id,summary:'Changed fixture'}, key)};
 }
 
+test('a mixed protected failure carries passing checks through reconnect and reruns every check',async t=>{
+ const f=await fixture(t,{beta:true});
+ f.project.checks.push({...f.project.checks[0],id:'unicode'});
+ const runs=[];
+ let fixed=false,interrupt=false;
+ t.mock.method(f.integration,'checksFactory',()=>({
+  verify:async()=>({fixture:true}),
+  run:async specs=>{
+   if(interrupt)throw Error('Interrupted before receipt');
+   runs.push(specs.map(check=>check.id));
+   return specs.map(({id})=>{
+    const passed=fixed||id==='unicode';
+    return {id,passed,code:passed?0:1,stdout:passed?'ok':'receipt mismatch',stderr:''};
+   });
+  },
+ }));
+ const {started,file,finish}=await activeCandidate(f);
+ await writeFile(file,'candidate');
+ await assert.rejects(finish('failed'),/Native checks failed/);
+ const d=new Dispatcher({c:f.c,worker:{integration:f.integration},config:{beta:true}});
+ const op=await d.invoke('native_start',{taskId:started.id,layout:'candidate_v1',idempotencyKey:'reopen'});
+ await d.whenIdle();
+ const full=await d.invoke('operation_get',{operationId:op.id});
+ const compact=await d.invoke('operation_get',{operationId:op.id,view:'handoff'});
+ for(const context of [full.result.correctionContext,compact.correctionContext]){
+  assert.deepEqual(context.previouslyPassedChecks,['unicode']);
+  assert.deepEqual(context.failedChecks,[{id:'unit',code:1,output:'receipt mismatch'}]);
+  assert.deepEqual(context.checksToRerun,['unit','unicode']);
+ }
+ interrupt=true;
+ await writeFile(file,'corrected');
+ await assert.rejects(finish('interrupted'),/Interrupted before receipt/);
+ const reopened=await d.invoke('operation_get',{operationId:op.id,view:'handoff'});
+ assert.equal(reopened.correctionContext.previouslyPassedChecks,undefined);
+ interrupt=false;
+ fixed=true;
+ await finish('corrected');
+ assert.deepEqual(runs,[['unit','unicode'],['unit','unicode']]);
+});
+
+for(const historical of [false,true])test(`an interrupted same-attempt retry supersedes passing checks (historical=${historical})`,async t=>{
+ const f=await fixture(t,{beta:true});
+ f.project.checks.push({...f.project.checks[0],id:'unicode'});
+ let interrupt=false;
+ t.mock.method(f.integration,'checksFactory',()=>({
+  verify:async()=>({fixture:true}),
+  run:async()=>{
+   if(interrupt)throw Error('Interrupted before receipt');
+   return [
+    {id:'unit',passed:false,stopped:true,code:null,stderr:'timed out',stdout:''},
+    {id:'unicode',passed:true,code:0,stdout:'ok',stderr:''},
+   ];
+  },
+ }));
+ if(historical){
+  const append=Journal.prototype.append;
+  t.mock.method(Journal.prototype,'append',function(type,data){
+   return append.call(this,type,type==='native.checks'?{round:data.round,checks:data.checks,sandbox:data.sandbox}:data);
+  });
+ }
+ const {started,file,finish}=await activeCandidate(f);
+ await writeFile(file,'candidate');
+ await assert.rejects(finish('stopped'),/Native checks failed/);
+ const d=new Dispatcher({c:f.c,worker:{integration:f.integration},config:{beta:true}});
+ const op=await d.invoke('native_start',{taskId:started.id,layout:'candidate_v1',idempotencyKey:'first-handoff'});
+ await d.whenIdle();
+ const compact=async()=>(await d.invoke('operation_get',{operationId:op.id,view:'handoff'})).correctionContext;
+ assert.deepEqual((await compact()).previouslyPassedChecks,['unicode']);
+ async function recordRejectedLegacyAdoption(){
+  const {journal,workspace}=await f.integration.candidate(started);
+  await writeFile(file,'different bytes');
+  await journal.append('native.adopted',{taskId:started.id,round:1,snapshot:await workspace.snapshot()});
+  await writeFile(file,'candidate');
+ }
+ if(historical){
+  await recordRejectedLegacyAdoption();
+  assert.deepEqual((await compact()).previouslyPassedChecks,['unicode']);
+ }
+ interrupt=true;
+ await assert.rejects(finish('interrupted'),/Interrupted before receipt/);
+ if(historical)await recordRejectedLegacyAdoption();
+ const retry=await f.integration.startNative({taskId:started.id,layout:'candidate_v1'},'reconnect');
+ for(const context of [retry.correctionContext,await compact()]){
+  assert.equal(context.previouslyPassedChecks,undefined);
+  assert.equal(context.checkAttempt,1);
+  assert.deepEqual(context.failedChecks.map(check=>check.id),['unit']);
+  assert.deepEqual(context.checksToRerun,['unit','unicode']);
+ }
+ interrupt=false;
+ await assert.rejects(finish('stopped-again'),/Native checks failed/);
+ assert.deepEqual((await compact()).previouslyPassedChecks,['unicode']);
+ await writeFile(file,'new candidate');
+ await assert.rejects(finish('changed'),/Candidate changed since the protected-check reservation/);
+});
+
 for (const historical of [false,true]) test(`corrected native finish uses fresh bound checks in the original round (historical=${historical})`, async t => {
  const f = await fixture(t,{beta:true});
  const {goal,started,file,finish} = await activeCandidate(f);

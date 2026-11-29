@@ -93,12 +93,13 @@ function correctionContext(task,goal,journal,store) {
   context.previousCommit=native.commit;
   if(previous?.summary)context.previousSummary=preview.string('previousSummary',previous.summary,1024);
  }
+ let passingCheckReceipt;
  if(reviewed){
   context.baseCommit=native.baseCommit;
   context.correctionInstructions='Reproduce each finding against the approved requirements and the previous checked commit. Preserve passing examples and existing output constraints. If a suggested change conflicts with them, retain the contract and explain the discrepancy to the next reviewer. Rerun the protected checks and the affected boundary examples.';
   const checks=previous?.checks;
   if(Array.isArray(checks) && digest(checks)===ticket.binding.checksHash)
-   context.previouslyPassedChecks=preview.list('previouslyPassedChecks',checks.filter(check=>check.passed && check.code===0 && !check.stopped),1024,check=>check.id);
+   passingCheckReceipt=checks;
   const {feedback,findings}=ticket.verdict;
   context.review={feedback:preview.string('review.feedback',feedback,2048),
    findings:preview.list('review.findings',findings,4096,f=>({...f,message:preview.string('review.findings',f.message,1024)}))};
@@ -110,8 +111,22 @@ function correctionContext(task,goal,journal,store) {
  }
  if(repaired)context.integrationFailure={checks:diagnostics(priorFailure.receipt.checks,null,priorFailure.importKey,'integrationFailure')};
  if(failed){
+  const reservation=journal.events.findLast(event=>event.type==='native.check_correction' && event.data.round===native.round);
+  const currentAttempt=(checked.data.attempt??1)===(reservation?.data.attempt??1);
+  // Older finish calls adopted before checking the pin. A different snapshot
+  // was rejected before checks; any later adoption of the pinned bytes could run.
+  const legacyPin=!checked.data.binding && (reservation?.data.binding?.snapshotHash ??
+   journal.completed(`native-${native.round}/review-input`)?.value?.snapshotHash);
+  const retryStarted=journal.events.some(event=>event.sequence>checked.sequence &&
+   event.type==='native.adopted' && event.data.round===native.round &&
+   (!legacyPin || digest(event.data.snapshot)===legacyPin));
+  passingCheckReceipt=currentAttempt && !retryStarted?checked.data.checks:undefined;
   context.checkAttempt=checked.data.attempt??1;
   context.failedChecks=diagnostics(checked.data.checks,context.checkAttempt,checked.sequence,'failedChecks');
+ }
+ if(passingCheckReceipt){
+  const passed=passingCheckReceipt.filter(check=>check.passed===true && check.code===0 && !check.stopped);
+  context.previouslyPassedChecks=preview.list('previouslyPassedChecks',passed,1024,check=>check.id);
  }
  if(failed && !checked.data.changedFiles)context.changedFilesComplete=false;
  if(preview.truncated.size){
