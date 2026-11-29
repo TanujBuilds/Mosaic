@@ -161,7 +161,10 @@ async function inspectCheckout(project) {
   }
 
   try {
-    const dirty = () => failure('dirty_repository', 'The selected checkout has staged, unstaged or untracked changes. Review and save the intended changes through your chosen workflow, or select a clean committed checkout, then prepare again.');
+    const dirty = () => failure('dirty_repository',
+      `The selected checkout has staged, unstaged or untracked changes. If the owner has not chosen a starting point, ask whether to include local edits or start from commit ${baseCommit}. ` +
+      'To include local edits, let the owner review and save the intended changes through their chosen workflow, then prepare again. ' +
+      'If the owner chooses that commit, create or select a clean linked Git worktree at that exact commit. Pass the chosen SHA as project.baseCommit when preparing there with the same requested scope and checks. Leave the original checkout and its local changes in place.');
     // The worktree probe ignores submodules to avoid entering other checkouts.
     // Compare the cached index separately so this cannot hide staged gitlinks.
     const staged = await git(['diff-index', '--cached', '--name-only', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none', baseCommit]);

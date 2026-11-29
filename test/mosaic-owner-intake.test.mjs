@@ -315,10 +315,34 @@ for (const state of ['staged', 'unstaged', 'untracked']) {
     const result = await prepareAssignment(service.c, assignment(repo), state);
     assert.deepEqual(await repositoryBytes(repo.root), before);
     safeIssue(result, 'dirty_repository', 'project.repo', repo.root, /review.*(?:workflow|clean committed checkout).*prepare again/i);
+    const guidance = result.issues[0].message;
+    assert.ok(guidance.includes(await repo.git('rev-parse', 'HEAD')));
+    assert.match(guidance, /ask whether to include local edits or start from commit/);
+    assert.match(guidance, /owner chooses that commit.*clean linked Git worktree.*same requested scope and checks/);
+    assert.match(guidance, /chosen SHA as project\.baseCommit/);
+    assert.doesNotMatch(guidance, /OWNER_WORK_SENTINEL/);
     assert.doesNotMatch(result.issues[0].message, /OWNER_WORK_SENTINEL/);
     noExecution(service.c);
   });
 }
+
+test('a linked-worktree retry bound to the chosen dirty-project HEAD rejects a moved checkout', async t => {
+  const service = await checkoutFixture(t), repo = await repository(service);
+  const chosen = await repo.git('rev-parse','HEAD');
+  await writeFile(path.join(repo.root,'src/export.mjs'),'owner edits\n');
+  const raw = assignment(repo,{mode:'codex_only'});
+  const dirty = await prepareAssignment(service.c,raw,'choose-base');
+  assert.ok(dirty.issues[0].message.includes(chosen));
+  const clean = path.join(service.root,'linked-checkout');
+  await repo.git('worktree','add','--detach',clean,chosen);
+  await repo.git('-C',clean,'commit','--allow-empty','-m','Move only the linked checkout');
+  const pinned = {...raw,project:{...raw.project,repo:clean,baseCommit:chosen}};
+  const before = await repositoryBytes(repo.root);
+  const rejected = await prepareAssignment(service.c,pinned,'linked-retry');
+  assert.ok(rejected.issues.some(issue => issue.code === 'base_mismatch'));
+  assert.deepEqual(await repositoryBytes(repo.root),before);
+  noExecution(service.c);
+});
 
 test('stale base guidance requires a fresh preparation, while exact replay survives a moved checkout', async t => {
   const service = await checkoutFixture(t), repo = await repository(service), raw = assignment(repo);
