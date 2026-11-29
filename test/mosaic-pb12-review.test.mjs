@@ -28,9 +28,9 @@ async function fixture(t,{beta=false,mode='codex_only',selectedHost='cursor',rev
  let checksPass=true;
  const integration=new Integration({c,checksFactory:()=>({verify:async()=>({fixture:true}),run:async specs=>specs.map(x=>({id:x.id,passed:checksPass,code:checksPass?0:1,stdout:'fixture check',stderr:''}))})});
  t.after(async()=>{c.close();await rm(root,{recursive:true,force:true});});
- return {c,raw,project,integration,setChecks:pass=>{checksPass=pass;},async candidate({content='candidate\n',executable=false,acceptance=['checked']}={}){
+ return {c,raw,project,integration,setChecks:pass=>{checksPass=pass;},async candidate({content='candidate\n',executable=false,objective='Change file',acceptance=['checked']}={}){
   const goal=c.prepareGoal(raw,'prepare');c.activateGoal({goalId:goal.id,hash:goal.hash},'activate');
-  const task=c.submitTask({goalId:goal.id,submissionId:'task',kind:'coding',actor:'codex',objective:'Change file',acceptance},'task');
+  const task=c.submitTask({goalId:goal.id,submissionId:'task',kind:'coding',actor:'codex',objective,acceptance},'task');
   const started=await integration.startNative({taskId:task.id,layout:'candidate_v1'},'start');
   const file=path.join(started.native.worktree,'file.txt');
   await writeFile(file,content);
@@ -52,6 +52,26 @@ test('Codex receives reusable review guidance with the exact bound candidate', a
  assert.equal(ticket.evidence.previousReview,undefined);
  assert.deepEqual(ticket.binding,binding);
  assert.deepEqual(await f.c.reviewService.reserve(binding,'codex-review'),ticket);
+});
+
+test('first Codex reservation recognizes approved filename wording and ignores unrelated candidate text',async t=>{
+ const cases=[
+  {objective:'Have the first signed-in Codex review detect related delimiter-sensitive filename failures together.',expected:true},
+  {objective:'Preserve literal filenames containing colons when parsing finding locations.',expected:true},
+  {objective:'Preserve literal file names.',acceptance:['Handle whole numeric components when parsing finding locations.'],expected:true},
+  {objective:'Review the related filename cases for src/report:2024:final.mjs.',expected:true},
+  {objective:'Fix Unicode case-insensitive grep.',acceptance:['Retain filename prefixes.'],expected:false},
+  {objective:'Use colons as delimiters in output.',acceptance:['Retain filename prefixes.'],expected:false},
+ ];
+ for(const {objective,acceptance,expected} of cases){
+  await t.test(objective,async t=>{
+   const f=await fixture(t,{selectedHost:'codex'});
+   const {goal}=await f.candidate({objective,acceptance,content:'Incidental filename examples: src/report:12:draft and path:line.\n'});
+   const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+   const ticket=await f.c.reviewService.reserve(binding,'first');
+   assert.equal(ticket.reviewInstructions.includes('whole numeric interior component'),expected);
+  });
+ }
 });
 
 test('location reviews group filename cases once even when the corrected packet omits history',async t=>{

@@ -14,9 +14,14 @@ const codexCodingReviewInstructions = [
 ].join(' ');
 
 // Use approved task text to identify location parsing; filenames in candidate data can be incidental.
-function requestsFilenameLocations(text){
- return /\b(?:file(?:name)?|path)>?\s*:\s*<?line(?:no)?\b/i.test(text) ||
-  (/\b(?:filenames?|file paths?|paths?)\b/i.test(text) && /\b(?:citations?|location suffix(?:es)?)\b/i.test(text));
+function requestsFilenameLocations({objective,acceptance}){
+ const text=[objective,...acceptance].join('\n');
+ if(/\b(?:file(?:name)?|path)>?\s*:\s*<?line(?:no)?\b/i.test(text))return true;
+ const filename=/\b(?:file[ -]?names?|file paths?|paths?)\b/i;
+ if(!filename.test(text))return false;
+ const findingSyntax=/\b(?:citations?|finding locations?|location suffix(?:es)?)\b/i;
+ const delimiterInName=/\b(?:colons?|delimiters?)[ -](?:sensitive|delimited|separated|containing)\s+(?:literal\s+)?(?:file[ -]?names?|paths?)\b|\b(?:file[ -]?names?|paths?)\s+(?:containing|with|that contain|including)\s+(?:literal\s+|embedded\s+)?(?:colons?|delimiters?)\b/i;
+ return findingSyntax.test(text) || delimiterInName.test(text) || /[\w./-]:\d+(?::\d+)*:[\p{L}_.-]/u.test(text);
 }
 const filenameReviewExamples='For filename location parsing, trace a small table under the same permitted scope: a digit-leading mixed component, a whole numeric interior component followed by literal text, and repeated numeric components before literal text. Try each literal as a structured finding and with a valid location appended, then replay its normalized output. Group the demonstrated failures in one verdict, with a short concrete example for each distinct failing form.';
 
@@ -118,7 +123,7 @@ export class ReviewService {
    if (policy.source === 'host' && policy.hostId === 'codex' && t.spec.kind === 'coding') {
     reservation.reviewInstructions = codexCodingReviewInstructions;
     // A full packet can omit prior history. The charged reservation count is independent of packet fitting.
-    if(t.reviews===1 && [t.spec.objective,...t.spec.acceptance].some(requestsFilenameLocations))
+    if(t.reviews===1 && requestsFilenameLocations(t.spec))
      reservation.reviewInstructions+=' '+filenameReviewExamples;
     if(reservation.evidence.fileDelivery?.view==='changed')reservation.reviewInstructions+=' The files array contains changed files. The snapshot lists all checked file hashes. Use review_file with this ticket and an exact snapshot path for any omitted file you need.';
    }
