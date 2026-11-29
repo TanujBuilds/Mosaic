@@ -16,9 +16,9 @@ import {actionContext} from '../src/harness/owner-inbox.mjs';
 import {Journal} from '../src/project/journal.mjs';
 import {Workspace} from '../src/project/workspace.mjs';
 
-async function fixture(t,{beta=false,mode='codex_only',selectedHost='cursor',reviewPolicy}={}){
+async function fixture(t,{beta=false,mode='codex_only',selectedHost='cursor',reviewPolicy,checkContent='// UNCHANGED_REVIEW_CANARY\n'}={}){
  const root=await realpath(await mkdtemp(path.join(os.tmpdir(),'pb12-review-'))),repo=path.join(root,'repo');
- await mkdir(repo);await writeFile(path.join(repo,'file.txt'),'base\n');await writeFile(path.join(repo,'check.mjs'),'// UNCHANGED_REVIEW_CANARY\n');await writeFile(path.join(repo,'.env'),'SECRET_CANARY_DO_NOT_EXPOSE');await writeFile(path.join(repo,'excluded.txt'),'EXCLUDED_CANARY_DO_NOT_EXPOSE');
+ await mkdir(repo);await writeFile(path.join(repo,'file.txt'),'base\n');await writeFile(path.join(repo,'check.mjs'),checkContent);await writeFile(path.join(repo,'.env'),'SECRET_CANARY_DO_NOT_EXPOSE');await writeFile(path.join(repo,'excluded.txt'),'EXCLUDED_CANARY_DO_NOT_EXPOSE');
  await git(repo,'init','-q');await git(repo,'add','.');await git(repo,'-c','user.name=Fixture','-c','user.email=f@example.invalid','commit','-qm','base');
  const c=new Coordinator({root:path.join(root,'state'),beta,selectedHost});
  const project={repo,baseCommit:await git(repo,'rev-parse','HEAD'),readPaths:['file.txt','check.mjs'],writePaths:['file.txt'],checks:[{id:'unit',argv:[process.execPath,'check.mjs'],timeoutMs:1000}]};
@@ -49,6 +49,78 @@ test('Codex receives reusable review guidance with the exact bound candidate', a
  assert.equal(ticket.evidence.previousReview,undefined);
  assert.deepEqual(ticket.binding,binding);
  assert.deepEqual(await f.c.reviewService.reserve(binding,'codex-review'),ticket);
+});
+
+test('adaptive Codex review returns exact omitted bytes for the live ticket',async t=>{
+ const checkContent='// reference\n'.repeat(6200);
+ const f=await fixture(t,{selectedHost:'codex',checkContent}),{goal,task}=await f.candidate();
+ const d=new Dispatcher({c:f.c,worker:{integration:f.integration},config:{beta:true}});
+ const {binding}= (await d.invoke('review_inbox',{goalId:goal.id})).items[0];
+ const args={...binding,evidenceView:'adaptive',idempotencyKey:'large'};
+ const ticket=await d.invoke('review_reserve',args);
+ assert.deepEqual(ticket.evidence.files.map(file=>file.path),['file.txt']);
+ assert.deepEqual(ticket.evidence.fileDelivery,{view:'changed',deleted:[],readTool:'review_file'});
+ assert.deepEqual(ticket.disclosure.files,Object.keys(ticket.evidence.snapshot));
+ assert.deepEqual(await d.invoke('review_reserve',args),ticket);
+ await assert.rejects(d.invoke('review_reserve',{...binding,idempotencyKey:'large'}),/conflict/i);
+ const readFile=path=>d.invoke('review_file',{ticketId:ticket.ticketId,path});
+ const {candidateHash,file}=await readFile('check.mjs');
+ assert.equal(candidateHash,binding.candidateHash);assert.equal(file.content,checkContent);
+ assert.equal(file.hash,ticket.evidence.snapshot['check.mjs']);
+ await assert.rejects(readFile('excluded.txt'),/absent/i);
+ const changed=path.join(task.native.worktree,'file.txt');
+ await writeFile(changed,'other bytes');await assert.rejects(readFile('check.mjs'),/changed|snapshot/i);
+ await writeFile(changed,'candidate\n');
+ await d.invoke('review_submit',{...binding,ticketId:ticket.ticketId,verdict:{decision:'accept',feedback:'Checked',findings:[]},idempotencyKey:'accepted'});
+ await assert.rejects(readFile('check.mjs'),/active/i);
+ const ctx=await d.invoke('owner_action_context',{goalId:goal.id,taskId:task.id});
+ const argsIntegrate={taskId:task.id,expectedIntegrationBinding:ctx.candidate.binding,feedback:'Land checked patch',idempotencyKey:'integrate'};
+ const op=await d.invoke('task_integrate',argsIntegrate);
+ let result=await d.invoke('operation_get',{operationId:op.id});
+ while(['queued','pending','running'].includes(result.status)){
+  await new Promise(resolve=>setTimeout(resolve,10));
+  result=await d.invoke('operation_get',{operationId:op.id});
+ }
+ assert.equal(result.status,'completed',JSON.stringify(result.error));
+ const {branch,commit}=result.result.integration;
+ assert.equal(await git(f.project.repo,'rev-parse',branch),commit);
+ assert.equal(await git(f.project.repo,'rev-list','--count',f.project.baseCommit+'..'+commit),'1');
+ assert.equal((await d.invoke('task_integrate',argsIntegrate)).id,op.id);
+ assert.deepEqual(await d.invoke('review_reserve',args),ticket);
+ assert.equal(f.c.getTask(task.id).reviews,1);
+});
+
+for(const [name,host,view,size] of [
+ ['small packet','codex','adaptive',1],['legacy Codex','codex',undefined,80000],['other host','cursor','adaptive',80000],
+])test(name+' keeps full file evidence',async t=>{
+ const f=await fixture(t,{selectedHost:host,checkContent:'x'.repeat(size)}),{goal}=await f.candidate();
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const ticket=await f.c.reviewService.reserve({...binding,...(view?{evidenceView:view}:{})},'full');
+ assert.equal(ticket.evidence.fileDelivery,undefined);
+ assert.equal(ticket.evidence.files.find(f=>f.path==='check.mjs').content.length,size);
+});
+
+for(const fileMode of [true,false])test('compact evidence reports checked modes and deletions with core.filemode='+fileMode,async t=>{
+ const f=await fixture(t,{selectedHost:'codex',checkContent:'x'.repeat(80000)});
+ const repo=f.project.repo;
+ await writeFile(path.join(repo,'removed.txt'),'old');await git(repo,'add','removed.txt');
+ await git(repo,'-c','user.name=Fixture','-c','user.email=f@example.invalid','commit','-qm','Prior file');
+ f.project.baseCommit=await git(repo,'rev-parse','HEAD');
+ f.project.readPaths.push('removed.txt');f.project.writePaths.push('removed.txt');
+ const goal=f.c.prepareGoal(f.raw,'prepare');f.c.activateGoal({goalId:goal.id,hash:goal.hash},'activate');
+ const task=f.c.submitTask({goalId:goal.id,submissionId:'task',kind:'coding',actor:'codex',objective:'Change modes and remove old file',acceptance:['checked']},'task');
+ const started=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'start');
+ await git(started.native.worktree,'config','core.filemode',String(fileMode));
+ await chmod(path.join(started.native.worktree,'file.txt'),0o755);
+ await rm(path.join(started.native.worktree,'removed.txt'));
+ await f.integration.finishNative({taskId:task.id,summary:'Updated files'},'finish');
+ const {binding,disclosure}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ assert.deepEqual(disclosure.deletedPaths,['removed.txt']);
+ const ticket=await f.c.reviewService.reserve({...binding,evidenceView:'adaptive'},'review');
+ assert.deepEqual(ticket.evidence.files.map(f=>f.path),['file.txt']);
+ assert.deepEqual(ticket.evidence.fileDelivery.deleted,disclosure.deletedPaths);
+ assert.deepEqual(ticket.evidence.fileDelivery.modeChanges,[{path:'file.txt',before:'100644',after:'100755'},{path:'removed.txt',before:'100644',after:null}]);
+ assert.equal(ticket.evidence.snapshot['removed.txt'],undefined);
 });
 
 test('review correction carries the checked candidate and exact feedback into a new start',async t=>{
