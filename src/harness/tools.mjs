@@ -59,7 +59,10 @@ export class Dispatcher {
   registerRoutingTools({add,c,taskSchema});
   add('goal_prepare','Prepare an exact reviewable goal manifest. Does not activate.',{manifest:goalSchema},['manifest'],true,(i,k)=>c.preparePortableGoal(i.manifest,k));
   if(!config.beta)add('legacy_goal_prepare','Explicit compatibility preparation for a historical nonportable workflow.',{manifest:goalSchema},['manifest'],true,(i,k)=>c.prepareLegacyGoal(i.manifest,k));
-  add('assignment_prepare','Check explicit coding prerequisites and prepare a reviewable draft without activating or running work.',{manifest:assignmentManifestSchema},[],true,(i,k)=>prepareAssignment(c,i.manifest,k));
+  add('assignment_prepare','Check explicit coding prerequisites and prepare a reviewable draft without activating or running work.',{
+    manifest:assignmentManifestSchema,
+    literalPaths:{type:'array',items:str,maxItems:200,description:'Only after the owner explicitly confirms a missing wildcard-looking path is a literal future name, list its exact scope here. This confirms spelling and adds no paths to the Codex task.'},
+  },[],true,(i,k)=>prepareAssignment(c,i.manifest,k,{literalPaths:i.literalPaths}));
   if(!config.beta)add('legacy_assignment_prepare','Explicit compatibility intake for a historical nonportable workflow.',{manifest:assignmentManifestSchema},[],true,(i,k)=>prepareAssignment(c,i.manifest,k,{legacy:true}));
   add('overnight_preflight','Verify the exact approved infrastructure checks in the actual scoped sandbox before activation.',{goalId:str,hash:str},['goalId','hash'],true,(i,k)=>this.launch('overnight_preflight',i,k,()=>new OvernightPreflight({c,checksFactory:worker.checksFactory,config:worker.config}).run(i,k)));
   add('goal_activate','Approve the exact prepared hash and activate within its limits.',{goalId:str,hash:str},['goalId','hash'],true,async(i,k)=>{await c.preflightExecution(i,{config,checksFactory:worker.checksFactory});return c.activateGoal(i,k);});

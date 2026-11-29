@@ -5,12 +5,13 @@ import path from 'node:path';
 import { digest, goalDispatchInputSchema } from './contracts.mjs';
 import { isOvernightV2 } from './overnight.mjs';
 import { matches, protectedPath, relativePath, secretPath } from '../project/contracts.mjs';
+import { MAX_PLANNING_CONTEXT_BYTES } from '../project/planning-limits.mjs';
 import { assignmentSummary } from './assignment-summary.mjs';
 import { checkoutGit, repositoryGitMetadata } from '../project/git.mjs';
 
 export const assignmentManifestSchema = {
   type: 'object',
-  description: 'Full or partial coding goal manifest. Provide submissionId, objective, acceptance, the selected mode, project repo/readPaths/writePaths/checks, and limits hours/maxTasks/reviewAgentRuns. Per-task attempts and reviews belong in limits.taskLimits.coding alongside seconds, modelCalls and questions. Each check takes a lowercase id and literal argv, e.g. {"id":"tests","argv":["node","--test"]}. Use the project’s actual command. The checked-out base may be omitted. Check environment overrides are unsupported.',
+  description: 'Full or partial coding goal manifest. Provide submissionId, objective, acceptance, the selected mode, project repo/readPaths/writePaths/checks, and limits hours/maxTasks/reviewAgentRuns. Per-task attempts and reviews belong in limits.taskLimits.coding alongside seconds, modelCalls and questions. Each check takes a lowercase id and literal argv, e.g. {"id":"tests","argv":["node","--test"]}. Use the project’s actual command. Use src/ for an approved directory and src/file.mjs for one file. The checked-out base may be omitted. Check environment overrides are unsupported.',
 };
 
 const versionsByMode = new Map([
@@ -183,46 +184,132 @@ async function inspectCheckout(project) {
   } catch (error) { return checkoutFailure(error, failure('checkout_unverified', 'Git could not verify the checkout using bounded read-only inspection.')); }
 }
 
-async function scopeProblem(repo, scope, tracked, write) {
+function ambiguousFutureScope(file, checkout) {
+  // Names in the Git index establish exact literal spelling, including on a case-insensitive checkout.
+  const punctuation = /[*?\[\]{}]|[@+!]\(/u;
+  if (!punctuation.test(file)) return false;
+  if (!checkout.trackedDirectories) {
+    const directories = new Set(['.']);
+    for (const name of checkout.tracked.keys()) {
+      for (let parent = path.posix.dirname(name); !directories.has(parent); parent = path.posix.dirname(parent)) directories.add(parent);
+    }
+    checkout.trackedDirectories = directories;
+  }
+  let directory = path.posix.dirname(file);
+  while (!checkout.trackedDirectories.has(directory)) directory = path.posix.dirname(directory);
+  const prefix = directory === '.' ? '' : directory + '/';
+  const missing = file.slice(prefix.length);
+  if (punctuation.test(missing)) return true;
+  // A literal directory can contain the start of a parenthesized extglob that ends in a missing component.
+  if (!missing.includes(')')) return false;
+  let groupDepth = 0;
+  for (const [token] of prefix.matchAll(/[@+!]\(|[()]/gu)) {
+    if (token === ')') groupDepth = Math.max(0, groupDepth - 1);
+    else if (token.length === 2 || groupDepth) groupDepth++;
+  }
+  return groupDepth > 0;
+}
+
+async function scopeProblem(checkout, scope, write, field, literalPaths) {
+  const {repo, tracked} = checkout;
+  const problem = (message, code = 'unsafe_scope') => issue(code, field, message);
   const directory = scope.endsWith('/');
   const file = directory ? scope.slice(0, -1) : scope;
   let entry, current = repo;
-  try {
-    for (const segment of file.split('/')) {
-      current = path.join(current, segment);
+  const segments = file.split('/');
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    try {
       entry = await lstat(current);
-      if (entry.isSymbolicLink()) return 'Approved paths must not pass through a symlink.';
+    } catch (error) {
+      if (error.code !== 'ENOENT') return problem('The approved path could not be resolved within the checkout.');
+      if (literalPaths && !literalPaths.has(scope) && ambiguousFutureScope(file, checkout)) {
+        return problem('Mosaic treats path names literally. This missing path contains wildcard punctuation. List the approved files or use a trailing slash for an approved directory. If the owner explicitly means this future literal name, include the same scope in literalPaths.', 'ambiguous_scope');
+      }
+      entry = undefined;
+      break;
     }
-  } catch (error) {
-    if (error.code === 'ENOENT') entry = undefined;
-    else return 'The approved path could not be resolved within the checkout.';
+    if (entry.isSymbolicLink()) return problem('Approved paths must not pass through a symlink.');
   }
-  if (entry && (directory ? !entry.isDirectory() : !entry.isFile())) return 'Use a trailing slash only for directory scopes.';
-  const files = directory ? [...tracked.keys()].filter(candidate => candidate.startsWith(scope)) : tracked.has(file) ? [file] : [];
-  if (entry && !files.length) return 'Existing approved paths must be part of the committed checkout.';
-  if (files.some(sensitivePath)) return 'The selected directory includes a tracked secret-like path.';
-  if (files.some(candidate => tracked.get(candidate) === '120000')) return 'The selected scope includes a tracked symlink.';
-  if (write && files.some(protectedPath)) return 'The selected editable directory includes a tracked protected path.';
+  if (entry && !entry.isDirectory() && !entry.isFile()) return problem('Choose a regular file or directory.');
+  const actualDirectory = entry ? entry.isDirectory() : directory;
+  const files = actualDirectory ? [...tracked.keys()].filter(candidate => candidate.startsWith(file + '/')) : tracked.has(file) ? [file] : [];
+  if (entry && !files.length) return problem('Existing approved paths must be part of the committed checkout. Omit this scope and keep other approved tracked entries, or ask the owner to choose another scope.');
+  let restriction;
+  if (files.some(sensitivePath)) restriction = 'The selected directory includes a tracked secret-like path.';
+  else if (files.some(candidate => tracked.get(candidate) === '120000')) restriction = 'The selected scope includes a tracked symlink.';
+  else if (write && files.some(protectedPath)) restriction = 'The selected editable directory includes a tracked protected path.';
+  if (restriction) {
+    const eligible = files.some(candidate => validScope(candidate) && !sensitivePath(candidate) &&
+      tracked.get(candidate) !== '120000' && (!write || !protectedPath(candidate)));
+    return problem(restriction + (eligible ? ' List only eligible files the owner approved.' : ' Omit this scope. Keep other eligible paths already approved, or ask the owner to choose another scope.'));
+  }
+  if (entry?.isDirectory() && !directory) return problem('This path is a directory. Use a trailing slash only if its contents were approved. Otherwise list the approved files or ask the owner which files to include.', 'scope_syntax');
+  if (entry?.isFile() && directory) return problem('This path is a file. If the owner meant the exact file, remove its trailing slash. Otherwise ask which paths to include.', 'scope_syntax');
 }
 
-async function resolveAssignment(raw, c, {legacy=false}={}) {
+async function inspectScopeEntries(checkout, project, literalPaths) {
+  const issues = [];
+  for (const name of ['readPaths', 'writePaths']) {
+    const scopes = project[name];
+    if (!Array.isArray(scopes) || scopes.length > 100) continue;
+    for (const [index, scope] of scopes.entries()) {
+      if (!validScope(scope) || sensitivePath(scope) || (name === 'writePaths' && protectedPath(scope))) continue;
+      const problem = await scopeProblem(checkout, scope, name === 'writePaths', `project.${name}.${index}`, literalPaths);
+      if (problem) issues.push(problem);
+    }
+  }
+  return issues;
+}
+
+async function planningScopeProblem({repo, tracked}, readPaths) {
+  // The planning packet includes JSON envelopes and escaped contents. File sizes
+  // give a lower bound without reading the project text before approval.
+  let bytes = 2;
+  let count = 0;
+  for (const file of tracked.keys()) {
+    if (!matches(file, readPaths)) continue;
+    let stat;
+    try { stat = await lstat(path.join(repo, file)); }
+    catch { return issue('checkout_unverified', 'project.readPaths', 'The selected files changed or became unavailable. Check the scope and prepare again.'); }
+    if (!stat.isFile()) return issue('checkout_unverified', 'project.readPaths', 'The selected files changed. Check the scope and prepare again.');
+    const envelope = {path: file, hash: '0'.repeat(64), content: ''};
+    bytes += stat.size + Buffer.byteLength(JSON.stringify(envelope)) + (count++ > 0 ? 1 : 0);
+    if (bytes > MAX_PLANNING_CONTEXT_BYTES) {
+      return issue('planning_scope_too_large', 'project.readPaths',
+        'The selected files exceed the 512 KiB planning limit. Choose the implementation files, necessary references and protected check scripts in readPaths, then prepare again.');
+    }
+  }
+}
+
+async function resolveAssignment(raw, c, {legacy=false, literalPaths}={}) {
   const { issues, mode } = inspectInput(raw, c.registry, c);
+  const codexIntake = !legacy && raw.mode === 'codex_only';
+  if (literalPaths !== undefined && (!codexIntake || !Array.isArray(literalPaths) || literalPaths.length > 200 || !literalPaths.every(validScope) || !unique(literalPaths) ||
+      literalPaths.some(scope => ![raw.project?.readPaths, raw.project?.writePaths].some(paths => Array.isArray(paths) && paths.includes(scope))))) {
+    issues.push(issue('invalid_input', 'literalPaths', 'Confirm only distinct literal paths already listed in this Codex task’s read or write scope.'));
+  }
+  const confirmedLiterals = codexIntake ? new Set(Array.isArray(literalPaths) ? literalPaths : []) : null;
   const checkout = issues.some(item => ['project.repo', 'project.baseCommit'].includes(item.field))
     ? null : await inspectCheckout(raw.project);
   if (checkout?.issue) issues.push(checkout.issue);
+  else if (checkout) issues.push(...await inspectScopeEntries(checkout, raw.project, confirmedLiterals));
+  let checks = raw.project?.checks;
+  const executionPolicy = raw.executionPolicy ?? c.executionPolicy;
+  const validArgv = !issues.some(item => item.field === 'project.checks' || /^project\.checks\.\d+\.argv$/u.test(item.field));
+  if (checkout && !checkout.issue && !legacy && isNativeExecution({executionPolicy}) && validArgv) {
+    try {
+      const executable = nativeRuntime(c.executionConfig, executionPolicy.runtimeFingerprint).runtime.executable;
+      checks = bindNativeCheckCommands(checks, executable);
+      if (!checks) issues.push(issue('unsupported_launcher', 'project.checks', 'Use a Node check such as node checks/verify.mjs. Mosaic binds its bundled Node executable before approval.'));
+    } catch {
+      issues.push(issue('runtime_unavailable', 'project.checks', 'Run mosaic doctor to verify the installed protected-check runtime.'));
+    }
+  }
   if (issues.length) return { issues };
   const { repo, baseCommit } = checkout;
-  const manifest = { ...raw, modeVersion: mode.version, project: { ...raw.project, repo, baseCommit } };
-  const executionPolicy = manifest.executionPolicy ?? c.executionPolicy;
-  if (!legacy && isNativeExecution({executionPolicy})) {
-    let executable;
-    try { executable = nativeRuntime(c.executionConfig, executionPolicy.runtimeFingerprint).runtime.executable; }
-    catch { return {issues: [issue('runtime_unavailable', 'project.checks', 'Run mosaic doctor to verify the installed protected-check runtime.')]}; }
-    const checks = bindNativeCheckCommands(manifest.project.checks, executable);
-    if (!checks) return {issues: [issue('unsupported_launcher', 'project.checks', 'Use a Node check such as node checks/verify.mjs. Mosaic binds its bundled Node executable before approval.')]};
-    manifest.project.checks = checks;
-  }
-  let expectedHash;
+  const manifest = { ...raw, modeVersion: mode.version, project: { ...raw.project, repo, baseCommit, checks } };
+  let expectedHash, checkPlanningScope;
   try {
     const prepared = legacy ? c.goalManifest(manifest, undefined, {historic:true}) : c.goalManifest(c.reviewPreparation(manifest, {portable:true}));
     if (c.beta && prepared.reviewPolicy) {
@@ -231,20 +318,21 @@ async function resolveAssignment(raw, c, {legacy=false}={}) {
       if (limits.taskLimits?.coding?.reviews === 0) issues.push(issue('review_budget_required', 'limits.taskLimits.coding.reviews', 'Allow at least one coding review in the draft to deliver a reviewed commit. Keep an explicit zero limit until the owner changes it.'));
     }
     expectedHash = digest(prepared);
+    // Codex-only goals without a worker policy initialize a private integration checkout.
+    checkPlanningScope = !legacy && raw.mode === 'codex_only' && !prepared.providerPolicy;
   }
   catch { return { issues: [issue('invalid_manifest', 'manifest', 'Check the remaining fields against the coding goal manifest contract.')] }; }
-  for (const name of ['readPaths', 'writePaths']) {
-    for (const [index, scope] of raw.project[name].entries()) {
-      const problem = await scopeProblem(checkout.repo, scope, checkout.tracked, name === 'writePaths');
-      if (problem) issues.push(issue('unsafe_scope', `project.${name}.${index}`, problem));
-    }
+  if (!issues.length && checkPlanningScope) {
+    const problem = await planningScopeProblem(checkout, raw.project.readPaths);
+    if (problem) issues.push(problem);
   }
   return { issues, manifest, expectedHash };
 }
 
-export async function prepareAssignment(c, raw = {}, key, {legacy=false}={}) {
+export async function prepareAssignment(c, raw = {}, key, {legacy=false, literalPaths}={}) {
   if(legacy&&(c.beta||raw.providerPolicy||raw.reviewPolicy||raw.routingPolicy))throw Error('Legacy assignment cannot select portable policy');
   const command = { op: 'assignment.prepare', manifest: raw };
+  if (literalPaths !== undefined) command.literalPaths = literalPaths;
   const unresolved = Symbol();
   try {
     // Replay or reject changed input before reading a checkout that may have moved on.
@@ -252,7 +340,7 @@ export async function prepareAssignment(c, raw = {}, key, {legacy=false}={}) {
   } catch (error) {
     if (error !== unresolved) throw error;
   }
-  const { issues, manifest, expectedHash } = await resolveAssignment(raw, c, {legacy});
+  const { issues, manifest, expectedHash } = await resolveAssignment(raw, c, {legacy, literalPaths});
   try {
     return c.store.command(key, command, () => {
       if (issues.length) throw unresolved;

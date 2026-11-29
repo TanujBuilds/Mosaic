@@ -1,6 +1,7 @@
 import { lstat, readFile, writeFile, mkdir, rename, unlink, cp, realpath, chmod } from 'node:fs/promises';
 import path from 'node:path';
 import { digest, relativePath, matches, protectedPath, secretPath, Pause, AttemptError } from './contracts.mjs';
+import { MAX_PLANNING_CONTEXT_BYTES } from './planning-limits.mjs';
 import { git } from './process.mjs';
 
 const generated = file => file.startsWith('.overnight-output/') || file.startsWith('dist/') || file.startsWith('node_modules/');
@@ -221,6 +222,6 @@ export async function inspectRepository(repo, permissions) {
     if (bytes.includes(0) || bytes.length > 128 * 1024) throw new Error(`Unsupported source context: ${file}`);
     context.push({ path: file, hash: digest(bytes), content: bytes.toString('utf8') });
   }
-  if (Buffer.byteLength(JSON.stringify(context)) > 512 * 1024) throw new Error('Approved planning context exceeds 512 KiB; narrow readPaths');
+  if (Buffer.byteLength(JSON.stringify(context)) > MAX_PLANNING_CONTEXT_BYTES) throw new Error('Approved planning context exceeds 512 KiB; narrow readPaths');
   return { repo, baseCommit: await git(repo, 'rev-parse', 'HEAD'), context };
 }

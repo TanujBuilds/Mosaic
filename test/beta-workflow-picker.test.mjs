@@ -76,6 +76,7 @@ test('a connected project chat discovers the entry point and gets one text choic
   assert.equal(result.choices.filter(item => item.requiresSetup).length, 3);
   const chosen = await choose({mode:'codex_only'});
   assert.equal(chosen.mode, 'codex_only');
+  assert.match(chosen.next, /src\/ for an approved directory and src\/file\.mjs for one file/);
   assert.equal(chosen.status, 'selected');
   assert.equal((await choose({mode:'collaborative'})).status, 'setup_required');
   await assert.rejects(choose({mode:'auto'}), /workflow/);
