@@ -346,6 +346,23 @@ test('goal preview retains a shared criterion omitted from the bounded task prev
  assert.match(context.requirementsLookup,/goal_get/);
 });
 
+test('a clipped task prefix cannot stand in for a complete owner requirement',async t=>{
+ const f=await fixture(t,{beta:true,selectedHost:'codex'});
+ // The escaped characters make the longer task criterion exceed the JSON byte budget.
+ const owner='Preserve saved filenames.'.padEnd(169,'界')+'é';
+ const shared='Keep the original line.';
+ const qualified=owner+' only for this fixture.'+'\u0001'.repeat(200);
+ f.raw.acceptance=[owner,shared];
+ const {goal,task}=await f.candidate({acceptance:[qualified,shared]});
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const ticket=await f.c.reviewService.reserve(binding,'review');
+ await f.c.reviewService.submit({...binding,ticketId:ticket.ticketId,verdict:{decision:'revise',feedback:'Repair the new case',findings:[]}},'revise');
+ const {correctionContext:context}=await f.integration.startNative({taskId:task.id,layout:'candidate_v1'},'retry');
+ assert.deepEqual(context.acceptance,[owner,shared]);
+ assert.deepEqual(context.additionalGoalAcceptance,[owner]);
+ assert.ok(context.truncatedFields.includes('acceptance'));
+});
+
 test('corrected filename findings stay within the stored verdict contract',()=>{
  const scope={readPaths:['src/']};
  const normalize=finding=>normalizeVerdict({decision:'revise',feedback:'Check the entry',findings:[finding]},scope);

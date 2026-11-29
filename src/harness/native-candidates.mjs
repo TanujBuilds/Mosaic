@@ -83,8 +83,9 @@ function correctionContext(task,goal,journal,store) {
  // A task can narrow the owner's request. Keep distinct goal requirements on every retry.
  if(goal.manifest.objective!==task.spec.objective)
   context.goalObjective=preview.string('goalObjective',goal.manifest.objective,2048);
- // A shared requirement may have been clipped or omitted from the task preview.
- const criteria=goal.manifest.acceptance.filter(value=>!context.acceptance.includes(value));
+ // A clipped prefix may equal a different, complete owner requirement.
+ const delivered=new Set(context.acceptance.filter((value,index)=>value===task.spec.acceptance[index]));
+ const criteria=goal.manifest.acceptance.filter(value=>!delivered.has(value));
  if(criteria.length){
   context.additionalGoalAcceptance=preview.list('additionalGoalAcceptance',criteria,2048,value=>preview.string('additionalGoalAcceptance',value,1024));
  }
