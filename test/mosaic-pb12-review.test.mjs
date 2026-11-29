@@ -206,6 +206,70 @@ for(const extra of [0,80])test('bounded adaptive evidence can deliver a near-lim
  assert.equal(lookup.file.content,'x'.repeat(2100));
 });
 
+test('large aggregate reference corpus retains bounded evidence and exact concurrent lookups',async t=>{
+ const f=await fixture(t,{selectedHost:'codex'});
+ const references=['ref-a.txt','ref-b.txt','ref-c.txt','ref-d.txt'];
+ for(const name of references){
+  await writeFile(path.join(f.project.repo,name),name[4].repeat(130000));
+  f.project.readPaths.push(name);
+ }
+ await git(f.project.repo,'add','.');
+ await git(f.project.repo,'-c','user.name=Fixture','-c','user.email=f@example.invalid','commit','-qm','Reference corpus');
+ f.project.baseCommit=await git(f.project.repo,'rev-parse','HEAD');
+ const {goal}=await f.candidate({content:'x'.repeat(10000)});
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ await assert.rejects(f.c.reviewService.reserve(binding,'legacy-limit'),/512 KiB/);
+ const args={...binding,evidenceView:'adaptive'};
+ const ticket=await f.c.reviewService.reserve(args,'large-corpus');
+ assert.equal(ticket.evidence.fileDelivery.view,'changed');
+ assert.deepEqual(ticket.evidence.files.map(f=>f.path),['file.txt']);
+ assert.ok(Buffer.byteLength(JSON.stringify(ticket.evidence))<16000);
+ assert.deepEqual(await f.c.reviewService.reserve(args,'large-corpus'),ticket);
+
+ const reads=t.mock.method(Workspace.prototype,'readFiles');
+ const get=path=>f.c.reviewService.file({ticketId:ticket.ticketId,path});
+ const last=await get(references[3]);
+ assert.equal(last.file.content,'d'.repeat(130000));
+ assert.deepEqual(reads.mock.calls.map(call=>call.arguments[0]),[[references[3]]]);
+ reads.mock.resetCalls();
+ const pending=references.map(get);
+ const invalid=get('excluded.txt');
+ const files=await Promise.all(pending);
+ await assert.rejects(invalid,/absent/i);
+ assert.deepEqual(reads.mock.calls.map(call=>call.arguments[0]),references.map(name=>[name]));
+ for(const [i,result] of files.entries()){
+  assert.equal(result.file.content,references[i][4].repeat(130000));
+  assert.equal(result.file.hash,ticket.evidence.snapshot[references[i]]);
+ }
+});
+
+test('an escaped reference must fit its single-file response envelope',async t=>{
+ const f=await fixture(t,{selectedHost:'codex',checkContent:'\u0001'.repeat(87360)}),{goal}=await f.candidate();
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ await assert.rejects(f.c.reviewService.reserve({...binding,evidenceView:'adaptive'},'escaped'),/512 KiB/);
+});
+
+test('a lookup arriving during another validation queues behind its journal lock',async t=>{
+ const f=await fixture(t,{selectedHost:'codex'}),{goal}=await f.candidate();
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const ticket=await f.c.reviewService.reserve(binding,'queued');
+ const service=f.c.reviewService,original=service.context.bind(service);
+ let resume,notify;
+ const waiting=new Promise(resolve=>{notify=resolve;}),gate=new Promise(resolve=>{resume=resolve;});
+ let calls=0;
+ t.mock.method(service,'context',async(...args)=>{
+  if(++calls===1){notify();await gate;}
+  return original(...args);
+ });
+ const first=service.file({ticketId:ticket.ticketId,path:'file.txt'});
+ await waiting;
+ const second=service.file({ticketId:ticket.ticketId,path:'check.mjs'});
+ resume();
+ const [a,b]=await Promise.all([first,second]);
+ assert.equal(a.file.content,'candidate\n');assert.equal(b.file.hash,ticket.evidence.snapshot['check.mjs']);
+ assert.equal(calls,2);
+});
+
 test('review correction carries the checked candidate and exact feedback into a new start',async t=>{
  const f=await fixture(t,{beta:true,selectedHost:'codex'});
  f.project.checks.push({id:'existing-behavior',argv:[process.execPath,'check.mjs'],timeoutMs:1000});

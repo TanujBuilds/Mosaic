@@ -118,17 +118,23 @@ export class ReviewService {
    return ticket;
   };
   const ticket=activeTicket();
-  let pending=this.#fileReads.get(ticketId);
-  if(!pending){
-   // Concurrent reads of one reservation share its locked snapshot validation.
-   // Later reads always acquire a fresh one, including after a failed attempt.
-   pending=this.context(ticket.taskId,{forFileLookup:true}).finally(()=>this.#fileReads.delete(ticketId));
-   this.#fileReads.set(ticketId,pending);
+  let batch=this.#fileReads.get(ticketId);
+  if(!batch||batch.started){
+   // Same-turn calls share one snapshot. Late arrivals queue behind its lock.
+   const previous=batch?.done;
+   batch={paths:new Set(),started:false};
+   batch.done=Promise.resolve(previous).catch(()=>{}).then(()=>{
+    batch.started=true;
+    activeTicket();
+    return this.context(ticket.taskId,{includeFiles:false,lookupPaths:batch.paths});
+   }).finally(()=>{if(this.#fileReads.get(ticketId)===batch)this.#fileReads.delete(ticketId);});
+   this.#fileReads.set(ticketId,batch);
   }
-  const context=await pending;
+  batch.paths.add(path);
+  const context=await batch.done;
   activeTicket();
   assertBinding(context.binding,ticket.binding);
-  const file=context.candidate.checkedFiles?.find(entry=>entry.path===path);
+  const file=context.candidate.lookedUp?.get(path);
   if(!file)throw Error('File is absent from the checked review snapshot');
   return {ticketId,candidateHash:ticket.binding.candidateHash,file};
  }
