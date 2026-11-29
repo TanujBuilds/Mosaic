@@ -64,13 +64,22 @@ test('adaptive Codex review returns exact omitted bytes for the live ticket',asy
  assert.deepEqual(await d.invoke('review_reserve',args),ticket);
  await assert.rejects(d.invoke('review_reserve',{...binding,idempotencyKey:'large'}),/conflict/i);
  const readFile=path=>d.invoke('review_file',{ticketId:ticket.ticketId,path});
- const {candidateHash,file}=await readFile('check.mjs');
+ const contexts=t.mock.method(f.c.reviewService,'context');
+ const [reference,edited,excluded]=await Promise.allSettled([readFile('check.mjs'),readFile('file.txt'),readFile('excluded.txt')]);
+ assert.equal(contexts.mock.callCount(),1);
+ assert.equal(reference.status,'fulfilled');assert.equal(edited.status,'fulfilled');
+ assert.equal(edited.value.file.content,'candidate\n');assert.equal(excluded.status,'rejected');
+ assert.match(excluded.reason.message,/absent/i);
+ const {candidateHash,file}=reference.value;
  assert.equal(candidateHash,binding.candidateHash);assert.equal(file.content,checkContent);
  assert.equal(file.hash,ticket.evidence.snapshot['check.mjs']);
  await assert.rejects(readFile('excluded.txt'),/absent/i);
  const changed=path.join(task.native.worktree,'file.txt');
- await writeFile(changed,'other bytes');await assert.rejects(readFile('check.mjs'),/changed|snapshot/i);
+ await writeFile(changed,'other bytes');
+ const failed=await Promise.allSettled([readFile('check.mjs'),readFile('file.txt')]);
+ for(const result of failed){assert.equal(result.status,'rejected');assert.match(result.reason.message,/changed|snapshot/i);}
  await writeFile(changed,'candidate\n');
+ assert.equal((await readFile('check.mjs')).file.hash,file.hash);
  await d.invoke('review_submit',{...binding,ticketId:ticket.ticketId,verdict:{decision:'accept',feedback:'Checked',findings:[]},idempotencyKey:'accepted'});
  await assert.rejects(readFile('check.mjs'),/active/i);
  const ctx=await d.invoke('owner_action_context',{goalId:goal.id,taskId:task.id});

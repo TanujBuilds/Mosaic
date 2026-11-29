@@ -44,6 +44,7 @@ function policyFor(c,t,{allowReviewed=false}={}){
 }
 export class ReviewService {
  #runs=new Map();
+ #fileReads=new Map();
  constructor({c,providers,hostRegistry}={}){this.c=c;this.providers=providers??c.providerRegistry;this.hostRegistry=hostRegistry??null;}
  async context(taskId,options={}){
   const t=this.c.getTask(taskId),{g,policy}=policyFor(this.c,t,{allowReviewed:true}),candidate=await candidateEvidence(this.c,t,options);
@@ -117,7 +118,14 @@ export class ReviewService {
    return ticket;
   };
   const ticket=activeTicket();
-  const context=await this.context(ticket.taskId);
+  let pending=this.#fileReads.get(ticketId);
+  if(!pending){
+   // Concurrent reads of one reservation share its locked snapshot validation.
+   // Later reads always acquire a fresh one, including after a failed attempt.
+   pending=this.context(ticket.taskId).finally(()=>this.#fileReads.delete(ticketId));
+   this.#fileReads.set(ticketId,pending);
+  }
+  const context=await pending;
   activeTicket();
   assertBinding(context.binding,ticket.binding);
   const file=context.candidate.evidence.files?.find(entry=>entry.path===path);
