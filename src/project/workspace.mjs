@@ -1,6 +1,7 @@
 import { lstat, readFile, writeFile, mkdir, rename, unlink, cp, realpath, chmod } from 'node:fs/promises';
 import path from 'node:path';
-import { digest, relativePath, matches, protectedPath, secretPath, Pause, AttemptError, MAX_PLANNING_CONTEXT_BYTES } from './contracts.mjs';
+import { digest, relativePath, matches, protectedPath, secretPath, Pause, AttemptError } from './contracts.mjs';
+import { MAX_PLANNING_CONTEXT_BYTES } from './planning-limits.mjs';
 import { git } from './process.mjs';
 
 const generated = file => file.startsWith('.overnight-output/') || file.startsWith('dist/') || file.startsWith('node_modules/');

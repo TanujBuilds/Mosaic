@@ -4,7 +4,8 @@ import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { digest, goalDispatchInputSchema } from './contracts.mjs';
 import { isOvernightV2 } from './overnight.mjs';
-import { MAX_PLANNING_CONTEXT_BYTES, matches, protectedPath, relativePath, secretPath } from '../project/contracts.mjs';
+import { matches, protectedPath, relativePath, secretPath } from '../project/contracts.mjs';
+import { MAX_PLANNING_CONTEXT_BYTES } from '../project/planning-limits.mjs';
 import { assignmentSummary } from './assignment-summary.mjs';
 import { checkoutGit, repositoryGitMetadata } from '../project/git.mjs';
 
