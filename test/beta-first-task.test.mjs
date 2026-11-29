@@ -182,6 +182,32 @@ test('first-task result shows the current review and integration operation', asy
   assert.match(io.read(), /Integration: last operation failed.*fixture-operation/);
 });
 
+test('first-task result identifies the saved delivery branch for each accepted commit', async () => {
+  const goalId = 'fixture-goal', io = terminal();
+  const task = (id, integration) => ({
+    id, status: 'accepted', spec: {kind: 'coding', objective: id}, integration,
+  });
+  const invoke = async name => {
+    assert.equal(name, 'goal_get');
+    return {
+      id: goalId, status: 'completed', manifest: {objective: 'Find reviewed changes'},
+      integration: {branch: 'legacy/landing', worktree: '/landing'},
+      tasks: [
+        task('current', {branch: 'reviewed/current', commit: 'a'.repeat(40), worktree: '/landing'}),
+        task('legacy', {commit: 'b'.repeat(40), worktree: '/landing'}),
+        task('unknown', {commit: 'c'.repeat(40), worktree: '/older'}),
+      ],
+    };
+  };
+  assert.equal(await runFirstTask({}, ['result', '--goal', goalId], {...io, invoke}), 0);
+  const lines = io.read().split('\n').filter(line => /Integrated (branch|commit):/.test(line));
+  assert.deepEqual(lines.map(line => line.trim()), [
+    'Integrated branch: reviewed/current', 'Integrated commit: ' + 'a'.repeat(40),
+    'Integrated branch: legacy/landing', 'Integrated commit: ' + 'b'.repeat(40),
+    'Integrated commit: ' + 'c'.repeat(40),
+  ]);
+});
+
 test('demo records real fixture checks, reviews and commits in its own store and can be revisited', async t => {
   const f = await fixture(t);
   const io = terminal();
@@ -199,12 +225,15 @@ test('demo records real fixture checks, reviews and commits in its own store and
   assert.ok(match, io.read());
   const integrated = /Integrated commit.*?([0-9a-f]{40})/i.exec(io.read())[1];
   const demoRepo = path.join(f.root, 'mosaic-first-task-' + match[2], 'repo');
+  const branch = /Integrated branch: (.+)/.exec(io.read())[1];
+  assert.equal(await git(demoRepo, 'rev-parse', 'refs/heads/' + branch), integrated);
   assert.equal(await git(demoRepo, 'show', '-s', '--format=%an <%ae>', integrated), 'Fixture <fixture@example.invalid>');
   const result = terminal();
   assert.equal(await runFirstTask(f.paths, ['result', '--goal', match[1], '--demo-run', match[2]], {
     ...result, demoParent: f.root, invoke: unexpected, loadSettings: unexpected,
   }), 0);
   assert.match(result.read(), /Integrated commit.*[0-9a-f]{40}/i);
+  assert.ok(result.read().includes('Integrated branch: ' + branch));
   assert.match(result.read(), /Goal ID: [a-z0-9-]+ · Complete/);
   assert.deepEqual(f.c.store.all('goal'), []);
 });
