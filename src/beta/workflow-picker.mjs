@@ -50,7 +50,7 @@ export async function chooseWorkflow(input, request, {readSettings, readPreset})
       ? {status: 'setup_required', mode, label: choice.label, source,
         next: 'Connect an API worker in Mosaic setup, then continue this task with the chosen workflow. You can also choose ' + host + ' only.'}
       : {status: 'selected', mode, label: choice.label, source,
-        next: 'Inspect the current project and call assignment_prepare with an idempotencyKey and a manifest. Include submissionId, objective, acceptance (a list), the selected mode, project (repo, readPaths, writePaths, checks), and limits (hours, maxTasks, reviewAgentRuns). For a reviewed first task, budget at least one independent review before asking the owner to approve the draft. For each check use an object such as {"id":"tests","argv":["node","--test"]} with the actual command from this project. Show the resulting draft for approval.'};
+        next: 'Inspect the current project and call assignment_prepare with an idempotencyKey and a manifest. Include submissionId, objective, acceptance (a list), the selected mode, project (repo, readPaths, writePaths, checks), and limits (hours, maxTasks, reviewAgentRuns). In path lists, use src/ for an approved directory and src/file.mjs for one file. For a reviewed first task, budget at least one independent review before asking the owner to approve the draft. For each check use an object such as {"id":"tests","argv":["node","--test"]} with the actual command from this project. Show the resulting draft for approval.'};
   };
   if (input.mode !== undefined) return selected(input.mode, 'host_context');
   let presetNotice = '';

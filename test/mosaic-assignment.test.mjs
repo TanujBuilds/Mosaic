@@ -127,6 +127,114 @@ test('Codex intake returns oversized read scopes for narrowing before saving a f
   assert.equal(await repo.git('status', '--porcelain'), '');
 });
 
+test('directory scope guidance uses the actual path type and preserves exact file scope', async t => {
+  const service = await coordinator(t);
+  const repo = await repository(service);
+  await mkdir(path.join(repo.root, 'package.mjs'));
+  await writeFile(path.join(repo.root, 'package.mjs', 'part'), '');
+  await writeFile(path.join(repo.root, 'LICENSE'), 'terms');
+  await repo.git('add', 'package.mjs', 'LICENSE');
+  await repo.git('commit', '-m', 'Add dotted directory and extensionless file');
+  const m = assignment(repo, {mode: 'codex_only'});
+  m.limits.reviewAgentRuns = 1;
+  const prepare = (readPaths, writePaths) => service.call('assignment_prepare', {
+    idempotencyKey: 'correct-directory-scope', manifest: {...m, project: {...m.project, readPaths, writePaths}},
+  });
+  const bareParent = await prepare(['src','checks'], ['src/export.mjs']);
+  for (const field of ['project.readPaths.0','project.readPaths.1']) {
+    assert.ok(bareParent.issues.some(issue => issue.code === 'scope_syntax' && issue.field === field && /directory.*trailing slash only if its contents were approved/.test(issue.message)));
+  }
+  const wrongFile = await prepare(['LICENSE/','checks/'], ['LICENSE']);
+  assert.ok(wrongFile.issues.some(issue => issue.field === 'project.readPaths.0' && /file.*owner meant the exact file.*remove its trailing slash/.test(issue.message)));
+  const mixed = await service.call('assignment_prepare', {idempotencyKey:'mixed-scope-errors',manifest:{...m,project:{
+    ...m.project,readPaths:['src','checks','LICENSE/'],writePaths:['src/export.mjs'],checks:[],
+  }}});
+  assert.ok(mixed.issues.some(issue => issue.field === 'project.checks'));
+  assert.deepEqual(mixed.issues.filter(issue => issue.code === 'outside_read_scope').map(issue => issue.field), ['project.writePaths']);
+  assert.deepEqual(mixed.issues.filter(issue => issue.code === 'scope_syntax').map(issue => issue.field),
+    ['project.readPaths.0','project.readPaths.1','project.readPaths.2']);
+  const unrelated = await prepare(['LICENSE','checks/'], ['src/export.mjs']);
+  assert.deepEqual(unrelated.issues, [{code:'outside_read_scope', field:'project.writePaths', message:'Keep editable paths within the approved read scope.'}]);
+  const absentParent = await prepare(['new','checks/'], ['new/file']);
+  assert.deepEqual(absentParent.issues, unrelated.issues);
+  const misplacedDirectory = await prepare(['package.mjs','LICENSE','checks/'], ['LICENSE']);
+  assert.ok(misplacedDirectory.issues.some(issue => issue.field === 'project.readPaths.0' && /directory.*trailing slash only if its contents were approved/.test(issue.message)));
+  const misplacedFile = await prepare(['package.mjs/','LICENSE/','checks/'], ['package.mjs/part']);
+  assert.ok(misplacedFile.issues.some(issue => issue.field === 'project.readPaths.1' && /file.*owner meant the exact file.*remove its trailing slash/.test(issue.message)));
+  await assertNoExecution(service);
+  await mkdir(path.join(repo.root,'private'));
+  await writeFile(path.join(repo.root,'private','.env'),'fixture');
+  await writeFile(path.join(repo.root,'private','allowed.mjs'),'');
+  await repo.git('add','private');
+  await repo.git('commit','-m','Define an ineligible whole-directory scope');
+  await mkdir(path.join(repo.root,'unreadable'));
+  await writeFile(path.join(repo.root,'unreadable','.env'),'fixture');
+  const tabbed = 'unreadable/not\tselectable.mjs';
+  await writeFile(path.join(repo.root,tabbed),'');
+  await repo.git('add','unreadable');
+  await repo.git('commit','-m','Include a directory with no eligible children');
+  const none = await prepare(['unreadable','LICENSE','checks/'],['LICENSE']);
+  assert.ok(none.issues.some(issue => issue.field === 'project.readPaths.0' && /Omit this scope/.test(issue.message)));
+  const rejected = await prepare([tabbed,'LICENSE','checks/'],['LICENSE']);
+  assert.ok(rejected.issues.some(issue => issue.code === 'invalid_input' && issue.field === 'project.readPaths'));
+  const restricted = await prepare(['private','checks/'],['private/allowed.mjs']);
+  const field = restricted.issues.find(issue => issue.field === 'project.readPaths.0');
+  assert.ok(field && /eligible files/.test(field.message));
+  assert.doesNotMatch(field.message,/trailing slash/);
+  await assertNoExecution(service);
+  const exact = await prepare(['package.mjs/','LICENSE','checks/'], ['package.mjs/part']);
+  assert.equal(exact.status, 'prepared');
+  const saved = await service.call('goal_get', {goalId: exact.goalId});
+  assert.deepEqual(saved.manifest.project.readPaths, ['package.mjs/','LICENSE','checks/']);
+  assert.deepEqual(saved.manifest.project.writePaths, ['package.mjs/part']);
+});
+
+test('Codex asks about missing wildcard scopes and preserves exact future and tracked literal names', async t => {
+  const service = await coordinator(t);
+  const repo = await repository(service);
+  await mkdir(path.join(repo.root,'src/[old]'));
+  await mkdir(path.join(repo.root,'src/{a'));
+  const tracked = ['src/known?.mjs','src/known*.mjs','src/[literal].mjs','src/[old]/keep','src/{a/keep'];
+  for (const file of tracked) await writeFile(path.join(repo.root,file),'example');
+  await repo.git('add','src');
+  await repo.git('commit','-m','Add literal names to the first-task project');
+  const m = assignment(repo,{mode:'codex_only'});
+  m.limits.reviewAgentRuns = 1;
+  const make = (readPaths,writePaths,key,literalPaths) => ({
+    idempotencyKey:key, ...(literalPaths === undefined ? {} : {literalPaths}),
+    manifest:{...m,submissionId:key,project:{...m.project,readPaths,writePaths}},
+  });
+  const call = input => service.call('assignment_prepare',input);
+  const exact = ['src/export.mjs','checks/verify.mjs'];
+  const edit = ['src/export.mjs'];
+  const failed = await call(make(['src/**','checks/**',...exact],edit,'failed-globs'));
+  assert.deepEqual(failed.issues.map(({code,field}) => [code,field]), [
+    ['ambiguous_scope','project.readPaths.0'],['ambiguous_scope','project.readPaths.1'],
+  ]);
+  for (const scope of ['src/{export,other}.mjs','src/{1..3}.mjs','src/@(export|other).mjs','src/!(foo).mjs','src/+(foo).mjs','src/{a/b,c/d}.mjs','src/[]a].mjs','src/{a,{b}}.mjs','src/[OLD]/new.mjs']) {
+    const ambiguous = await call(make([...exact,scope],edit,'other-globs'));
+    assert.ok(ambiguous.issues.some(issue => issue.code === 'ambiguous_scope' && issue.field === 'project.readPaths.2'), scope);
+  }
+  const future = 'src/future?.mjs';
+  const unconfirmed = make([...exact,future],[future],'confirm-future');
+  assert.equal((await call(unconfirmed)).status,'needs_input');
+  const extra = await call(make(exact,edit,'unknown-confirmation',[future]));
+  assert.ok(extra.issues.some(issue => issue.field === 'literalPaths'));
+  await assertNoExecution(service);
+  const fixed = await call(make(exact,edit,'failed-globs'));
+  assert.equal(fixed.status,'prepared');
+  const known = await call(make([...exact,...tracked,'src/[old]/new.mjs'],['src/[old]/new.mjs'],'known-literals'));
+  assert.equal(known.status,'prepared');
+  const explicit = {...unconfirmed,literalPaths:[future]};
+  const prepared = await call(explicit);
+  assert.equal(prepared.status,'prepared');
+  assert.deepEqual(await call(explicit),prepared);
+  const saved = await service.call('goal_get',{goalId:prepared.goalId});
+  assert.deepEqual(saved.manifest.project.readPaths,unconfirmed.manifest.project.readPaths);
+  assert.deepEqual(saved.manifest.project.writePaths,[future]);
+  assert.equal((await call(make([...exact,future],edit,'read-only',[future]))).status,'prepared');
+});
+
 test('equivalent assignment retries share a draft and changed authority conflicts', async t => {
   const service = await coordinator(t);
   const repo = await repository(service);
