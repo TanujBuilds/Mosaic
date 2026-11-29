@@ -68,6 +68,9 @@ test('first Codex reservations give the reviewer one conditional rule across tas
   const ticket=await f.c.reviewService.reserve(binding,'first');
   assert.match(ticket.reviewInstructions,/When the requested behavior distinguishes literal filenames/);
   assert.match(ticket.reviewInstructions,/whole numeric interior component/);
+  const primary=ticket.reviewInstructions.indexOf('operation that determines which results');
+  const optional=ticket.reviewInstructions.indexOf('only to implementations that parse source locations');
+  assert.ok(primary>=0 && optional>primary);
   firstInstructions??=ticket.reviewInstructions;
   assert.equal(ticket.reviewInstructions,firstInstructions);
  }
