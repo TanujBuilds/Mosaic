@@ -60,6 +60,21 @@ test('explicit projection removes real viewer free text, nested secrets and arbi
  assert.ok(bundle.diagnostics.includes('NATIVE_USAGE_UNKNOWN'));
 });
 
+test('review diagnostics distinguish waiting, expired and superseded work using only public status names',async t=>{
+ const {collectSupportBundle,formatSupportBundle}=await import(moduleUrl);
+ const f=await fixture(t);
+ const statuses=['inactive','checks','waiting','reserved','expired','stale','blocked','revision','accepted','integrated','unavailable'];
+ const tasks=statuses.map(status=>({status:'awaiting_review',actor:'codex',review:{status,ticketId:'PRIVATE_TASK',expiresAt:987654321}}));
+ tasks.push({status:'queued',actor:'codex'},{review:{status:'SENTINEL_PRIVATE_STATUS'}});
+ const events=['review.reserved','review.stale','task.reviewed','task.integrated','review.SENTINEL_EVENT'].map(type=>({type,summary:'SENTINEL_SOURCE'}));
+ const bundle=await collectSupportBundle({home:f.home},{invoke:transport({version:1,goals:[],tasks,agents:[]},{events})});
+ const expected=Object.fromEntries(statuses.map(status=>[status,1]));
+ assert.deepEqual(bundle.snapshot.tasks.byReviewStatus,{...expected,unknown:2});
+ assert.deepEqual(bundle.timeline.byType,{'review.reserved':1,'review.stale':1,'task.reviewed':1,'task.integrated':1,unknown:1});
+ assert.equal(bundle.snapshot.tasks.byStatus.awaiting_review,statuses.length);
+ const bytes=formatSupportBundle(bundle);clean(bytes);assert.doesNotMatch(bytes,/987654321/);
+});
+
 test('metadata exports shape only and leaves all original state/evidence/credentials untouched',async t=>{
  const {collectSupportBundle,formatSupportBundle}=await import(moduleUrl);
  const f=await fixture(t),files=[];

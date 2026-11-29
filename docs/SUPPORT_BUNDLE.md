@@ -44,7 +44,7 @@ Every exported field is selected explicitly. Unknown enum values become `unknown
 | `local.legacyBinding` | `state`; when reported: schema `1`, boolean `complete`. |
 | `snapshot.state` | `reported` or `unavailable`; “reported” describes untrusted viewer input projected into the contract. |
 | `snapshot.goals` | Processed count and fixed status/mode histograms. |
-| `snapshot.tasks` | Processed count and fixed status/actor histograms. Tasks take priority within the combined row ceiling. |
+| `snapshot.tasks` | Processed count and fixed status, actor and review status histograms. Tasks take priority within the combined row ceiling. |
 | `snapshot.agents` | Processed count, fixed actor/role histograms, reported `stale` count and `stalenessUnknown` count. No current execution claim is made. |
 | `timeline` | `state`; when reported: processed event count and fixed type histogram. Unrecognized types count as `unknown`. |
 | `usage` | `nativeTokens: null`, `nativeAccounting: unavailable`; a subtotal of nonnegative safe-integer provider-reported tokens or `null` if no known subtotal; counts of tasks with reported tokens and tasks with unknown tokens. A partial subtotal can increment **both** task counts. Native rows always retain unknown usage, including server-supplied zeroes. These are bounded selected-row observations, not full-job billing. |
@@ -54,12 +54,14 @@ The host enum is `codex`, `claude-code`, `cursor`, or `antigravity`. Modes are `
 
 Goal statuses are `draft`, `active`, `completed`, `accepted`, `failed`, `partial`, `cancelled`, and `blocked`. Task statuses are `queued`, `codex_ready`, `suspended`, `running`, `uncertain`, `codex_active`, `awaiting_supervisor`, `awaiting_user`, `awaiting_review`, `awaiting_legacy_review`, `legacy_reviewing`, `blocked`, `ready_to_integrate`, `accepted`, `failed`, `partial`, and `cancelled`. Other values count as `unknown`.
 
+The `snapshot.tasks.byReviewStatus` counts use the observer's current review status for each processed task. A reserved ticket awaiting a verdict counts as `reserved`. A reservation past its deadline counts as `expired`, and a ticket for an earlier approval or candidate counts as `stale`. Other recognized values are `inactive`, `checks`, `waiting`, `blocked`, `revision`, `accepted`, `integrated` and `unavailable`. Missing and unrecognized statuses count as `unknown`.
+
 Recognized event types are the following fixed names; no prefix matching admits arbitrary suffixes:
 
 ```text
 goal.prepared goal.activated goal.finalized
 task.submitted task.claimed task.result task.question task.answered
-task.reviewed task.integrated task.native_started task.native_finished
+review.reserved review.stale task.reviewed task.integrated task.native_started task.native_finished
 task.native_released task.taken_over task.blocked task.uncertain
 agent.registered agent.reported help.linked
 model.request.started model.request.resolved model.request.completed model.request.failed

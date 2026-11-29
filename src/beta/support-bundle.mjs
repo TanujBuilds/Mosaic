@@ -12,9 +12,10 @@ export const SUPPORT_BUNDLE_LIMITS=Object.freeze({
 const L=SUPPORT_BUNDLE_LIMITS;
 const hosts=['codex','claude-code','cursor','antigravity'];
 const taskStates=['queued','codex_ready','suspended','running','uncertain','codex_active','awaiting_supervisor','awaiting_user','awaiting_review','awaiting_legacy_review','legacy_reviewing','blocked','ready_to_integrate','accepted','failed','partial','cancelled'];
+const reviewStates=['inactive','checks','waiting','reserved','expired','stale','revision','accepted','integrated','blocked','unavailable'];
 const eventTypes=new Set([
  'goal.prepared','goal.activated','goal.finalized','task.submitted','task.claimed','task.result',
- 'task.question','task.answered','task.reviewed','task.integrated','task.native_started','task.native_finished',
+ 'task.question','task.answered','review.reserved','review.stale','task.reviewed','task.integrated','task.native_started','task.native_finished',
  'task.native_released','task.taken_over','agent.registered','agent.reported','help.linked',
  'model.request.started','model.request.resolved','model.request.completed','model.request.failed',
  'coding.edit.proposed','coding.edit.applied','coding.checks.started','coding.checks.passed','coding.checks.failed',
@@ -111,7 +112,7 @@ async function localMetadata(paths,bundle){
 }
 function snapshotProjection(raw,bundle){
  if(!object(raw)||raw.version!==1||!Array.isArray(raw.goals)||!Array.isArray(raw.tasks)||!Array.isArray(raw.agents)){diagnostic(bundle,'SNAPSHOT_INVALID');return;}
- const goals={processed:0,byStatus:{},byMode:{}},tasks={processed:0,byStatus:{},byActor:{}},agents={processed:0,byActor:{},byRole:{},stale:0,stalenessUnknown:0};
+ const goals={processed:0,byStatus:{},byMode:{}},tasks={processed:0,byStatus:{},byActor:{},byReviewStatus:{}},agents={processed:0,byActor:{},byRole:{},stale:0,stalenessUnknown:0};
  for(let i=0;i<Math.min(raw.goals.length,L.goals);i++){
   const row=raw.goals[i];goals.processed++;
   add(goals.byStatus,choice(row?.status,['draft','active','completed','accepted','failed','partial','cancelled','blocked']));
@@ -120,6 +121,7 @@ function snapshotProjection(raw,bundle){
  for(let i=0;i<Math.min(raw.tasks.length,L.rows);i++){
   const row=raw.tasks[i],actor=choice(row?.actor,['codex','deepseek']);tasks.processed++;
   add(tasks.byStatus,choice(row?.status,taskStates));add(tasks.byActor,actor);
+  add(tasks.byReviewStatus,choice(row?.review?.status,reviewStates));
   // Host accounting is unavailable even when a server supplies a numeric zero.
   const tokens=actor==='deepseek'?integer(row?.usage?.reportedTokens):null;
   if(tokens===null){bundle.usage.tasksWithUnknownTokens++;continue;}
