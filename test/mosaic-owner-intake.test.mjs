@@ -339,7 +339,10 @@ test('a linked-worktree retry bound to the chosen dirty-project HEAD rejects a m
   const pinned = {...raw,project:{...raw.project,repo:clean,baseCommit:chosen}};
   const before = await repositoryBytes(repo.root);
   const rejected = await prepareAssignment(service.c,pinned,'linked-retry');
-  assert.ok(rejected.issues.some(issue => issue.code === 'base_mismatch'));
+  const mismatch = rejected.issues.find(issue => issue.code === 'base_mismatch');
+  assert.match(mismatch.message, /same project\.baseCommit/);
+  assert.match(mismatch.message, /Ask the owner before choosing a different base/);
+  assert.doesNotMatch(mismatch.message, /or omit/i);
   assert.deepEqual(await repositoryBytes(repo.root),before);
   noExecution(service.c);
 });

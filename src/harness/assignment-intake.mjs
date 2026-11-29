@@ -11,7 +11,7 @@ import { checkoutGit, repositoryGitMetadata } from '../project/git.mjs';
 
 export const assignmentManifestSchema = {
   type: 'object',
-  description: 'Full or partial coding goal manifest. Provide submissionId, objective, acceptance, the selected mode, project repo/readPaths/writePaths/checks, and limits hours/maxTasks/reviewAgentRuns. Per-task attempts and reviews belong in limits.taskLimits.coding alongside seconds, modelCalls and questions. Each check takes a lowercase id and literal argv, e.g. {"id":"tests","argv":["node","--test"]}. Use the project’s actual command. Use src/ for an approved directory and src/file.mjs for one file. The checked-out base may be omitted. Check environment overrides are unsupported.',
+  description: 'Full or partial coding goal manifest. Provide submissionId, objective, acceptance, the selected mode, project repo/readPaths/writePaths/checks, and limits hours/maxTasks/reviewAgentRuns. Per-task attempts and reviews belong in limits.taskLimits.coding alongside seconds, modelCalls and questions. Each check takes a lowercase id and literal argv, e.g. {"id":"tests","argv":["node","--test"]}. Use the project’s actual command. Use src/ for an approved directory and src/file.mjs for one file. When the owner selects a commit, pass its exact 40-character SHA as project.baseCommit, including on a clean linked worktree. Omit the field only when the current checkout HEAD is the intended starting point and no specific commit was chosen. Check environment overrides are unsupported.',
 };
 
 const versionsByMode = new Map([
@@ -69,7 +69,7 @@ function inspectInput(raw, registry, c) {
   fields(raw.project, ['repo', 'baseCommit', 'readPaths', 'writePaths', 'checks', 'behavioralChecks'], 'project');
   need(project.repo, 'project.repo', value => text(value, 4096) && path.isAbsolute(value) && !/[\x00-\x1f\x7f]/.test(value), 'Provide the absolute path of the intended Git checkout root.');
   if (project.baseCommit !== undefined && (typeof project.baseCommit !== 'string' || !sha.test(project.baseCommit))) {
-    issues.push(issue('invalid_input', 'project.baseCommit', 'Provide the exact 40-character HEAD commit or omit this field.'));
+    issues.push(issue('invalid_input', 'project.baseCommit', 'Provide the full 40-character SHA for the selected commit.'));
   }
   for (const name of ['readPaths', 'writePaths']) {
     const scopes = project[name];
@@ -157,7 +157,7 @@ async function inspectCheckout(project) {
   catch (error) { return checkoutFailure(error, failure('missing_commit', 'The selected checkout has no resolvable committed HEAD. Review and save the intended work through your chosen commit workflow, or select a clean checkout with a committed HEAD, then prepare again.')); }
   if (!sha.test(baseCommit)) return failure('unsupported_commit', 'The selected checkout must use 40-character commit IDs.');
   if (project.baseCommit !== undefined && project.baseCommit !== baseCommit) {
-    return failure('base_mismatch', 'The supplied base does not match the selected checkout HEAD. Review the current committed base and prepare again with that exact HEAD (or omit baseCommit); any new draft requires its own approval.', 'project.baseCommit');
+    return failure('base_mismatch', 'The supplied base does not match the selected checkout HEAD. Keep the selected commit. Review the checkout and prepare again with the same project.baseCommit from a clean checkout at that commit. Ask the owner before choosing a different base. Any new draft requires its own approval.', 'project.baseCommit');
   }
 
   try {
