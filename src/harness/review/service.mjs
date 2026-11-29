@@ -17,11 +17,16 @@ const codexCodingReviewInstructions = [
 function requestsFilenameLocations({objective,acceptance}){
  const text=[objective,...acceptance].join('\n');
  if(/\b(?:file(?:name)?|path)>?\s*:\s*<?line(?:no)?\b/i.test(text))return true;
- const filename=/\b(?:file[ -]?names?|file paths?|paths?)\b/i;
- if(!filename.test(text))return false;
- const findingSyntax=/\b(?:citations?|finding locations?|location suffix(?:es)?)\b/i;
- const delimiterInName=/\b(?:colons?|delimiters?)[ -](?:sensitive|delimited|separated|containing)\s+(?:literal\s+)?(?:file[ -]?names?|paths?)\b|\b(?:file[ -]?names?|paths?)\s+(?:containing|with|that contain|including)\s+(?:literal\s+|embedded\s+)?(?:colons?|delimiters?)\b/i;
- return findingSyntax.test(text) || delimiterInName.test(text) || /[\w./-]:\d+(?::\d+)*:[\p{L}_.-]/u.test(text);
+ // Normalize spelling so the same phrases work for file names, filenames and file paths.
+ const words=text.toLowerCase().replace(/(["'`]):\1/g,'colon').replace(/\bfile[ -]names?\b|\bfilenames?\b|\b(?:file )?paths?\b/g,'filename');
+ if(!/\bfilename\b/.test(words))return false;
+ if(/\b(?:citations?|finding locations?|location suffix(?:es)?)\b/.test(words))return true;
+ if(/\bfindings?\b/.test(words) && /\b(?:lines?|columns?)\b/.test(words))return true;
+ // “Colon-separated filenames” can describe a list. Match punctuation inside the name.
+ const delimiterBeforeName=/\b(?:(?:delimiter|colon)[ -]sensitive|colon[ -]containing) (?:literal )?filename\b|\b(?:colons?|delimiters?) (?:in|inside|within) (?:an? |the |literal )*filename\b/;
+ const delimiterAfterName=/\bfilename (?:that |which )?(?:contains?|containing|with|includes?|including) (?:an? |the |literal |embedded )*(?:colons?|delimiters?)\b/;
+ const literalExample=/[\w./-]:\d+(?::\d+)*:[\p{L}_.-]/u;
+ return delimiterBeforeName.test(words) || delimiterAfterName.test(words) || literalExample.test(text);
 }
 const filenameReviewExamples='For filename location parsing, trace a small table under the same permitted scope: a digit-leading mixed component, a whole numeric interior component followed by literal text, and repeated numeric components before literal text. Try each literal as a structured finding and with a valid location appended, then replay its normalized output. Group the demonstrated failures in one verdict, with a short concrete example for each distinct failing form.';
 

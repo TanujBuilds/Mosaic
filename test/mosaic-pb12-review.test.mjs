@@ -62,6 +62,11 @@ test('first Codex reservation recognizes approved filename wording and ignores u
   {objective:'Review the related filename cases for src/report:2024:final.mjs.',expected:true},
   {objective:'Fix Unicode case-insensitive grep.',acceptance:['Retain filename prefixes.'],expected:false},
   {objective:'Use colons as delimiters in output.',acceptance:['Retain filename prefixes.'],expected:false},
+  {objective:'When the filename contains a colon, preserve it while parsing the line and column of a finding.',expected:true},
+  {objective:'Preserve a colon in a filename.',expected:true},
+  {objective:'Parse the line and column of a finding without splitting its filename too early.',expected:true},
+  {objective:'Preserve a filename containing ":" in the middle.',expected:true},
+  {objective:'Fix case-insensitive Unicode matching in grep.',acceptance:['Emit colon-separated filenames in grep output.'],expected:false},
  ];
  for(const {objective,acceptance,expected} of cases){
   await t.test(objective,async t=>{
