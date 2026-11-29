@@ -4,7 +4,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { digest, goalDispatchInputSchema } from './contracts.mjs';
 import { isOvernightV2 } from './overnight.mjs';
-import { matches, protectedPath, relativePath, secretPath } from '../project/contracts.mjs';
+import { MAX_PLANNING_CONTEXT_BYTES, matches, protectedPath, relativePath, secretPath } from '../project/contracts.mjs';
 import { assignmentSummary } from './assignment-summary.mjs';
 import { checkoutGit, repositoryGitMetadata } from '../project/git.mjs';
 
@@ -205,6 +205,26 @@ async function scopeProblem(repo, scope, tracked, write) {
   if (write && files.some(protectedPath)) return 'The selected editable directory includes a tracked protected path.';
 }
 
+async function planningScopeProblem({repo, tracked}, readPaths) {
+  // The planning packet includes JSON envelopes and escaped contents. File sizes
+  // give a lower bound without reading the project text before approval.
+  let bytes = 2;
+  let count = 0;
+  for (const file of tracked.keys()) {
+    if (!matches(file, readPaths)) continue;
+    let stat;
+    try { stat = await lstat(path.join(repo, file)); }
+    catch { return issue('checkout_unverified', 'project.readPaths', 'The selected files changed or became unavailable. Check the scope and prepare again.'); }
+    if (!stat.isFile()) return issue('checkout_unverified', 'project.readPaths', 'The selected files changed. Check the scope and prepare again.');
+    const envelope = {path: file, hash: '0'.repeat(64), content: ''};
+    bytes += stat.size + Buffer.byteLength(JSON.stringify(envelope)) + (count++ > 0 ? 1 : 0);
+    if (bytes > MAX_PLANNING_CONTEXT_BYTES) {
+      return issue('planning_scope_too_large', 'project.readPaths',
+        'The selected files exceed the 512 KiB planning limit. Choose the implementation files, necessary references and protected check scripts in readPaths, then prepare again.');
+    }
+  }
+}
+
 async function resolveAssignment(raw, c, {legacy=false}={}) {
   const { issues, mode } = inspectInput(raw, c.registry, c);
   const checkout = issues.some(item => ['project.repo', 'project.baseCommit'].includes(item.field))
@@ -222,7 +242,7 @@ async function resolveAssignment(raw, c, {legacy=false}={}) {
     if (!checks) return {issues: [issue('unsupported_launcher', 'project.checks', 'Use a Node check such as node checks/verify.mjs. Mosaic binds its bundled Node executable before approval.')]};
     manifest.project.checks = checks;
   }
-  let expectedHash;
+  let expectedHash, checkPlanningScope;
   try {
     const prepared = legacy ? c.goalManifest(manifest, undefined, {historic:true}) : c.goalManifest(c.reviewPreparation(manifest, {portable:true}));
     if (c.beta && prepared.reviewPolicy) {
@@ -231,6 +251,8 @@ async function resolveAssignment(raw, c, {legacy=false}={}) {
       if (limits.taskLimits?.coding?.reviews === 0) issues.push(issue('review_budget_required', 'limits.taskLimits.coding.reviews', 'Allow at least one coding review in the draft to deliver a reviewed commit. Keep an explicit zero limit until the owner changes it.'));
     }
     expectedHash = digest(prepared);
+    // Codex-only goals without a worker policy initialize a private integration checkout.
+    checkPlanningScope = !legacy && raw.mode === 'codex_only' && !prepared.providerPolicy;
   }
   catch { return { issues: [issue('invalid_manifest', 'manifest', 'Check the remaining fields against the coding goal manifest contract.')] }; }
   for (const name of ['readPaths', 'writePaths']) {
@@ -238,6 +260,10 @@ async function resolveAssignment(raw, c, {legacy=false}={}) {
       const problem = await scopeProblem(checkout.repo, scope, checkout.tracked, name === 'writePaths');
       if (problem) issues.push(issue('unsafe_scope', `project.${name}.${index}`, problem));
     }
+  }
+  if (!issues.length && checkPlanningScope) {
+    const problem = await planningScopeProblem(checkout, raw.project.readPaths);
+    if (problem) issues.push(problem);
   }
   return { issues, manifest, expectedHash };
 }

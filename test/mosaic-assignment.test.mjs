@@ -99,6 +99,34 @@ test('CLI prepares and fetches one exact draft through existing goal controls', 
   await assert.rejects(access(repo.marker), { code: 'ENOENT' });
 });
 
+test('Codex intake returns oversized read scopes for narrowing before saving a first draft', async t => {
+  const service = await coordinator(t);
+  const repo = await repository(service);
+  await mkdir(path.join(repo.root, 'references', 'needed'), {recursive: true});
+  for (let i = 0; i < 5; i++) {
+    const dir = i < 3 ? 'references/needed' : 'references';
+    await writeFile(path.join(repo.root, dir, i + '.txt'), 'x'.repeat(110000));
+  }
+  await repo.git('add', 'references');
+  await repo.git('commit', '-m', 'Add large reference set');
+  const manifest = assignment(repo, {mode: 'codex_only'});
+  manifest.limits.reviewAgentRuns = 1;
+  manifest.project.readPaths.push('references/');
+  const prepare = (m, key) => service.call('assignment_prepare', {manifest: m, idempotencyKey: key});
+  const broad = await prepare(manifest, 'broad');
+  assert.equal(broad.status, 'needs_input');
+  assert.deepEqual(broad.issues.map(({code, field}) => [code, field]), [['planning_scope_too_large', 'project.readPaths']]);
+  assert.match(broad.issues[0].message, /512 KiB.*implementation files.*protected check scripts/i);
+  await assertNoExecution(service);
+  // These overlapping scopes select 330 KB once. Counting duplicates would reject the retry.
+  manifest.project.readPaths = ['src/', 'checks/', 'references/needed/', ...[0,1,2].map(i => 'references/needed/' + i + '.txt')];
+  const narrow = await prepare(manifest, 'broad');
+  assert.equal(narrow.status, 'prepared');
+  assert.deepEqual(await prepare(manifest, 'broad'), narrow);
+  await assertNoExecution(service, [narrow.goalId]);
+  assert.equal(await repo.git('status', '--porcelain'), '');
+});
+
 test('equivalent assignment retries share a draft and changed authority conflicts', async t => {
   const service = await coordinator(t);
   const repo = await repository(service);

@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 export const DEFAULT_LIMITS = Object.freeze({
   hours: 8, attempts: 5, reviewRounds: 2, contextRequests: 10, reconnectMs: 30 * 60_000,
 });
+export const MAX_PLANNING_CONTEXT_BYTES = 512 * 1024;
+
 export class Pause extends Error {
   constructor(message, code = 'needs_attention') { super(message); this.code = code; }
 }
