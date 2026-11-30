@@ -16,7 +16,12 @@ export class Goals {
  constructor(c){this.c=c;}
  prepareRevision(input,key){return this.c.store.command(key,{op:'goal.revise.prepare',...input},()=>{
   const g=this.c.store.get('goal',input.goalId);if(['completed','partial'].includes(g.status))throw Error('Goal is terminal');if(g.hash!==input.expectedHash)throw Error('Goal approval changed');
-  const manifest=this.c.goalManifest(input.manifest,undefined,{historic:!g.manifest.reviewPolicy&&!input.manifest.reviewPolicy});if(manifest.submissionId!==g.manifest.submissionId)throw Error('Goal submission identity cannot change');
+  let requested=input.manifest;
+  const origin=g.manifest.project?.originRepo;
+  if(origin&&requested.project&&!Object.hasOwn(requested.project,'originRepo'))requested={...requested,project:{...requested.project,originRepo:origin}};
+  const manifest=this.c.goalManifest(requested,undefined,{historic:!g.manifest.reviewPolicy&&!requested.reviewPolicy});
+  if(manifest.projectOriginIdentity!==g.manifest.projectOriginIdentity || manifest.projectCheckoutIdentity!==g.manifest.projectCheckoutIdentity)throw Error('An existing goal retains its original project association. Prepare a new goal to choose another original checkout.');
+  if(manifest.submissionId!==g.manifest.submissionId)throw Error('Goal submission identity cannot change');
   assertWorkerUnchanged(g,manifest);assertCapacityConfiguration(this.c,manifest);
   if(manifest.environment!==g.manifest.environment)throw Error('Execution environment cannot change after approval');
   if(g.integration||this.c.store.all('task').some(t=>t.goalId===g.id&&t.startedAt)){

@@ -1,3 +1,4 @@
+import {originIssue} from './project-origin.mjs';
 import {bindNativeCheckCommands} from './draft-checks.mjs';
 import {isNativeExecution, nativeRuntime} from './execution.mjs';
 import { lstat, realpath } from 'node:fs/promises';
@@ -11,7 +12,7 @@ import { checkoutGit, repositoryGitMetadata } from '../project/git.mjs';
 
 export const assignmentManifestSchema = {
   type: 'object',
-  description: 'Full or partial coding goal manifest. Provide submissionId, objective, acceptance, the selected mode, project repo/readPaths/writePaths/checks, and limits hours/maxTasks/reviewAgentRuns. Per-task attempts and reviews belong in limits.taskLimits.coding alongside seconds, modelCalls and questions. Each check takes a lowercase id and literal argv, e.g. {"id":"tests","argv":["node","--test"]}. Use the project’s actual command. Use src/ for an approved directory and src/file.mjs for one file. When the owner selects a commit, pass its exact 40-character SHA as project.baseCommit, including on a clean linked worktree. Omit the field only when the current checkout HEAD is the intended starting point and no specific commit was chosen. Check environment overrides are unsupported.',
+  description: 'Full or partial coding goal manifest. Provide submissionId, objective, acceptance, the selected mode, project repo/readPaths/writePaths/checks, and limits hours/maxTasks/reviewAgentRuns. Per-task attempts and reviews belong in limits.taskLimits.coding alongside seconds, modelCalls and questions. Each check takes a lowercase id and literal argv, e.g. {"id":"tests","argv":["node","--test"]}. Use the project’s actual command. Use src/ for an approved directory and src/file.mjs for one file. When the owner selects a commit, pass its exact 40-character SHA as project.baseCommit, including on a clean linked worktree. For a Codex-only task moved into a separate linked worktree at the owner’s choice, also pass the original checkout root as project.originRepo and show both roots in the draft. Omit the field only when the current checkout HEAD is the intended starting point and no specific commit was chosen. Check environment overrides are unsupported.',
 };
 
 const versionsByMode = new Map([
@@ -66,8 +67,13 @@ function inspectInput(raw, registry, c) {
   }
 
   const project = object(raw.project) ? raw.project : {};
-  fields(raw.project, ['repo', 'baseCommit', 'readPaths', 'writePaths', 'checks', 'behavioralChecks'], 'project');
+  fields(raw.project, ['repo', 'originRepo', 'baseCommit', 'readPaths', 'writePaths', 'checks', 'behavioralChecks'], 'project');
   need(project.repo, 'project.repo', value => text(value, 4096) && path.isAbsolute(value) && !/[\x00-\x1f\x7f]/.test(value), 'Provide the absolute path of the intended Git checkout root.');
+  if (Object.hasOwn(project,'originRepo')) {
+    if(raw.mode!=='codex_only' || !text(project.originRepo,4096) || !path.isAbsolute(project.originRepo) || /[\x00-\x1f\x7f]/u.test(project.originRepo))
+      issues.push(issue('invalid_project_origin','project.originRepo',originIssue));
+    if(project.baseCommit===undefined)issues.push(issue('missing_input','project.baseCommit','Pass the exact commit chosen for the linked checkout.'));
+  }
   if (project.baseCommit !== undefined && (typeof project.baseCommit !== 'string' || !sha.test(project.baseCommit))) {
     issues.push(issue('invalid_input', 'project.baseCommit', 'Provide the full 40-character SHA for the selected commit.'));
   }
@@ -131,7 +137,7 @@ export async function repositoryCommonDirectory(value) {
   }
 }
 
-async function inspectCheckout(project) {
+async function inspectCheckout(project, codexIntake) {
   const failure = (code, message, field = 'project.repo') => ({ issue: issue(code, field, message) });
   let repo, git;
   try {
@@ -164,7 +170,9 @@ async function inspectCheckout(project) {
     const dirty = () => failure('dirty_repository',
       `The selected checkout has staged, unstaged or untracked changes. If the owner has not chosen a starting point, ask whether to include local edits or start from commit ${baseCommit}. ` +
       'To include local edits, let the owner review and save the intended changes through their chosen workflow, then prepare again. ' +
-      'If the owner chooses that commit, create or select a clean linked Git worktree at that exact commit. Pass the chosen SHA as project.baseCommit when preparing there with the same requested scope and checks. Leave the original checkout and its local changes in place.');
+      'If the owner chooses that commit, create or select a clean linked Git worktree at that exact commit. Pass the chosen SHA as project.baseCommit when preparing there with the same requested scope and checks. ' +
+      (codexIntake?'Also pass this original checkout’s absolute root as project.originRepo. ':'') +
+      'Leave the original checkout and its local changes in place.');
     // The worktree probe ignores submodules to avoid entering other checkouts.
     // Compare the cached index separately so this cannot hide staged gitlinks.
     const staged = await git(['diff-index', '--cached', '--name-only', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none', baseCommit]);
@@ -288,13 +296,14 @@ async function planningScopeProblem({repo, tracked}, readPaths) {
 async function resolveAssignment(raw, c, {legacy=false, literalPaths}={}) {
   const { issues, mode } = inspectInput(raw, c.registry, c);
   const codexIntake = !legacy && raw.mode === 'codex_only';
+  if(legacy && raw.project?.originRepo!==undefined)issues.push(issue('invalid_project_origin','project.originRepo','Original project associations require portable Codex-only preparation.'));
   if (literalPaths !== undefined && (!codexIntake || !Array.isArray(literalPaths) || literalPaths.length > 200 || !literalPaths.every(validScope) || !unique(literalPaths) ||
       literalPaths.some(scope => ![raw.project?.readPaths, raw.project?.writePaths].some(paths => Array.isArray(paths) && paths.includes(scope))))) {
     issues.push(issue('invalid_input', 'literalPaths', 'Confirm only distinct literal paths already listed in this Codex task’s read or write scope.'));
   }
   const confirmedLiterals = codexIntake ? new Set(Array.isArray(literalPaths) ? literalPaths : []) : null;
   const checkout = issues.some(item => ['project.repo', 'project.baseCommit'].includes(item.field))
-    ? null : await inspectCheckout(raw.project);
+    ? null : await inspectCheckout(raw.project,codexIntake);
   if (checkout?.issue) issues.push(checkout.issue);
   else if (checkout) issues.push(...await inspectScopeEntries(checkout, raw.project, confirmedLiterals));
   let checks = raw.project?.checks;
@@ -312,6 +321,10 @@ async function resolveAssignment(raw, c, {legacy=false, literalPaths}={}) {
   if (issues.length) return { issues };
   const { repo, baseCommit } = checkout;
   const manifest = { ...raw, modeVersion: mode.version, project: { ...raw.project, repo, baseCommit, checks } };
+  if(raw.project.originRepo!==undefined){
+    try { manifest.project.originRepo=await realpath(raw.project.originRepo); }
+    catch { return {issues:[issue('invalid_project_origin','project.originRepo',originIssue)]}; }
+  }
   let expectedHash, checkPlanningScope;
   try {
     const prepared = legacy ? c.goalManifest(manifest, undefined, {historic:true}) : c.goalManifest(c.reviewPreparation(manifest, {portable:true}));
@@ -324,7 +337,8 @@ async function resolveAssignment(raw, c, {legacy=false, literalPaths}={}) {
     // Codex-only goals without a worker policy initialize a private integration checkout.
     checkPlanningScope = !legacy && raw.mode === 'codex_only' && !prepared.providerPolicy;
   }
-  catch { return { issues: [issue('invalid_manifest', 'manifest', 'Check the remaining fields against the coding goal manifest contract.')] }; }
+  catch (error) { if(error.code==='invalid_project_origin')return {issues:[issue(error.code,'project.originRepo',originIssue)]};
+    return { issues: [issue('invalid_manifest', 'manifest', 'Check the remaining fields against the coding goal manifest contract.')] }; }
   if (!issues.length && checkPlanningScope) {
     const problem = await planningScopeProblem(checkout, raw.project.readPaths);
     if (problem) issues.push(problem);

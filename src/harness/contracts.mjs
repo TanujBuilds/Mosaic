@@ -1,3 +1,4 @@
+import {bindProjectOrigin} from './project-origin.mjs';
 import {normalizeExecutionPolicy} from './execution.mjs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -47,7 +48,7 @@ export const goalInputSchema=objectSchema({
 export const taskInputSchema=objectSchema({submissionId:stringSchema,kind:{type:'string',enum:['coding','research','consult','learning']},actor:{type:'string',enum:['codex','deepseek']},objective:stringSchema,context:stringSchema,acceptance:stringsSchema,dependsOn:stringsSchema,priority:{type:'string',enum:['blocking','normal','background']},permissions:objectSchema({readPaths:stringsSchema,writePaths:stringsSchema,checks:stringsSchema},['readPaths','writePaths','checks']),scope:scopeInputSchema,researchPolicy:researchPolicySchema,limits:{type:'object'}},['submissionId','kind','objective','acceptance']);
 // Historical schema exports remain stable; public dispatch adds the explicit opt-in union.
 const [nullProject,projectInput]=goalInputSchema.properties.project.anyOf;
-const projectDispatchInputSchema={anyOf:[nullProject,{...projectInput,properties:{...projectInput.properties,behavioralChecks:behavioralChecksSchema}}]};
+const projectDispatchInputSchema={anyOf:[nullProject,{...projectInput,properties:{...projectInput.properties,originRepo:{...stringSchema,description:'Original Git root for a Codex-only task explicitly approved on a separate linked worktree.'},behavioralChecks:behavioralChecksSchema}}]};
 export const providerSnapshotSchema=objectSchema({
  schema:{type:'integer',enum:[1]},id:stringSchema,revision:stringSchema,displayName:stringSchema,
  transport:{type:'string',enum:['openai-chat','openai-responses','anthropic-messages']},baseUrl:stringSchema,model:stringSchema,
@@ -157,7 +158,7 @@ export function providerBinding(manifest,providerId){
  if(!profile||!profile.roles.includes('worker'))throw Error('Provider does not belong to the approved worker pool');
  return {version:1,providerId:profile.id,revision:profile.revision,profileHash:digest(profileIdentity(profile)),policyHash:manifest.providerPolicyHash};
 }
-export function normalizeGoal(raw,registry=new Registry(),providerRegistry){
+export function normalizeGoal(raw,registry=new Registry(),providerRegistry,{cachedApproval}={}){
  keys(raw,['submissionId','objective','acceptance','project','mode','modeVersion','scope','limits','environment','researchPolicy','overnightPolicy','providerPolicy','reviewPolicy','routingPolicy','executionPolicy'],'goal');
  if(raw.providerPolicy!==undefined&&!providerRegistry)throw Error('Configured provider registry required for a provider policy');
  const providerPolicy=normalizeProviderPolicy(raw.providerPolicy,providerRegistry);
@@ -184,20 +185,29 @@ export function normalizeGoal(raw,registry=new Registry(),providerRegistry){
  if(isOvernightV2({mode})){limits.taskLimits={...limits.taskLimits,coding:{seconds:7200,...limits.taskLimits?.coding}};if(limits.maxTasks>10)throw Error('Overnight v2 stage cap is ten');}
  integer(limits.hours,'hours',1,24);integer(limits.maxTasks,'maxTasks',1,100);integer(limits.reviewAgentRuns,'reviewAgentRuns',0,10);
  if(!reviewPolicy&&mode.review!=='operator'&&limits.reviewAgentRuns)throw Error('Mode prohibits Codex review agents');
- let project=null;
+ let project=null,originBinding;
  if(raw.project){
-  keys(raw.project,['repo','baseCommit','readPaths','writePaths','checks','behavioralChecks'],'project');
-  const {behavioralChecks,...permissionFields}=raw.project;
+  keys(raw.project,['repo','originRepo','baseCommit','readPaths','writePaths','checks','behavioralChecks'],'project');
+  const {behavioralChecks,originRepo,...permissionFields}=raw.project;
   project=clone(permissionFields);text(project.repo,'repository');
   if(!path.isAbsolute(project.repo))throw Error('Repository must be absolute');
   if(!/^[a-f0-9]{40}$/.test(project.baseCommit??''))throw Error('Invalid base commit');
   validatePermissions(project);
+  if(Object.hasOwn(raw.project,'originRepo')){
+   if(mode.id!=='codex_only')throw Error('An original checkout association requires Codex-only mode.');
+   originBinding=bindProjectOrigin(project,originRepo,cachedApproval);
+   project.originRepo=originRepo;
+  }
   if(Object.hasOwn(raw.project,'behavioralChecks'))project.behavioralChecks=normalizeBehavioralChecks(behavioralChecks,project.checks);
  }
  const executionPolicy=normalizeExecutionPolicy(raw.executionPolicy);
  const overnightPolicy=isOvernightV2({mode})?normalizeOvernightPolicy(raw.overnightPolicy,project):undefined;
  if(!overnightPolicy&&Object.hasOwn(raw,'overnightPolicy'))throw Error('Overnight policy requires pinned v2');
  const manifest={schema:1,environment,submissionId:identifier(raw.submissionId,'submissionId'),objective:text(raw.objective,'objective'),acceptance:strings(raw.acceptance,'acceptance'),project,mode,capabilities:registry.snapshot().capabilities.filter(c=>mode.capabilities.includes(c.id)&&c.version===(policy&&c.id==='research'?(policy.correctionStrategy==='targeted_v1'?6:policy.repairContextVersion===1?5:policy.version+1):1)),scope:sourceScope(raw.scope),limits,...(executionPolicy?{executionPolicy}:{}),...(overnightPolicy?{overnightPolicy}:{}),...(policy?{researchPolicy:policy}:{}),...(reviewPolicy?{reviewPolicy,reviewPolicyHash:digest(reviewPolicy)}:{})};
+ if(originBinding){
+  manifest.projectOriginIdentity=originBinding.original;
+  manifest.projectCheckoutIdentity=originBinding.approved;
+ }
  if(providerPolicy){
   manifest.providerPolicy=providerPolicy;manifest.providerPolicyHash=digest(providerPolicy);
   if(mode.planner==='deepseek')manifest.plannerBinding=providerBinding(manifest,providerPolicy.plannerWorkerId);

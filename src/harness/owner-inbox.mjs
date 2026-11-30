@@ -211,7 +211,7 @@ function readOwnerGoalView(c,goalId,records){
  return {id:goal.id,status:goal.status,hash:goal.hash,version:goal.version,deadline:goal.deadline,
   manifest:{mode,limits,environment,objective:terminalText(objective).slice(0,500),
    workerDefault:worker?{id:worker.id,revision:worker.revision,profileHash:digest(worker)}:null,
-   project:project?{repo:project.repo,scopeComplete,checkSuggestions,
+   project:project?{repo:project.repo,...(project.originRepo?{originRepo:project.originRepo}:{}),scopeComplete,checkSuggestions,
     ...(scopeComplete?{readPaths:project.readPaths,writePaths:project.writePaths,checks}: {})}:null},
   ...(goal.manifest.reviewPolicy?{reviewBudget:c.reviewService.budget(goal)}:{}),
   tasks,overflow:selected.length>100};
