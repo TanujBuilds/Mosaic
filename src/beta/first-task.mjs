@@ -1,4 +1,4 @@
-import {savedDelivery} from '../harness/owner-inbox.mjs';
+import {savedCommit, savedDelivery} from '../harness/owner-inbox.mjs';
 import {bindNativeCheckCommands} from '../harness/draft-checks.mjs';
 import {macGitReady, gitRecovery} from './git-readiness.mjs';
 import {execFile} from 'node:child_process';
@@ -11,7 +11,8 @@ import {promisify, stripVTControlCharacters} from 'node:util';
 import {isNativeExecution, nativeRuntime} from '../harness/execution.mjs';
 import {readOutcomeSnapshot} from '../harness/outcomes/snapshot.mjs';
 import {client} from './client.mjs';
-import {entry} from './files.mjs';
+import {shellQuote} from './files.mjs';
+import {nearestRepository} from '../harness/project-results.mjs';
 import {getHost} from './hosts/index.mjs';
 import {readHostConnection} from './hosts/connection-evidence.mjs';
 import {configuredPolicies, readSettings} from './settings.mjs';
@@ -19,6 +20,7 @@ import {configuredPolicies, readSettings} from './settings.mjs';
 const usage = `Usage
   mosaic first-task [--repo PATH]
   mosaic first-task --demo
+  mosaic first-task result [--repo PATH] [--before TASK_ID]
   mosaic first-task result --goal ID [--demo-run ID]
 `;
 const workflows = {
@@ -46,12 +48,12 @@ const demoPrefix = 'mosaic-first-task-';
 const runProcess = promisify(execFile);
 const id = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/;
 const cancelled = Symbol('first task cancelled');
-const display = value => stripVTControlCharacters(String(value ?? ''))
+const display = value => stripVTControlCharacters(typeof value === 'object' ? '' : String(value ?? ''))
   .replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/gu, ' ');
 const exact = value => JSON.stringify(value).replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/gu,
   char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 const line = (output, text = '') => output.write(text + '\n');
-const status = value => Object.hasOwn(statuses, value) ? statuses[value] : display(value).replaceAll('_', ' ');
+const status = value => typeof value === 'string' && Object.hasOwn(statuses, value) ? statuses[value] : display(value).replaceAll('_', ' ');
 
 function parseArgs(args) {
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) return {action: 'help'};
@@ -62,22 +64,22 @@ function parseArgs(args) {
       return {action: 'result', goalId: args[2], demoRun: args[4]};
     }
   }
+  if (args[0] === 'result') {
+    const result = {action: 'project-results'};
+    for (let i = 1; i < args.length; i += 2) {
+      const flag = args[i], value = args[i + 1];
+      if (flag === '--repo' && !result.repo && value && !value.startsWith('--')) result.repo = value;
+      else if (flag === '--before' && !result.beforeTaskId && id.test(value ?? '')) result.beforeTaskId = value;
+      else throw Error(usage.trim());
+    }
+    return result;
+  }
   if (!args.length) return {action: 'guide'};
   if (args.length === 2 && args[0] === '--repo' && args[1] && !args[1].startsWith('--')) {
     return {action: 'guide', repo: args[1]};
   }
   if (args.length === 1 && args[0] !== 'result' && !args[0].startsWith('-')) return {action: 'guide', repo: args[0]};
   throw Error(usage.trim());
-}
-
-async function currentRepository(cwd) {
-  let dir = await realpath(cwd);
-  while (!await entry(path.join(dir, '.git'))) {
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
-  return dir;
 }
 
 async function withPrompts(input, output, work) {
@@ -196,7 +198,8 @@ function handoff(output, goal, host) {
   }
   line(output, `Paste into ${host.displayName} with mosaic-beta available`);
   line(output, `Open my Mosaic draft with mosaic-beta goal_get ${exact({goalId: goal.id})}. Confirm its status is draft and its approval hash is ${goal.hash}. Show me the scope, checks and limits. ${approval} After I approve activation and work, ${runAssignment} within the approved bounds. Follow the saved review policy and show the saved check, review, and integration state.`);
-  line(output, `See saved result: mosaic first-task result --goal ${goal.id}`);
+  line(output, `Inspect this goal: mosaic first-task result --goal ${goal.id}`);
+  line(output, 'Find delivered changes from this project: mosaic first-task result --repo ' + shellQuote(goal.manifest.project.repo));
 }
 
 async function guidedTask(output, ask, {repo, settings, host, invoke, readPreset}) {
@@ -298,8 +301,9 @@ async function guidedTask(output, ask, {repo, settings, host, invoke, readPreset
 }
 
 function checkEvidence(output, label, results) {
-  if (!results?.length) return line(output, `  ${label}: no saved check results.`);
-  line(output, `  ${label}: ${results.map(check => `${display(check.id)} ${check.passed === true ? 'passed' : check.passed === false ? 'failed' : 'unknown'}`).join(', ')}`);
+  const checks = Array.isArray(results) ? results.filter(check => typeof check?.id === 'string') : [];
+  if (!checks.length) return line(output, `  ${label}: no saved check results.`);
+  line(output, `  ${label}: ${checks.map(check => `${display(check.id)} ${check.passed === true ? 'passed' : check.passed === false ? 'failed' : 'unknown'}`).join(', ')}`);
 }
 
 function showResult(output, goal, tasks, integrationOperations = new Map()) {
@@ -312,27 +316,29 @@ function showResult(output, goal, tasks, integrationOperations = new Map()) {
     line(output, `\n${display(task.spec.objective)} · ${status(task.status)}`);
     line(output, `  Task ID: ${task.id}`);
     const failures = task.checkpoint?.repairFailure?.checks;
-    const checked = failures?.map(check => ({id: check.id, passed: false})) ?? task.result?.checks;
+    const checked = Array.isArray(failures) ? failures.map(check => ({id: check?.id, passed: false})) : task.result?.checks;
     checkEvidence(output, 'Candidate checks', checked);
     const review = task.integration?.review;
-    const decision = task.legacyDecision?.decision ?? task.feedback?.findLast(event => ['accept', 'revise'].includes(event.decision))?.decision;
+    const decision = task.legacyDecision?.decision ?? (Array.isArray(task.feedback)
+      ? task.feedback.findLast(event => ['accept', 'revise'].includes(event?.decision))?.decision : null);
     if (review === 'none') line(output, '  Review: protected checks govern acceptance for this workflow.');
     else if (review === 'codex_native') line(output, '  Review: native completion recorded with protected checks.');
-    else if (Object.hasOwn(reviewLabels, review)) line(output, `  Review: accepted (${reviewLabels[review]}).`);
+    else if (typeof review === 'string' && Object.hasOwn(reviewLabels, review)) line(output, `  Review: accepted (${reviewLabels[review]}).`);
     else if (task.reviewAcceptance || !goal.manifest.reviewPolicy && decision === 'accept') line(output, '  Review: acceptance saved.');
     else if (task.status === 'awaiting_review') line(output, '  Review: awaiting a current review.');
     else if (decision === 'revise') line(output, '  Review: revision requested.');
     else line(output, '  Review: no saved decision.');
     const candidate = task.native?.worktree ?? task.result?.worktree;
     const commit = task.integration?.candidateCommit ?? task.native?.commit;
-    if (candidate) line(output, `  Candidate checkout: ${display(candidate)}`);
-    if (commit) line(output, `  Candidate commit: ${display(commit)}`);
-    if (task.integration?.commit) {
+    if (typeof candidate === 'string' && candidate) line(output, `  Candidate checkout: ${display(candidate)}`);
+    if (typeof commit === 'string' && commit) line(output, `  Candidate commit: ${display(commit)}`);
+    const integratedCommit = task.status === 'accepted' && savedCommit(task);
+    if (integratedCommit) {
       checkEvidence(output, 'Integration checks', task.integration.checks);
       const delivery = savedDelivery(goal, task);
-      if (delivery) line(output, `  Integrated branch: ${display(delivery.branch)}`);
-      line(output, `  Integrated commit: ${display(task.integration.commit)}`);
-      if (task.integration.worktree) line(output, `  Integration checkout: ${display(task.integration.worktree)}`);
+      if (delivery?.branch) line(output, `  Integrated branch: ${display(delivery.branch)}`);
+      line(output, `  Integrated commit: ${display(integratedCommit)}`);
+      if (typeof task.integration.worktree === 'string' && task.integration.worktree) line(output, `  Integration checkout: ${display(task.integration.worktree)}`);
     } else if (integrationOperations.has(task.id)) {
       const operation = integrationOperations.get(task.id);
       line(output, `  Integration: last operation ${display(operation.status)} · ${display(operation.id)}`);
@@ -375,7 +381,7 @@ async function runDemo(output, parent, gitReady = macGitReady) {
 }
 
 export async function runFirstTask(paths, args = [], options = {}) {
-  const {action, repo: explicitRepo, goalId, demoRun} = parseArgs(args);
+  const {action, repo: explicitRepo, goalId, demoRun, beforeTaskId} = parseArgs(args);
   const {input = process.stdin, output = process.stdout, cwd = process.cwd(), demoParent = os.tmpdir(),
     invoke = client(paths), ask, readPreset, loadSettings = readSettings} = options;
   if (action === 'help') {
@@ -388,9 +394,23 @@ export async function runFirstTask(paths, args = [], options = {}) {
     else await runDemo(output, parent, options.gitReady);
     return 0;
   }
+  if (action === 'project-results') {
+    const repo = explicitRepo && !path.isAbsolute(explicitRepo) ? cwd + path.sep + explicitRepo : explicitRepo ?? cwd;
+    const result = await invoke('project_results', {repo, ...(beforeTaskId ? {beforeTaskId} : {})});
+    if (!result.deliveries.length) line(output, 'No saved coding deliveries for this Git project.');
+    for (const delivery of result.deliveries) {
+      line(output, display(delivery.objective));
+      if (delivery.branch) line(output, '  Integrated branch: ' + display(delivery.branch));
+      line(output, '  Integrated commit: ' + display(delivery.commit));
+      line(output, '  Goal ID: ' + display(delivery.goalId) + ' · Task ID: ' + display(delivery.taskId));
+    }
+    if (result.nextBeforeTaskId) line(output, 'For older deliveries in this project, rerun this command with --before ' + display(result.nextBeforeTaskId) + '.');
+    return 0;
+  }
   if (action === 'result') {
-    const goal = await invoke('goal_get', {goalId});
-    const ownerView = goal.tasks.some(task => task.spec.kind === 'coding' && !task.integration?.commit)
+    const goal = await invoke('owner_goal_view', {goalId, view:'coding_result'});
+    if (goal?.id !== goalId) throw Error('Saved goal identity does not match the requested goal.');
+    const ownerView = goal.tasks.some(task => task.spec.kind === 'coding' && !savedCommit(task))
       ? await invoke('owner_goal_view', {goalId}).catch(() => null) : null;
     const operations = new Map((ownerView?.tasks ?? []).filter(task => task.lastIntegrationOperation)
       .map(task => [task.id, task.lastIntegrationOperation]));
@@ -400,7 +420,7 @@ export async function runFirstTask(paths, args = [], options = {}) {
 
   const repo = explicitRepo
     ? path.isAbsolute(explicitRepo) ? explicitRepo : `${cwd}${path.sep}${explicitRepo}`
-    : await currentRepository(cwd);
+    : await nearestRepository(cwd);
   if (!repo) {
     line(output, 'Open your Git project or use mosaic first-task --repo PATH. To try a sample, use mosaic first-task --demo.');
     return 1;
