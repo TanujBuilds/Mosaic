@@ -1,5 +1,5 @@
+import {promptForChecks} from './first-task-checks.mjs';
 import {savedCommit, savedDelivery} from '../harness/owner-inbox.mjs';
-import {bindNativeCheckCommands} from '../harness/draft-checks.mjs';
 import {macGitReady, gitRecovery} from './git-readiness.mjs';
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -13,7 +13,7 @@ import {readOutcomeSnapshot} from '../harness/outcomes/snapshot.mjs';
 import {client} from './client.mjs';
 import {shellQuote} from './files.mjs';
 import {nearestRepository} from '../harness/project-results.mjs';
-import {getHost} from './hosts/index.mjs';
+import {getHost,hostEvidenceLines} from './hosts/index.mjs';
 import {readHostConnection} from './hosts/connection-evidence.mjs';
 import {configuredPolicies, readSettings} from './settings.mjs';
 
@@ -104,20 +104,6 @@ function textList(text) {
   return list;
 }
 
-function checkList(text) {
-  if (!text) return [];
-  if (!text.startsWith('[') && /["'\\|;&<>]/u.test(text)) {
-    throw Error('Use JSON argument lists for quoted arguments or multiple commands. Checks do not run through a shell.');
-  }
-  const parsed = text.startsWith('[') ? JSON.parse(text) : text.split(/\s+/u);
-  if (!Array.isArray(parsed) || !parsed.length) throw Error('Enter a check command or a JSON argument list.');
-  const commands = Array.isArray(parsed[0]) ? parsed : [parsed];
-  if (commands.some(command => !Array.isArray(command) || !command.length || command.some(arg => typeof arg !== 'string'))) {
-    throw Error('Each check must have a literal executable and argument list.');
-  }
-  return commands.map((argv, index) => ({id: `check-${index + 1}`, argv}));
-}
-
 function showChecks(output, checks) {
   for (const {id, argv, ...options} of checks) {
     const details = Object.keys(options).length ? `  ${exact(options)}` : '';
@@ -127,11 +113,8 @@ function showChecks(output, checks) {
 
 function showConnection(output, host, connection) {
   line(output, `Coding app: ${host.displayName} (saved selection)`);
-  if (connection?.kind === 'registry_call' && connection.hostId === host.id) {
-    line(output, `Last bridge registry call: ${new Date(connection.at).toISOString()}. Verify the current connection in ${host.displayName}.`);
-  } else {
-    line(output, `Coding-app connection unverified. Run mosaic connect for registration and a registry call in ${host.displayName}.`);
-  }
+  for (const observation of hostEvidenceLines(host.id, connection)) line(output, observation);
+  if (!connection) line(output, `Coding-app connection unverified. Run mosaic connect for registration and a registry call in ${host.displayName}.`);
 }
 
 function showDraft(output, goal, summary) {
@@ -238,17 +221,11 @@ async function guidedTask(output, ask, {repo, settings, host, invoke, readPreset
     line(output, 'Enter the commands to include in this draft.');
   }
   const executionPolicy = settings.schema === 2 ? settings.execution : settings.executionPolicy;
-  const nativeChecks = isNativeExecution({executionPolicy});
-  const example = nativeChecks ? 'node checks/verify.mjs' : 'npm test';
-  let checks = checkList(await question(`Protected check command, e.g. ${example}. Use JSON argument lists for spaces in an argument or multiple commands: `));
-  if (nativeChecks && checks.length) {
-    const {executable} = nativeRuntime(settings, executionPolicy.runtimeFingerprint).runtime;
-    checks = bindNativeCheckCommands(checks, executable);
-    if (!checks) {
-      line(output, 'Protected checks use the bundled Node runtime. Run mosaic first-task again and enter a Node check such as node checks/verify.mjs.');
-      return 1;
-    }
-  }
+  const resolveExecutable = isNativeExecution({executionPolicy})
+    ? () => nativeRuntime(settings, executionPolicy.runtimeFingerprint).runtime.executable
+    : null;
+  const checks = await promptForChecks(question, message => line(output, message), resolveExecutable);
+  if (checks === null) throw cancelled;
   let overnightPolicy;
   if (mode === 'overnight_review') {
     line(output, 'Choose checks that already pass on the committed base for infrastructure preflight.');
@@ -432,7 +409,7 @@ export async function runFirstTask(paths, args = [], options = {}) {
   }
   line(output, 'Prepare your first coding task');
   const host = getHost(settings.host?.id ?? 'codex');
-  const connection = await readHostConnection(paths).catch(() => null);
+  const connection = await readHostConnection(paths, {includeProject: true, settings}).catch(() => null);
   showConnection(output, host, connection);
   const guide = prompt => guidedTask(output, prompt, {repo, settings, host, invoke, readPreset});
   try {

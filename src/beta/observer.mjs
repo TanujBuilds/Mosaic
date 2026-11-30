@@ -1,6 +1,7 @@
 import {emitKeypressEvents} from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
 import {stripVTControlCharacters} from 'node:util';
+import {hostCallTimes} from './hosts/index.mjs';
 
 const feedLimit=100;
 const clean=value=>stripVTControlCharacters(String(value??''))
@@ -288,14 +289,16 @@ const connectionActions={
 function connectionLines(snapshot){
  const connections=snapshot?.connections;
  if(!connections)return [['Configuration unavailable','Run mosaic setup to review your connections.']];
- const {host,worker}=connections,hostName=hostNames.get(host?.id);
- const hostAt=host?.lastConnection?.kind==='registry_call'?host.lastConnection.at:null;
+ const {host,worker,workflow,reviewer}=connections,hostName=hostNames.get(host?.id);
+ const {registryAt,projectAt}=hostCallTimes(host?.id,{hostId:host?.id,...host?.lastConnection});
  const workerAt=worker?.lastConnection?.kind==='worker_response'?worker.lastConnection.at:null;
  return [
   ['Coding app',hostName?hostName+' · configured':'No coding app selected',
-   ...(hostName?[Number.isFinite(hostAt)?'Bridge registry call · '+clock(hostAt):'Last connection · unverified']:[])],
-  ['Default API worker',worker?worker.displayName+' · configured':'No API worker configured',
-   ...(worker?[Number.isFinite(workerAt)?'Last response · '+clock(workerAt):'Last response · unverified']:[])]
+   ...(projectAt?['Project tool call · '+clock(projectAt)]:[]),
+   ...(hostName?[registryAt?'Bridge registry call · '+clock(registryAt):projectAt?'Installer verification · unverified':'Last connection · unverified']:[])],
+  ['Default API worker',worker?worker.displayName+' · configured':workflow??'No API worker configured',
+   ...(worker?[Number.isFinite(workerAt)?'Last response · '+clock(workerAt):'Last response · unverified']:[])],
+  ...(reviewer?[[reviewer]]:[])
  ];
 }
 
@@ -326,7 +329,7 @@ function secondaryScreen(state,goal,{view,width,height,color,interactive,activit
  const bodyHeight=height-(interactive?1:0);
  if(isConnections){
   const groups=connectionLines(state.snapshot);
-  if(wide&&space>=72&&groups.length===2){
+  if(wide&&space>=72&&groups.length===2&&!state.snapshot?.connections?.workflow){
    const left=Math.floor((space-3)/2),right=space-left-3;
    for(let i=0;i<Math.max(groups[0].length,groups[1].length);i++)
     out.push(pad(groups[0][i]??'',left)+'   '+clip(groups[1][i]??'',right));

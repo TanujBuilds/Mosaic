@@ -4,13 +4,14 @@ import {createHash} from 'node:crypto';
 import {mkdtemp,realpath,mkdir,writeFile,readFile,lstat,chmod,symlink,readdir,rm} from 'node:fs/promises';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
 import {createServer} from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
 const exec=promisify(execFile);
 const moduleUrl=new URL('../src/beta/support-bundle.mjs',import.meta.url);
-const script=new URL('../scripts/support/mosaic-support-bundle.mjs',import.meta.url);
+const scriptPath=fileURLToPath(new URL('../scripts/support/mosaic-support-bundle.mjs',import.meta.url));
 const raw=JSON.parse(await readFile(new URL('./fixtures/mosaic-m039-support-bundle/private-viewer.json',import.meta.url),'utf8'));
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const root=home=>path.join(home,'Library','Application Support','Mosaic Beta');
@@ -20,7 +21,7 @@ async function fixture(t){
  for(const dir of ['config','state','output'])await mkdir(path.join(root(home),dir),{recursive:true,mode:0o700});
  t.after(()=>rm(home,{recursive:true,force:true}));
  const put=async(name,value)=>{const file=path.join(root(home),name);await writeFile(file,typeof value==='string'?value:JSON.stringify(value),{mode:0o600});return file;};
- const run=(...args)=>exec(process.execPath,[script.pathname,'--home',home,...args],{timeout:12000,maxBuffer:300000});
+ const run=(...args)=>exec(process.execPath,[scriptPath,'--home',home,...args],{timeout:12000,maxBuffer:300000});
  return {home,put,run,output:path.join(root(home),'output')};
 }
 const transport=(snapshot=raw,timeline={events:raw.events})=>async name=>name==='observer_snapshot'?snapshot:timeline;
@@ -248,7 +249,7 @@ test('exclusive temp creation collision preserves the file this operation did no
  const f=await fixture(t),file=path.join(f.output,'bundle.json'),unrelated=path.join(f.output,'.mosaic-support-fixture-collision');
  await writeFile(unrelated,'SENTINEL_UNRELATED_ORIGINAL',{mode:0o600});
  const preload=new URL('./fixtures/mosaic-m039-support-bundle/collision-preload.mjs',import.meta.url);
- await assert.rejects(exec(process.execPath,['--import',preload.href,script.pathname,'--home',f.home,'--output',file],{timeout:3000}),e=>{
+ await assert.rejects(exec(process.execPath,['--import',preload.href,scriptPath,'--home',f.home,'--output',file],{timeout:3000}),e=>{
   assert.equal(e.code,2);clean(e.stdout+e.stderr);return true;
  });
  assert.equal(await readFile(unrelated,'utf8'),'SENTINEL_UNRELATED_ORIGINAL');
@@ -256,16 +257,17 @@ test('exclusive temp creation collision preserves the file this operation did no
 });
 
 test('broken writable streams return fixed codes without arbitrary error text or local stack paths',async t=>{
- const f=await fixture(t),probe=new URL('./fixtures/mosaic-m039-support-bundle/failing-stream-probe.mjs',import.meta.url);
+ const f=await fixture(t);
+ const probePath=fileURLToPath(new URL('./fixtures/mosaic-m039-support-bundle/failing-stream-probe.mjs',import.meta.url));
  for(const mode of ['stdout','both']){
-  const {stdout,stderr}=await exec(process.execPath,[probe.pathname,f.home,mode],{timeout:3000});
+  const {stdout,stderr}=await exec(process.execPath,[probePath,f.home,mode],{timeout:3000});
   assert.equal(stderr,'');const result=JSON.parse(stdout);assert.equal(result.code,1);
   assert.equal(result.diagnostic,mode==='both'?'':'SUPPORT_BUNDLE_FAILED\n');clean(stdout);
  }
 });
 
 test('a closed actual CLI stdout pipe exposes only a fixed failure code on stderr',async t=>{
- const f=await fixture(t),child=spawn(process.execPath,[script.pathname,'--home',f.home],{stdio:['ignore','pipe','pipe']});
+ const f=await fixture(t),child=spawn(process.execPath,[scriptPath,'--home',f.home],{stdio:['ignore','pipe','pipe']});
  child.stdout.destroy();let stderr='';child.stderr.on('data',bytes=>{stderr+=bytes;});
  const timer=setTimeout(()=>child.kill('SIGKILL'),3000);
  const result=await new Promise((resolve,reject)=>{child.on('error',reject);child.on('close',(code,signal)=>resolve({code,signal}));}).finally(()=>clearTimeout(timer));
@@ -274,6 +276,6 @@ test('a closed actual CLI stdout pipe exposes only a fixed failure code on stder
 
 test('strict standalone arguments never echo user text or implicitly search a home',async()=>{
  for(const args of [[],['--home','relative-SENTINEL'],['--home','/missing','--preview'],['--home','/missing','--home','/other'],['--home','/missing','--output','relative-SENTINEL'],['--help'],['--home','/missing','SENTINEL_EXTRA']]){
-  await assert.rejects(exec(process.execPath,[script.pathname,...args],{timeout:2000}),e=>{assert.equal(e.code,2);assert.equal(e.stdout,'');assert.match(e.stderr,/USAGE/);clean(e.stderr);return true;});
+  await assert.rejects(exec(process.execPath,[scriptPath,...args],{timeout:2000}),e=>{assert.equal(e.code,2);assert.equal(e.stdout,'');assert.match(e.stderr,/USAGE/);clean(e.stderr);return true;});
  }
 });

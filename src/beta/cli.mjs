@@ -3,6 +3,71 @@ import {createInterface} from 'node:readline/promises';
 import {isEntry} from '../harness/entry.mjs';
 import path from 'node:path';
 
+// A catalog lookup needs no project. Require a concrete project or saved work reference.
+function hasProjectReference(name, input) {
+ if (name==='owner_inbox' && typeof input?.itemId==='string' && input.itemId.length>0) return true;
+ const refs=[input?.goalId,input?.taskId,input?.operationId,input?.ticketId,input?.repo,input?.manifest?.project?.repo];
+ return refs.some(ref=>typeof ref==='string' && ref.length>0);
+}
+
+function canAttributeCall(hostId, clientName, kind) {
+ // The SDK reports this name during the Codex handshake. It is diagnostic metadata only.
+ if (hostId==='codex' || clientName==='codex-mcp-client') return hostId==='codex' && clientName==='codex-mcp-client';
+ // Other hosts retain their existing explicit connection flow. Only name-matched project activity is new.
+ return kind==='registry_call' || typeof clientName==='string' && clientName.toLowerCase()===hostId;
+}
+const hasId = value => typeof value === 'string' && value.length > 0;
+const matchesId = (actual, expected) => hasId(expected) && actual === expected;
+const matchingGoalRow = (rows, goalId) =>
+ Array.isArray(rows) && rows.some(row => matchesId(row?.goalId, goalId));
+
+// A filter can be echoed even when nothing was found. Count only a saved
+// object returned by one of the coordinator's known project operations.
+export function observedProjectWork(name, input, result) {
+ if (!input || !result || result.isError === true) return false;
+ switch (name) {
+  case 'assignment_prepare':
+  case 'legacy_assignment_prepare':
+   return result.status === 'prepared' && hasId(result.goalId);
+  case 'goal_get':
+  case 'owner_goal_view':
+  case 'goal_activate':
+  case 'goal_finalize':
+   return matchesId(result.id, input.goalId);
+  case 'task_get':
+  case 'review_submit':
+   return matchesId(result.id, input.taskId);
+  case 'task_submit':
+   return hasId(result.id) && matchesId(result.goalId, input.goalId);
+  case 'operation_get':
+   return matchesId(result.id, input.operationId) && result.status === 'completed' &&
+    ['native_start', 'native_finish', 'task_integrate'].includes(result.name);
+  case 'native_start':
+  case 'native_finish':
+  case 'task_integrate':
+   // A queued operation may still fail before it finds the requested task.
+   return result.status === 'completed' && hasId(result.id) && matchesId(result.taskId, input.taskId);
+  case 'review_reserve':
+   return hasId(result.ticketId) && matchesId(result.binding?.taskId, input.taskId) &&
+    matchesId(result.binding?.goalId, input.goalId);
+  case 'owner_inbox':
+   return (hasId(input.itemId) || hasId(input.goalId)) && Array.isArray(result.items) &&
+    result.items.some(item => hasId(item?.id) && hasId(item.goalId) &&
+     (input.itemId == null || item.id === input.itemId) && (input.goalId == null || item.goalId === input.goalId));
+  case 'queue_get':
+   return matchingGoalRow(result.execution, input.goalId) || matchingGoalRow(result.review, input.goalId);
+  case 'questions_list':
+  case 'notifications_list':
+   return matchingGoalRow(result, input.goalId);
+  case 'project_results':
+   // The coordinator resolves a subdirectory to its worktree before finding deliveries.
+   return hasId(input.repo) && hasId(result.repo) && Array.isArray(result.deliveries) &&
+    result.deliveries.some(row => hasId(row?.goalId) && hasId(row.taskId) && hasId(row.commit));
+  default:
+   return false;
+ }
+}
+
 const help=`Mosaic Beta
 
 mosaic                   Open setup or the read-only terminal observer
@@ -94,7 +159,7 @@ export async function main(args=process.argv.slice(2)){
   if(!args.length&&!settings)throw Error('Run mosaic setup to select a coding app, or use mosaic connect --host ID to see its instructions.');
   const hostId=args[1]??settings?.host?.id??'codex';
   const preview=previewHostRegistration(paths,hostId);
-  const connection=settings?await readHostConnection(paths).catch(()=>null):null;
+  const connection=settings?await readHostConnection(paths,{includeProject:true,settings}).catch(()=>null):null;
   process.stdout.write(formatHostRegistrationGuide(preview)+'\n'+formatHostReadiness(hostId,{
    configuration:settings?'saved':'selected for this guide',
    instructions:'shown above',
@@ -155,13 +220,14 @@ export async function main(args=process.argv.slice(2)){
   return serveBeta(paths,await readSettings(paths));
  }
  if(command==='mcp'){
-  const [{startMcp},{client},{readSettings},{hostConnectionIdentity,recordHostConnection}]=await Promise.all([
+  const [{startMcp},{client},{readSettings},{bridgeConnectionIdentity,recordHostConnection,sameHostConnection}]=await Promise.all([
    import('../harness/mcp.mjs'),import('./client.mjs'),import('./settings.mjs'),import('./hosts/connection-evidence.mjs')
   ]);
   const {connectionTool,connectionStatus,runningPackageVersion}=await import('./hosts/connection-status.mjs');
   const {installedLauncher}=await import('./install.mjs');
   const invoke=client(paths);
-  const identity=hostConnectionIdentity(await readSettings(paths).catch(()=>null));
+  const currentIdentity=async()=>bridgeConnectionIdentity(await readSettings(paths).catch(()=>null));
+  const identity=await currentIdentity();
   const tools=await invoke('tools_list').then(all=>all.filter(tool=>tool.name!=='service_stop')).catch(()=>null);
   const runningVersion=runningPackageVersion(import.meta.url,paths.versions);
   const {chooseWorkflow,pickerInstructions,pickerTool}=await import('./workflow-picker.mjs');
@@ -169,15 +235,19 @@ export async function main(args=process.argv.slice(2)){
    if(name===connectionTool.name){
     const launcher=await installedLauncher(paths).catch(()=>null);
     const reachable=await invoke('registry_list',{}).then(()=>true,()=>false);
-    if(reachable)await recordHostConnection(paths,identity).catch(()=>{});
     return connectionStatus({runningVersion,installedVersion:launcher?.bytes?launcher.receipt.version:null,reachable,toolsLoaded:tools!==null});
    }
    if(name===pickerTool.name)return chooseWorkflow(input,request,{
     readSettings:()=>readSettings(paths),
     readPreset:async repo=>(await import('./project-presets.mjs')).readProjectPreset(paths,repo)
    });
+   // The bridge stays bound to the settings it opened with. Retry recording
+   // after a mismatch if those settings are restored while the bridge is open.
+   const kind=name==='registry_list'?'registry_call':hasProjectReference(name,input)?'tool_call':null;
+   const matching=kind&&identity&&canAttributeCall(identity.hostId,request.clientName,kind)&&sameHostConnection(identity,await currentIdentity());
    const result=await invoke(name,input);
-   if(name==='registry_list')await recordHostConnection(paths,identity).catch(()=>{});
+   if (matching && (kind === 'registry_call' ? result != null && result.isError !== true : observedProjectWork(name,input,result)))
+    await recordHostConnection(paths,identity,kind).catch(()=>false);
    return result;
   }});
  }

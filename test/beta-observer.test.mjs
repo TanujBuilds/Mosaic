@@ -39,6 +39,25 @@ test('Connections separates saved configuration from historical evidence and sta
  assert.match(empty,/No API worker configured/);
 });
 
+test('Connections shows project use and installer verification with a worker-free Codex workflow',()=>{
+ const host={id:'codex',lastConnection:{kind:'registry_call',hostId:'codex',at:1000,projectCallAt:900}};
+ const connections={host,worker:null,
+  workflow:'No API worker is configured. The workflow can use your signed-in Codex host.',
+  reviewer:'Selected API reviewer · fixture-reviewer · bearer key missing.'};
+ const screen=lastConnection=>renderTerminal({snapshot:{...snapshot,connections:{...connections,host:{...host,lastConnection}}},events:[]},
+  {view:'connections',interactive:true,width:90,height:24});
+ const both=screen(host.lastConnection);
+ assert.match(both,/Project tool call · /);
+ assert.match(both,/Bridge registry call · /);
+ assert.match(both,/workflow can use your signed-in Codex host/);
+ assert.match(both,/Selected API reviewer · fixture-reviewer · bearer key missing/);
+ const project=screen({kind:'tool_call',hostId:'codex',at:900});
+ assert.match(project,/Project tool call · /);
+ assert.match(project,/Installer verification · unverified/);
+ assert.doesNotMatch(project,/Bridge registry call/);
+ assert.doesNotMatch(screen({...host.lastConnection,hostId:'cursor'}),/Project tool call|Bridge registry call/);
+});
+
 test('a goal-scoped refresh preserves the connection evidence from the source snapshot',async()=>{
  const connections={host:{id:'cursor',lastConnection:{kind:'registry_call',at:1000}},worker:null};
  const scoped={...snapshot,connections:{host:{id:'cursor',lastConnection:null},worker:null}};

@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
-import {mkdir,mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
+import {spawn,spawnSync} from 'node:child_process';
+import http from 'node:http';
+import {createInterface} from 'node:readline';
+import {chmod,mkdir,mkdtemp,readFile,rm,stat,symlink,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {stripVTControlCharacters} from 'node:util';
-import {locations,privateDirectories,saveJson} from '../src/beta/files.mjs';
+import {locations,privateDirectories,saveJson,withLock} from '../src/beta/files.mjs';
 import {Coordinator} from '../src/harness/coordinator.mjs';
 import {Goals} from '../src/harness/goals.mjs';
 import {detectCodingApps} from '../src/beta/hosts/detection.mjs';
@@ -240,6 +242,210 @@ test('host detection finds known executables and app bundles without running the
  assert.deepEqual(await detectCodingApps(paths),['codex','cursor','antigravity']);
 });
 
+async function bridgeCoordinator(t, paths) {
+ const tools=[
+  {name:'registry_list',description:'List fixture registry',inputSchema:{type:'object',properties:{}}},
+  {name:'goal_get',description:'Get fixture goal',inputSchema:{type:'object',properties:{goalId:{type:'string'}},required:['goalId']}},
+  {name:'owner_inbox',description:'Read a saved decision',inputSchema:{type:'object',properties:{itemId:{type:'string'},goalId:{type:'string'}}}},
+  {name:'assignment_prepare',description:'Prepare a draft',inputSchema:{type:'object',properties:{manifest:{type:'object'}}}},
+  {name:'native_start',description:'Queue the project operation',inputSchema:{type:'object',properties:{taskId:{type:'string'}}}},
+  {name:'operation_get',description:'Read the project operation',inputSchema:{type:'object',properties:{operationId:{type:'string'}}}},
+  ...['questions_list','notifications_list','queue_get'].map(name=>({
+   name,description:'List fixture work',inputSchema:{type:'object',properties:{goalId:{type:'string'}}}
+  })),
+  {name:'workflow_recipe_list',description:'List workflow recipes',inputSchema:{type:'object',properties:{}}},
+  {name:'project_discover',description:'Discover fixture projects',inputSchema:{type:'object',properties:{}}}
+ ];
+ const errors=new Map();
+ const token='a'.repeat(64);
+ const server=http.createServer(async (request,response)=>{
+  let body='';
+  for await(const chunk of request)body+=chunk;
+  const {name,input}=JSON.parse(body);
+  assert.equal(request.headers.authorization,'Bearer '+token);
+  const failure=errors.get(name);
+  response.writeHead(failure==='http'?400:200,{'content-type':'application/json'});
+  response.end(JSON.stringify(failure==='http'?{error:'fixture tool failed'}:
+   failure==='tool'?{isError:true,status:'failed'}:typeof failure==='object'?failure:name==='tools_list'?tools:
+   name==='goal_get'?{id:input.goalId,status:'active'}:{items:[]}));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+ await saveJson(path.join(paths.state,'connection.json'),{url:'http://127.0.0.1:'+server.address().port,token});
+ return errors;
+}
+
+async function openBridge(t, paths, clientName='codex-mcp-client') {
+ const child=spawn(process.execPath,[cli,'--home',paths.home,'mcp'],{stdio:['pipe','pipe','pipe']});
+ const messages=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+ let stderr='',id=0;
+ child.stderr.on('data',chunk=>stderr+=chunk);
+ child.stdin.on('error',()=>{});
+ const exited=new Promise(resolve=>child.once('close',resolve));
+ t.after(async()=>{child.kill();await exited;});
+ const send=message=>child.stdin.write(JSON.stringify({jsonrpc:'2.0',...message})+'\n');
+ const request=async(method,params)=>{
+  const requestId=++id;
+  send({id:requestId,method,params});
+  for(;;){
+   const {value,done}=await messages.next();
+   assert.ok(!done,stderr||'Bridge closed');
+   const reply=JSON.parse(value);
+   if(reply.id===requestId)return reply;
+  }
+ };
+ const initialized=await request('initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:clientName,version:'1'}});
+ assert.ok(initialized.result,JSON.stringify(initialized));
+ send({method:'notifications/initialized'});
+ return {request,call:(name,args={})=>request('tools/call',{name,arguments:args})};
+}
+
+test('only a saved draft or a matching inbox item records use of a customer project',async t=>{
+ for (const final of ['assignment_prepare','owner_inbox']) {
+  await t.test(final,async t=>{
+   const {paths,codex}=await fixture(t);
+   const original={schema:2,host:{id:'codex',options:{}},providers:[],
+    defaults:{workerId:null,plannerWorkerId:null,review:{source:'host',hostId:'codex'}},
+    execution:{backend:'codex-sandbox',backendRevision:1},codexPath:codex,serviceMaxConcurrentTasks:1,capacityGroups:[]};
+   await saveJson(paths.config,original);
+   const results=await bridgeCoordinator(t,paths);
+   const bridge=await openBridge(t,paths);
+   const manifest={project:{repo:'/sample/project'}};
+   const itemId='approval-saved';
+   const prepare=()=>bridge.call('assignment_prepare',{manifest});
+   const readItem=()=>bridge.call('owner_inbox',{itemId});
+   const observation=()=>readHostConnection(paths,{includeProject:true});
+   for(const declined of [{status:'needs_input',issues:[{code:'dirty_repository'}]},{status:'prepared'}]){
+    results.set('assignment_prepare',declined);
+    assert.ok((await prepare()).result);
+    assert.equal(await observation(),null);
+   }
+   for(const items of [[],[{id:'approval-elsewhere'}]]){
+    results.set('owner_inbox',{items});
+    assert.ok((await readItem()).result);
+    assert.equal(await observation(),null);
+   }
+   for(const items of [[],[{id:itemId,goalId:'another'}]]){
+    results.set('owner_inbox',{items});
+    assert.ok((await bridge.call('owner_inbox',{goalId:'saved'})).result);
+    assert.equal(await observation(),null);
+    assert.ok((await bridge.call('owner_inbox',{itemId,goalId:'saved'})).result);
+    assert.equal(await observation(),null);
+   }
+   for(const name of ['queue_get','questions_list','notifications_list']){
+    for(const rows of [[],[{id:'elsewhere',goalId:'other'}]]){
+     results.set(name,name==='queue_get'?{execution:rows,review:[]}:rows);
+     assert.ok((await bridge.call(name,{goalId:'saved'})).result);
+     assert.equal(await observation(),null);
+    }
+   }
+   for(const status of ['pending','running','failed']){
+    const operation={id:'operation',name:'native_start',taskId:'missing',status};
+    for(const [name,input] of [['native_start',{taskId:'missing'}],['operation_get',{operationId:'operation'}]]){
+     results.set(name,operation);
+     assert.ok((await bridge.call(name,input)).result);
+     assert.equal(await observation(),null);
+    }
+   }
+   results.set('assignment_prepare',{status:'prepared',goalId:'saved'});
+   results.set('owner_inbox',{items:[{id:itemId,goalId:'saved'}]});
+   assert.ok((await (final==='owner_inbox'?readItem():prepare())).result);
+   assert.equal((await observation()).kind,'tool_call');
+   assert.equal(await readHostConnection(paths),null);
+  });
+ }
+});
+
+test('host bridges record successful project use and explicit registry calls independently of maintenance', {timeout:15000}, async t=>{
+ const {paths,codex}=await fixture(t);
+ const original={schema:2,host:{id:'codex',options:{}},providers:[],
+  defaults:{workerId:null,plannerWorkerId:null,review:{source:'host',hostId:'codex'}},
+  execution:{backend:'codex-sandbox',backendRevision:1},codexPath:codex,serviceMaxConcurrentTasks:1,capacityGroups:[]};
+ await saveJson(paths.config,original);
+ const errors=await bridgeCoordinator(t,paths);
+ const codexBridge=await openBridge(t,paths);
+ const listed=await codexBridge.request('tools/list',{});
+ assert.ok(listed.result.tools.some(tool=>tool.name==='goal_get'));
+ const ok=async reply=>{const message=await reply;assert.ok(message.result&&!message.result.isError,JSON.stringify(message));};
+ const projectArgs={goalId:'private-project-contents'};
+ const diagnostic=()=>readHostConnection(paths,{includeProject:true});
+ const legacyFile=path.join(paths.configDir,'last-host-connection.json');
+ await ok(codexBridge.call('connection_status'));
+ await ok(codexBridge.call('project_discover'));
+ await ok(codexBridge.call('workflow_recipe_list'));
+ const otherApp=await openBridge(t,paths,'cursor');
+ await ok(otherApp.call('goal_get',projectArgs));
+ await ok(otherApp.call('registry_list'));
+ assert.equal(await diagnostic(),null);
+ const picker=listed.result.tools.find(tool=>tool.name==='choose_workflow');
+ assert.ok(picker);
+ const pickerPath=Object.keys(picker.inputSchema.properties).find(name=>/project|repo|root|cwd/i.test(name));
+ await codexBridge.call(picker.name,pickerPath?{[pickerPath]:paths.home}:{});
+ assert.equal(await diagnostic(),null);
+
+ errors.set('registry_list','http');
+ errors.set('goal_get','http');
+ await codexBridge.call('registry_list');
+ await codexBridge.call('goal_get',projectArgs);
+ errors.delete('registry_list');
+ errors.set('goal_get','tool');
+ await codexBridge.call('goal_get',projectArgs);
+ errors.delete('goal_get');
+ assert.equal(await diagnostic(),null);
+
+ const cursor={...original,host:{id:'cursor',options:{}},
+  defaults:{...original.defaults,review:{source:'host',hostId:'cursor'}}};
+ await saveJson(paths.config,cursor);
+ const cursorBridge=await openBridge(t,paths,'cursor');
+ await ok(codexBridge.call('goal_get',projectArgs));
+ await ok(codexBridge.call('registry_list'));
+ assert.equal(await diagnostic(),null);
+ await ok(cursorBridge.call('goal_get',projectArgs));
+ await ok(cursorBridge.call('registry_list'));
+ assert.equal((await diagnostic()).hostId,'cursor');
+
+ await saveJson(paths.config,original);
+ assert.equal(await diagnostic(),null);
+ await ok(cursorBridge.call('goal_get',projectArgs));
+ await ok(cursorBridge.call('registry_list'));
+ assert.equal(await diagnostic(),null);
+
+ await withLock(paths,async()=>{
+  await ok(codexBridge.call('goal_get',projectArgs));
+  const project=await diagnostic();
+  assert.equal(project?.kind,'tool_call');
+  assert.equal(project.hostId,'codex');
+  assert.equal(await readHostConnection(paths),null);
+  const identity=hostConnectionIdentity(await readSettings(paths));
+  const projectFile=path.join(paths.configDir,'host-tool_call-'+identity.settingsHash+'.json');
+  const before=await stat(projectFile);
+  assert.equal(before.mode&0o777,0o600);
+  assert.deepEqual(await bytes(projectFile),{schema:1,...identity,kind:'tool_call',at:project.at});
+  await ok(codexBridge.call('goal_get',projectArgs));
+  assert.equal((await stat(projectFile)).ino,before.ino);
+  await ok(codexBridge.call('registry_list'));
+  const registry=await readHostConnection(paths);
+  assert.equal(registry.kind,'registry_call');
+  assert.equal((await bytes(legacyFile)).hostId,'cursor');
+  assert.equal(await readHostConnection(paths,{settings:cursor}),null);
+  assert.deepEqual(await diagnostic(),{...registry,projectCallAt:project.at});
+ });
+ await ok(codexBridge.call('registry_list'));
+ const observed=await readHostConnection(paths,{settings:original});
+ const identity=hostConnectionIdentity(original);
+ assert.deepEqual(await bytes(legacyFile),{schema:1,...identity,kind:'registry_call',at:observed.at});
+ assert.equal(await readHostConnection(paths,{settings:cursor}),null);
+ await saveJson(paths.config,cursor);
+ assert.equal((await diagnostic()).hostId,'cursor');
+ await saveJson(paths.config,original);
+ assert.equal((await diagnostic()).hostId,'codex');
+ assert.ok((await diagnostic()).projectCallAt);
+ const connect=run(paths,['connect'],'');
+ assert.equal(connect.status,0,connect.stderr);
+ assert.match(connect.stdout,/project use observed/i);
+ assert.match(connect.stdout,/bridge registry call · installer verification/i);
+});
+
 test('registry call evidence belongs to the saved settings and is invalidated by a host change',async t=>{
  const {paths}=await fixture(t);
  await saveJson(paths.config,{schema:2,host:{id:'codex',options:{}},providers:[],
@@ -250,11 +456,37 @@ test('registry call evidence belongs to the saved settings and is invalidated by
  const settings=await readSettings(paths),identity=hostConnectionIdentity(settings);
  assert.equal(hostConnectionIdentity({schema:1,worker:{apiKey:'private'}}),null);
  assert.equal(await readHostConnection(paths),null);
+ const legacyFile=path.join(paths.configDir,'last-host-connection.json');
+ const legacy={schema:1,...identity,at:1000};
+ await saveJson(legacyFile,legacy);
+ assert.deepEqual(await readHostConnection(paths),{kind:'legacy_call',hostId:'codex',at:1000});
+ await saveJson(legacyFile,{...legacy,kind:'tool_call'});
+ assert.equal(await readHostConnection(paths),null);
+ await writeFile(legacyFile,'{');
+ assert.equal(await readHostConnection(paths),null);
+
+ await recordHostConnection(paths,identity,'tool_call');
+ const project=await readHostConnection(paths,{includeProject:true});
+ assert.equal(project?.kind,'tool_call');
+ assert.equal(await readHostConnection(paths),null);
  await recordHostConnection(paths,identity);
  const receipt=await readHostConnection(paths);
  assert.equal(receipt.kind,'registry_call');
  assert.equal(receipt.hostId,'codex');
  assert.ok(Number.isSafeInteger(receipt.at));
+ assert.deepEqual(await readHostConnection(paths,{includeProject:true}),{...receipt,projectCallAt:project.at});
+ const registryFile=path.join(paths.configDir,'host-registry_call-'+identity.settingsHash+'.json');
+ const projectFile=path.join(paths.configDir,'host-tool_call-'+identity.settingsHash+'.json');
+ await writeFile(registryFile,'{');
+ assert.deepEqual(await readHostConnection(paths),receipt);
+ await chmod(legacyFile,0o644);
+ assert.equal(await readHostConnection(paths),null);
+ assert.deepEqual(await readHostConnection(paths,{includeProject:true}),project);
+ await rm(projectFile);
+ await symlink(paths.config,projectFile);
+ assert.equal(await recordHostConnection(paths,identity,'tool_call').catch(()=>false),false);
+ assert.deepEqual(await bytes(paths.config),settings);
+
  await saveJson(paths.config,{...settings,host:{id:'cursor',options:{}},
   defaults:{...settings.defaults,review:{source:'host',hostId:'cursor'}}});
  await recordHostConnection(paths,identity);

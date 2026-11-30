@@ -4,7 +4,7 @@ import {ProviderRegistry} from '../harness/providers/registry.mjs';
 import {isLoopbackProvider,workerEndpoint} from '../harness/worker-profile.mjs';
 import {entry, jsonFile, withLock} from './files.mjs';
 import {readHostConnection} from './hosts/connection-evidence.mjs';
-import {formatHostRegistrationGuide, getHost} from './hosts/index.mjs';
+import {formatHostRegistrationGuide, getHost, hostEvidenceLines, hostWorkflowDiagnosis} from './hosts/index.mjs';
 import {validateMultiWorkerCredentials} from './multi-worker-setup.mjs';
 import {applyPortableWorkerRepair, readPortableRepairBinding, resumePortableSetup} from './portable-setup.mjs';
 import {SETUP_PROBE_MESSAGE, createProviderDiagnostic, discoverProvider, formatProviderDiagnostic, probeProvider} from './provider-diagnostics.mjs';
@@ -36,16 +36,24 @@ async function diagnose(paths, settings, credentials, pending, options, {hostOnl
     return [];
   }
   const host = getHost(settings.host?.id ?? 'codex');
-  if (hostOnly) {
-    output.write(formatHostRegistrationGuide(host.previewRegistration({paths, launcher: paths.launcher})));
-    return [];
-  }
-  const connection = await readHostConnection(paths).catch(() => null);
-  output.write(`Coding app: ${host.displayName}. ${connection ? 'A bridge call was recorded for these settings.' : 'No bridge call is recorded for these settings.'}\n`);
+  const connection = await readHostConnection(paths, {includeProject: true, settings}).catch(() => null);
+  if (hostOnly) output.write(formatHostRegistrationGuide(host.previewRegistration({paths, launcher: paths.launcher})));
+  output.write(`Coding app: ${host.displayName}.\n`);
+  for (const observation of hostEvidenceLines(host.id, connection)) output.write(observation + '\n');
+  const {workflow, reviewer} = hostWorkflowDiagnosis(settings, credentials);
+  if (workflow) output.write(workflow + '\n');
+  if (reviewer) output.write(reviewer + '\n');
+  if (hostOnly) return [];
   output.write('Review the connection steps with mosaic repair --host.\n');
   if (!await entry(paths.launcher)) output.write('Mosaic launcher is missing. Run mosaic doctor to check the installation.\n');
   if (settings.schema === 1) {
+    if (workflow) return [];
     output.write('Worker repair uses portable settings. Run mosaic migrate to review the settings upgrade.\n');
+    return [];
+  }
+  const workers = settings.providers.filter(profile => profile.roles.includes('worker'));
+  if (!workers.length) {
+    if (!workflow) output.write('No API worker is configured.\n');
     return [];
   }
   let canRepairWorker = !pending;
@@ -69,8 +77,6 @@ async function diagnose(paths, settings, credentials, pending, options, {hostOnl
     output.write('Private worker settings or credentials could not be read safely. Run mosaic doctor to check the local setup.\n');
     return [];
   }
-  const workers = settings.providers.filter(profile => profile.roles.includes('worker'));
-  if (!workers.length) output.write('No API worker is configured. Run mosaic setup to add one.\n');
   for (const profile of workers) {
     const key = profile.credentialRef === null ? 'no bearer key configured' : credentialExists(profile, credentials) ? 'bearer key saved' : 'bearer key missing';
     output.write(`Worker ${profile.id}: ${quoted(profile.baseUrl)} · ${quoted(profile.model)} · ${key}.\n`);
@@ -251,15 +257,15 @@ export async function runConnectionRepair(paths, args = [], options = {}) {
   if (pending && selection.command === '--worker') throw Error(pending.repair ? 'Run mosaic repair --resume to finish the approved repair.' : 'Run mosaic setup to resume the pending setup.');
   const settings = readSettingsSync(paths);
   if (selection.command === '--host') {
-    await diagnose(paths, settings, null, pending, io, {hostOnly: true});
+    await diagnose(paths, settings, await validatedCredentials(paths, settings).catch(() => null), pending, io, {hostOnly: true});
     return true;
   }
   if (selection.command === 'diagnose' && io.openMenu && (io.ask || io.input.isTTY && io.output.isTTY)) return runRepairMenu(paths, settings, pending, io);
-  const credentials = await validatedCredentials(paths, settings);
   if (selection.command === 'diagnose') {
-    await diagnose(paths, settings, credentials, pending, io);
+    await diagnose(paths, settings, await validatedCredentials(paths, settings).catch(() => null), pending, io);
     return true;
   }
+  const credentials = await validatedCredentials(paths, settings);
   const readSnapshot = () => canonical(readSettingsSync(paths)) === canonical(settings) && canonical(readCredentialsSync(paths)) === canonical(credentials);
   return repairWorker(paths, selection, settings, credentials, io, readSnapshot);
 }

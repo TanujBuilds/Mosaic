@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {runFirstTask} from '../src/beta/first-task.mjs';
+import {promptForChecks} from '../src/beta/first-task-checks.mjs';
 import {recordHostConnection, hostConnectionIdentity} from '../src/beta/hosts/connection-evidence.mjs';
 import {locations, privateDirectories, saveJson} from '../src/beta/files.mjs';
 import {configuredPolicies} from '../src/beta/settings.mjs';
@@ -66,6 +67,18 @@ function terminal(input = []) {
   };
 }
 
+test('a corrected list binds every command to the runtime verified after the latest answer', async () => {
+  const commands = Array.from({length: 24}, (_, index) => ['node', '--check', 'file' + index]);
+  commands[23] = ['npm', 'test'];
+  const responses = [JSON.stringify(commands), 'node corrected.mjs'];
+  let validations = 0;
+  const checks = await promptForChecks(async () => responses.shift(), () => {}, () => '/node-' + ++validations);
+  assert.equal(validations, 2);
+  assert.equal(checks.length, 24);
+  assert.ok(checks.every(({argv}) => argv[0] === '/node-2'));
+  assert.deepEqual(checks.at(-1), {id:'check-24',argv:['/node-2','corrected.mjs']});
+});
+
 test('the first-task wizard binds the bundled check launcher before asking for approval',
   {skip: process.platform !== 'darwin' || process.arch !== 'arm64'}, async t => {
     const native = await artifact();
@@ -103,6 +116,91 @@ test('the first-task wizard binds the bundled check launcher before asking for a
     assert.equal(f.c.getGoal(invalid.id).status, 'draft');
     assert.equal(f.c.store.all('native_preflight').length, 0);
   });
+
+test('the customer can correct the protected check while keeping the first-task answers', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64',
+}, async t => {
+  const native = await artifact();
+  t.after(() => rm(native.root, {recursive: true, force: true}));
+  const f = await fixture(t, [], native);
+  const repo = await repository(f);
+  const prefix = answers().slice(0, -1);
+  const io = terminal([...prefix, 'npm test', '[broken', JSON.stringify(['node', 'checks/verify.mjs', 'a b'])]);
+  const prompts = [];
+  assert.equal(await runFirstTask(f.paths, [repo.root], {
+    ...io, invoke: f.invoke, ask: prompt => { prompts.push(prompt); return io.ask(prompt); },
+  }), 0);
+  const [goal] = f.c.store.all('goal');
+  assert.deepEqual(f.calls, ['assignment_prepare', 'goal_get']);
+  assert.equal(prompts.filter(prompt => prompt.includes('workflow')).length, 1);
+  assert.equal(prompts.filter(prompt => prompt.startsWith('Correct the protected check')).length, 2);
+  assert.equal(goal.status, 'draft');
+  assert.equal(goal.manifest.objective, prefix[1]);
+  assert.deepEqual(goal.manifest.acceptance, [prefix[2]]);
+  assert.deepEqual(goal.manifest.project.readPaths, ['src/', 'checks/']);
+  assert.deepEqual(goal.manifest.project.checks, [{id:'check-1', argv:[path.join(native.root, 'node'), 'checks/verify.mjs', 'a b']}]);
+  assert.deepEqual(f.c.store.all('task'), []);
+  assert.match(io.read(), /bundled Node/);
+  assert.match(io.read(), /Enter a JSON argument list/);
+});
+
+test('correcting the middle command keeps both neighboring checks and their IDs', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64',
+}, async t => {
+  const native = await artifact();
+  t.after(() => rm(native.root, {recursive: true, force: true}));
+  const f = await fixture(t, [], native);
+  const repo = await repository(f);
+  const args = [['node', '--check', 'src/export.mjs'], ['npm', 'test'], ['node', '--version']];
+  const io = terminal([...answers().slice(0,-1), JSON.stringify(args),
+    JSON.stringify(['node', 'a\0b']), JSON.stringify(['node', 'checks/verify.mjs', 'a b'])]);
+  assert.equal(await runFirstTask(f.paths, [repo.root], {...io, invoke:f.invoke}), 0);
+  assert.deepEqual(f.calls, ['assignment_prepare', 'goal_get']);
+  const [goal] = f.c.store.all('goal');
+  assert.equal(goal.status, 'draft');
+  assert.match(io.read(), /free of null characters/);
+  assert.deepEqual(goal.manifest.project.checks.map(({id,argv}) => [id,...argv.slice(1)]), [
+    ['check-1','--check','src/export.mjs'], ['check-2','checks/verify.mjs','a b'], ['check-3','--version'],
+  ]);
+});
+
+test('a malformed first item never discards later literal commands', async t => {
+  const f = await fixture(t);
+  const repo = await repository(f);
+  const io = terminal([...answers().slice(0,-1), JSON.stringify([null, ['node', '--version']]), 'node checks/verify.mjs']);
+  assert.equal(await runFirstTask(f.paths, [repo.root], {...io, invoke:f.invoke}), 0);
+  const [goal] = f.c.store.all('goal');
+  assert.equal(goal.status, 'draft');
+  assert.deepEqual(f.calls, ['assignment_prepare','goal_get']);
+  assert.deepEqual(goal.manifest.project.checks, [
+    {id:'check-1',argv:['node','checks/verify.mjs']}, {id:'check-2',argv:['node','--version']},
+  ]);
+});
+
+test('repairing a single listed check keeps that list to one command', async t => {
+  const f = await fixture(t);
+  const repo = await repository(f);
+  const io = terminal([...answers().slice(0,-1), JSON.stringify([[null]]),
+    JSON.stringify([['node', '--version'], ['node', 'extra.mjs']]), 'node checks/verify.mjs']);
+  assert.equal(await runFirstTask(f.paths, [repo.root], {...io, invoke:f.invoke}), 0);
+  const [goal] = f.c.store.all('goal');
+  assert.match(io.read(), /Enter one replacement command/);
+  assert.deepEqual(goal.manifest.project.checks, [{id:'check-1', argv:['node','checks/verify.mjs']}]);
+});
+
+test('an ambiguous nested argument prepares just the checks the owner intended', async t => {
+  const f = await fixture(t);
+  const repo = await repository(f);
+  for (const [choice, expected] of [['1', [['node', 'invoice.mjs']]], ['2', [['node', 'invoice.mjs'], ['node', '--version']]]]) {
+    const attemptedList = choice === '1' ? ['[["node","a"],["node","b"]]'] : [];
+    const io = terminal([...answers().slice(0,-1), '["node",["node","--version"]]', choice, ...attemptedList, 'node invoice.mjs']);
+    assert.equal(await runFirstTask(f.paths, [repo.root], {...io, invoke:f.invoke}), 0);
+    const g=f.c.store.all('goal').find(g=>g.manifest.project.checks.length===expected.length);
+    assert.equal(g.status, 'draft');
+    assert.deepEqual(g.manifest.project.checks.map(check=>check.argv),expected);
+  }
+  assert.deepEqual(f.calls,['assignment_prepare','goal_get','assignment_prepare','goal_get']);
+});
 
 test('guided task prepares an exact draft from the current Git project and prints the app handoff', async t => {
   const f = await fixture(t);

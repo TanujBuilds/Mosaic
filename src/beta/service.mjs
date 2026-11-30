@@ -13,6 +13,7 @@ import path from 'node:path';
 import {serve} from '../harness/cli.mjs';
 import {atomic,entry,fileBytes,hash,jsonFile,label,privateDirectories,readMaintenanceDatabase,withLock} from './files.mjs';
 import {client} from './client.mjs';
+import {assertIdle} from './maintenance-idle.mjs';
 
 const exec=promisify(execFile);
 const launchctl=(...args)=>exec('/bin/launchctl',args,{timeout:5000,maxBuffer:65536});
@@ -36,28 +37,6 @@ export function launchAgent(paths){
 <key>StandardErrorPath</key><string>${xml(path.join(paths.state,'coordinator-error.log'))}</string>
 </dict></plist>
 `;
-}
-
-function assertIdle(db,{settingsMigration=false,settingsChange=false,offline=false}={}) {
- if(offline&&db.prepare("SELECT id FROM records WHERE kind='lease' AND id='coordinator' LIMIT 1").get())throw Error('A coordinator lease remains present during offline maintenance. Wait for startup/shutdown or recover and stop its coordinator before retrying.');
- const revision=db.prepare(`SELECT revision.id FROM records AS revision JOIN records AS goal
-  ON goal.kind='goal' AND goal.id=json_extract(revision.data,'$.goalId')
-  WHERE revision.kind='goal_revision' AND json_extract(revision.data,'$.status')='draft'
-
-   AND json_extract(goal.data,'$.status') NOT IN ('completed','partial')
-   AND json_extract(goal.data,'$.hash')=json_extract(revision.data,'$.previousHash')
-   AND json_extract(goal.data,'$.deadline')>? LIMIT 1`).get(Date.now());
- if(revision)throw Error('A prepared revision is still current. Stop and finalize its goal as partial in its host, or supersede the revision, before maintenance.');
- if((settingsMigration||settingsChange)&&db.prepare("SELECT id FROM records WHERE kind='goal' AND json_extract(data,'$.status')='stopped' LIMIT 1").get())throw Error('A stopped approval remains resumable. Retain its exact runtime and settings; resume and finish or finalize it as partial before migration or reconfiguration.');
- const guard=db.prepare(`SELECT kind FROM records WHERE
-  (kind='goal' AND json_extract(data,'$.status') IN ('draft','active','paused')) OR
-  (kind='task' AND (json_extract(data,'$.owner') IS NOT NULL OR json_extract(data,'$.native.writerActive')=1)) OR
-  (kind='task' AND json_extract(data,'$.status')='legacy_reviewing') OR
-  (kind='reviewer' AND json_extract(data,'$.status')='reserved') OR
-  (kind='planning' AND json_extract(data,'$.status') IN ('running','uncertain')) OR
-  (kind='execution_owner' AND json_extract(data,'$.status')!='quiescent') OR
-  (kind='operation' AND json_extract(data,'$.status') IN ('pending','retryable','uncertain')) LIMIT 1`).get();
- if(guard)throw Error('Mosaic Beta has prepared, active or unresolved work. Resolve it in its host before maintenance.');
 }
 
 export async function assertMaintenanceIdle(paths,options={}){

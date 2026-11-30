@@ -58,7 +58,7 @@ async function loadMosaic() {
         throw Error('Mosaic setup changed. Restart the guide to use the newly saved settings.');
       }
     },
-    receipt: () => readHostConnection(paths)
+    receipt: () => readHostConnection(paths, {settings})
   };
 }
 
