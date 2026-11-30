@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,12 +14,13 @@ import {ElicitRequestSchema} from '@modelcontextprotocol/sdk/types.js';
 import {locations, privateDirectories, saveJson} from '../src/beta/files.mjs';
 import {repositoryCommonDirectory} from '../src/harness/assignment-intake.mjs';
 import {digest} from '../src/harness/contracts.mjs';
+import {Coordinator} from '../src/harness/coordinator.mjs';
+import {Dispatcher} from '../src/harness/tools.mjs';
 
-async function bridge(t, {elicitation, answer, worker = false, operation} = {}) {
+async function bridge(t, {elicitation, answer, worker = false, operation, withCoordinator = false, host = 'claude-code'} = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'mosaic-project-chat-'));
   const paths = locations(home, true);
   await privateDirectories(paths);
-  const host = 'claude-code';
   const provider = {schema:1,id:'local',revision:'r1',displayName:'Local',transport:'openai-chat',
     baseUrl:'http://127.0.0.1:1/v1',model:'test',roles:['worker'],capabilities:{workerProtocol:'mosaic-structured-v1',
       transports:['json'],modelDiscovery:'manual',taskKinds:['coding']},maxContextTokens:null,maxOutputTokens:4096,
@@ -28,12 +29,24 @@ async function bridge(t, {elicitation, answer, worker = false, operation} = {}) 
     defaults:{workerId:worker ? 'local' : null,plannerWorkerId:worker ? 'local' : null,review:{source:'host',hostId:host}},
     execution:{backend:'codex-sandbox',backendRevision:1},codexPath:process.execPath,serviceMaxConcurrentTasks:1,
     capacityGroups:worker ? [{id:'local',limit:1}] : []});
+  const coordinator = withCoordinator ? new Coordinator({root:paths.state, beta:true, selectedHost:host}) : null;
+  const dispatcher = coordinator && new Dispatcher({c:coordinator, config:{beta:true}});
+  if (coordinator) t.after(() => coordinator.close());
   const calls = [];
   const server = http.createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
-    const {name} = JSON.parse(body);
+    const {name,input} = JSON.parse(body);
     calls.push(name);
+    if (dispatcher) {
+      try {
+        const result = name === 'tools_list' ? dispatcher.tools() : await dispatcher.invoke(name, input);
+        res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify(result));
+      } catch (error) {
+        res.writeHead(400, {'content-type':'application/json'}).end(JSON.stringify({error:error.message}));
+      }
+      return;
+    }
     const tools=operation?[{name:'operation_get',inputSchema:{type:'object',properties:{}}}]:[];
     const result=name==='tools_list'?tools:name==='operation_get'?operation:null;
     res.writeHead(result?200:400,{'content-type':'application/json'});
@@ -59,7 +72,7 @@ async function bridge(t, {elicitation, answer, worker = false, operation} = {}) 
     if (result.isError) throw Error(value.error);
     return value;
   }
-  return {client, choose, calls, paths};
+  return {client, choose, calls, paths, dispatcher};
 }
 
 test('a connected project chat discovers the entry point and gets one text choice when forms are unavailable', async t => {
@@ -67,6 +80,7 @@ test('a connected project chat discovers the entry point and gets one text choic
   assert.equal((await client.listTools()).tools[0].name, 'choose_workflow');
   assert.match(client.getInstructions(), /use Mosaic.*choose_workflow/s);
   assert.match(client.getInstructions(), /active goal’s pinned mode/);
+  assert.match(client.getInstructions(), /reopen saved work without an ID, use project_pending/);
   assert.match(client.getInstructions(), /approval/);
   const result = await choose();
   assert.equal(result.status, 'choice_required');
@@ -157,4 +171,60 @@ test('completed delivery gives the host a visible sentence alongside the origina
  assert.deepEqual(JSON.parse(result.content[0].text),operation);
  assert.ok(result.content[1].text.includes('commit '+delivery.commit+' on branch '+delivery.branch));
  assert.match(client.getInstructions(),/visible reply/);
+});
+
+
+test('a fresh chat can discover pending work and read the saved draft using only scoped calls', async t => {
+  const {client, calls, paths, dispatcher} = await bridge(t, {withCoordinator:true, host:'codex'});
+  const repo = path.join(paths.home, 'invoice');
+  await mkdir(repo);
+  await writeFile(path.join(repo, 'export.mjs'), 'export default 1;');
+  await writeFile(path.join(repo, 'verify.mjs'), 'import "./export.mjs";');
+  execFileSync('git', ['init', '--quiet', repo]);
+  execFileSync('git', ['-C',repo,'add','.']);
+  execFileSync('git', ['-C',repo,'-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','--quiet','-m','Fixture']);
+  const draft = await dispatcher.invoke('assignment_prepare', {idempotencyKey:'prepare', manifest:{
+    submissionId:'invoice', objective:'Repair invoice export', acceptance:['Check passes'], mode:'codex_only',
+    project:{repo, readPaths:['export.mjs','verify.mjs'],writePaths:['export.mjs'],checks:[{id:'verify',argv:['node','verify.mjs']}]},
+    limits:{hours:1,maxTasks:1,reviewAgentRuns:1}}});
+  assert.equal(draft.status, 'prepared');
+  const listed = await client.listTools();
+  assert.ok(listed.tools.some(tool => tool.name === 'project_pending'));
+  async function invoke(name, args) {
+    const result = await client.callTool({name,arguments:args});
+    assert.ok(!result.isError, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  }
+  const page = await invoke('project_pending', {repo});
+  assert.deepEqual(page.goals.map(goal => goal.goalId), [draft.goalId]);
+  assert.equal((await invoke('owner_goal_view', {goalId:page.goals[0].goalId})).status, 'draft');
+  const invalid = await client.callTool({name:'project_pending',arguments:{repo,goalId:draft.goalId}});
+  assert.equal(invalid.isError, true);
+  assert.deepEqual(calls, ['tools_list','project_pending','owner_goal_view','project_pending']);
+  const activated=await dispatcher.invoke('goal_activate',{goalId:draft.goalId,hash:draft.hash,idempotencyKey:'activate-review'});
+  const task=await dispatcher.invoke('task_submit',{goalId:draft.goalId,idempotencyKey:'submit-review',task:{
+    submissionId:'export',kind:'coding',actor:'codex',objective:'Repair invoice export',acceptance:['Check passes']}});
+  // The ordinary signed-in fixture creates the checked candidate. This bridge fixture starts at its saved review.
+  dispatcher.c.store.put('task',{...task,status:'awaiting_review'});
+  dispatcher.c.store.put('goal',{...activated,id:'another-project',manifest:{...activated.manifest,
+    project:{...activated.manifest.project,repo:repo+'-neighbor'},objective:'Neighbor-only'}});
+  dispatcher.c.store.put('task',{...task,id:'another-task',goalId:'another-project',status:'awaiting_review'});
+  const start=calls.length;
+  const status=await invoke('project_pending',{repo});
+  assert.deepEqual(status.goals.map(g=>g.goalId),[draft.goalId]);
+  assert.deepEqual(status.goals[0].pendingReviews,[{taskId:task.id,status:'awaiting_review',assignedTo:'codex',count:1}]);
+  assert.deepEqual(calls.slice(start),['project_pending']);
+  for(let i=0;i<103;i++)dispatcher.c.store.put('task',{...task,id:'previous-'+i,status:'accepted'});
+  for(let i=0;i<55;i++)dispatcher.c.store.put('task',{...task,id:'later-'+i,status:'awaiting_review'});
+  const summary=await invoke('project_pending',{repo});
+  assert.deepEqual(summary.goals[0].pendingReviews,[{status:'awaiting_review',assignedTo:'codex',count:56}]);
+  const recent=await invoke('project_pending',{repo,reviewGoalId:draft.goalId});
+  assert.equal(recent.reviews.length,50);
+  const last=await invoke('project_pending',{repo,reviewGoalId:draft.goalId,beforeReviewTaskId:recent.nextBeforeReviewTaskId});
+  const all=[...recent.reviews,...last.reviews];
+  assert.equal(new Set(all.map(row=>row.taskId)).size,56);
+  assert.ok(all.every(row=>row.status==='awaiting_review'&&row.assignedTo==='codex'));
+  assert.equal(last.nextBeforeReviewTaskId,undefined);
+
+
 });

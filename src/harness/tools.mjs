@@ -1,7 +1,7 @@
 import {goalDeliveryResult} from './delivery-records.mjs';
-import {projectResults} from './project-results.mjs';
+import {projectPending,projectResults} from './project-results.mjs';
 import {readNativeHandoff} from './native-candidates.mjs';
-import {actionContext,controlBinding,ownerGoalView,ownerInbox,savedDelivery} from './owner-inbox.mjs';
+import {actionContext,controlBinding,ownerGoalView,ownerInbox,savedDelivery,unresolvedQuestions} from './owner-inbox.mjs';
 import {bindingFields} from './review/contracts.mjs';
 import {submitHostReview} from './review/submission-response.mjs';
 import {randomUUID} from 'node:crypto';
@@ -79,6 +79,7 @@ export class Dispatcher {
   add('task_submit','Submit a narrower assignment within the active approved goal. Collaborative consult/coding candidates wait for supervisor review; DeepSeek-only uses checks without Codex.',{goalId:str,task:taskSchema,expectedGoalHash:str,expectedGoalVersion:{...number,minimum:1}},['goalId','task'],true,(i,k)=>{if(isOvernightV2(c.store.get('goal',i.goalId).manifest))throw Error('Overnight v2 stages require an atomically validated planner graph');return c.submitTask({...i.task,goalId:i.goalId,...(i.expectedGoalHash!==undefined?{expectedGoalHash:i.expectedGoalHash}:{}),...(i.expectedGoalVersion!==undefined?{expectedGoalVersion:i.expectedGoalVersion}:{})},k);});
   add('task_get','Inspect a task, its checkpoint and counters.',{taskId:str},['taskId'],false,i=>({...c.getTask(i.taskId),observerCursor:Number(c.store.db.prepare('SELECT COALESCE(MAX(seq),0) AS n FROM events').get().n)}));
   add('artifacts_list','List only saved allowlisted artifacts with checksums; no arbitrary paths.',{taskId:str},['taskId'],false,i=>this.artifacts.list(i.taskId));
+  if(config.beta)add('project_pending','Look up existing pending work when the owner reopens this project without a goal or task ID. Pass the absolute Git worktree or a directory inside it. Returns only pending goals from this checkout. A draft awaits owner approval. For active work, pendingReviews gives each saved assignment and its count. Answer from this summary when sufficient. To list individual reviews, pass the returned goalId as reviewGoalId. Continue that list with nextBeforeReviewTaskId as beforeReviewTaskId. Use owner_goal_view with a returned goalId for other task details. Report matches separately, and ask which to continue before acting. Use nextBeforeGoalId as beforeGoalId for older matches.',{repo:str,beforeGoalId:str,reviewGoalId:str,beforeReviewTaskId:str},['repo'],false,i=>projectPending(c,i));
   if(config.beta)add('project_results','Find where Mosaic landed work in the open project without goal or task IDs. Pass the absolute path of the user’s current Git worktree or subdirectory. Returns saved branch and commit for each integrated coding task in this checkout, newest tasks first. Report multiple matches separately. Use nextBeforeTaskId as beforeTaskId for older deliveries.',{repo:str,beforeTaskId:str},['repo'],false,i=>projectResults(c,i));
   if(config.beta)add('owner_inbox','List up to 50 saved owner decisions and handoffs without dispatching work.',{goalId:str,itemId:str},[],false,i=>ownerInbox(c,i));
   if(config.beta)add('owner_goal_view','Inspect a compact saved goal with scopes, limits and assignment status. Use view coding_result for its validated coding results.',{goalId:str,view:{...str,enum:['coding_result']}},['goalId'],false,i=>
@@ -150,7 +151,7 @@ export class Dispatcher {
    }
    return {...(delivery?{delivery}:{}),...operation,observerCursor:cursor};
   });
-  add('questions_list','List unresolved task questions.',{goalId:str},[],false,i=>c.store.all('task').filter(t=>(!i.goalId||t.goalId===i.goalId)&&['awaiting_supervisor','awaiting_user'].includes(t.status)).map(t=>({taskId:t.id,goalId:t.goalId,status:t.status,question:t.questions.at(-1)})));
+  add('questions_list','List unresolved questions on current active tasks.',{goalId:str},[],false,i=>unresolvedQuestions(c,i));
   add('question_answer','Answer within scope; DeepSeek-only requires a user answer.',{taskId:str,answer:str,expectedQuestionId:str,expectedGoalHash:str,responder:{...str,enum:['user','codex']}},['taskId','answer','responder'],true,(i,k)=>c.answer(i,k));
   add('task_priority','Set scheduling priority with a recorded reason.',{taskId:str,priority:{...str,enum:['blocking','normal','background']},reason:str},['taskId','priority','reason'],true,(i,k)=>c.setPriority(i,k));
   add('queue_get','Inspect execution queue and separate review inbox.',{goalId:str},[],false,i=>{const p=c.effectivePriorities(),tasks=c.store.all('task').filter(t=>!i.goalId||t.goalId===i.goalId);return {execution:tasks.filter(t=>['queued','suspended','running','uncertain','codex_ready','codex_active'].includes(t.status)).sort((a,b)=>p.get(b.id)-p.get(a.id)||a.sequence-b.sequence).map(t=>({...c.getTask(t.id),effectivePriority:p.get(t.id)})),review:tasks.filter(t=>['awaiting_review','awaiting_legacy_review','legacy_reviewing','ready_to_integrate'].includes(t.status))};});

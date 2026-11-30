@@ -1,7 +1,6 @@
-import {hasDeliveryProject, savedDelivery, withDeliveryRecords} from './delivery-records.mjs';
+import {currentSavedReview, currentSavedTask, hasDeliveryProject, savedDelivery, withDeliveryRecords} from './delivery-records.mjs';
 import {stripVTControlCharacters} from 'node:util';
 import {digest,identifier} from './contracts.mjs';
-import {taskGoalId} from './store.mjs';
 
 export function terminalText(value){
  return stripVTControlCharacters(typeof value==='object'?'':String(value??'')).replace(/[\p{Cc}\p{Cf}]/gu,' ');
@@ -19,6 +18,11 @@ export function controlBinding(store,goal,task=null){
  const seq=store.db.prepare("SELECT MAX(seq) AS seq FROM events WHERE goal_id=? AND type='work.control'").get(goal.id).seq;
  return digest({goalId:goal.id,goalHash:goal.hash,version:goal.version,status:goal.status,seq,
   task:task?{id:task.id,status:task.status,hash:task.hash,paused:!!task.pauseRequested,stopped:!!task.stopRequested}:null});
+}
+
+function hasControlIdentity(goal) {
+ return Number.isSafeInteger(goal.version) && goal.version > 0 &&
+  typeof goal.hash === 'string' && /^[0-9a-f]{64}$/u.test(goal.hash);
 }
 
 function inboxItem(kind,goal,task,detail,action=null,binding=null){
@@ -45,14 +49,13 @@ export function actionContext(c,{goalId,taskId}){
 function readActionContext(c,goalId,taskId,records){
  const goal=records.one('goal',goalId);
  const scope={id:goal.id,hash:goal.hash,version:goal.version,status:goal.status,deadline:goal.deadline,
-  objective:goal.manifest.objective,limits:goal.manifest.limits,controlBinding:controlBinding(c.store,goal)};
+  objective:goal.manifest.objective,limits:goal.manifest.limits,controlBinding:hasControlIdentity(goal)?controlBinding(c.store,goal):null};
  if(goal.status==='draft')scope.manifest=goal.manifest;
  if(!taskId)return scope;
  const task=records.one('task',taskId);
  if(task.goalId!==goal.id)throw Error('Task belongs to a different goal.');
- const question=Array.isArray(task.questions)?task.questions.at(-1):null;
- if(['awaiting_user','awaiting_supervisor'].includes(task.status)&&question)
-  scope.question={id:question.id,text:question.text};
+ const question=currentQuestion(goal,task);
+ if(question)scope.question={id:question.id,text:question.text};
  scope.taskObjective=task.spec.objective;
  scope.taskStatus=task.status;
  scope.taskDeadline=task.deadline;
@@ -72,29 +75,73 @@ function readActionContext(c,goalId,taskId,records){
  return scope;
 }
 
-export function ownerInbox(c,{goalId=null,actor=null,itemId=null}={}){
- if(goalId!==null)identifier(goalId,'goal ID');
- const selected=itemId?.match(/^(approval|control|question|review|integration|blocker)-(.+)$/u);
- if(itemId!==null&&!selected)throw Error('Invalid inbox item ID.');
- const subjectId=selected?identifier(selected[2],'item subject ID'):null;
- const {db}=c.store;
- const goalFilter=goalId?' AND id=?':'',taskFilter=goalId?` AND ${taskGoalId}=?`:'',scope=goalId?[goalId]:[];
- const rows=db.prepare(`SELECT rowid,kind FROM records WHERE
-  (? IS NULL OR id=?) AND ((kind='goal'${goalFilter} AND json_extract(data,'$.status') IN ('draft','paused','stopped'))
-  OR (kind='task'${taskFilter} AND (? IS NULL OR COALESCE(json_extract(data,'$.executionActor'),json_extract(data,'$.spec.actor'))=?)
-    AND json_extract(data,'$.status') IN ('awaiting_user','awaiting_supervisor','awaiting_review','awaiting_legacy_review','ready_to_integrate','blocked','uncertain')))
-  ORDER BY rowid DESC LIMIT 51`).all(subjectId,subjectId,...scope,...scope,actor,actor);
- const record=db.prepare('SELECT data FROM records WHERE rowid=?');
- const items=rows.slice(0,50).map(({rowid,kind})=>{
-  const value=JSON.parse(record.get(rowid).data);
-  if(kind==='goal'){
-   if(value.status==='draft')return inboxItem('approval',value,null,'Review the prepared goal, scope and limits.','activate',value.hash);
-   return inboxItem('control',value,null,'Goal is '+value.status+'. Resume within its original limits.','resume',controlBinding(c.store,value));
+const inboxTaskStatuses = new Set(['awaiting_user','awaiting_supervisor','awaiting_review','awaiting_legacy_review','ready_to_integrate','blocked','uncertain']);
+
+function currentQuestion(goal, task) {
+ if (!currentSavedTask(goal, task) || !['awaiting_user','awaiting_supervisor'].includes(task.status)) return null;
+ const question = Array.isArray(task.questions) ? task.questions.at(-1) : null;
+ if (typeof question?.text !== 'string') return null;
+ try { identifier(question.id, 'question ID'); } catch { return null; }
+ return question;
+}
+
+export function unresolvedQuestions(c, {goalId}) {
+ return withDeliveryRecords(c.store.db, records => {
+  const goals = new Map(), questions = [];
+  const matches = task => (goalId === undefined || task.goalId === goalId) &&
+   ['awaiting_user','awaiting_supervisor'].includes(task.status);
+  for (const task of records.matching('task', matches)) {
+   if (!goals.has(task.goalId)) goals.set(task.goalId, records.entry('goal', task.goalId)?.value);
+   const question = currentQuestion(goals.get(task.goalId), task);
+   if (question) questions.push({taskId:task.id, goalId:task.goalId, status:task.status, question});
   }
-  const task=value,goal=c.store.get('goal',task.goalId),live=goal.status==='active'&&task.goalVersion===goal.version;
+  return questions;
+ });
+}
+
+function readInbox(c, records, goalId, actor, subjectId, itemId) {
+ const scopedGoal = goalId === null ? null : records.entry('goal', goalId);
+ if (goalId !== null && !scopedGoal) return {items:[], hasMore:false};
+ const selected = (kind, matches) => subjectId === null
+  ? records.matching(kind, matches, {newest:true, positioned:true})
+  : [records.entry(kind, subjectId, matches)];
+ const visibleGoal = goal => goal.status === 'draft' || (['paused','stopped'].includes(goal.status) &&
+  (subjectId !== null || hasControlIdentity(goal)));
+ const goalRows = scopedGoal ? [scopedGoal] : selected('goal', visibleGoal);
+ const rows = [];
+ for (const row of goalRows) {
+  if (row && visibleGoal(row.value) && (subjectId === null || row.value.id === subjectId)) {
+   rows.push({position:row.position, goal:row.value, task:null});
+   if (rows.length === 51) break;
+  }
+ }
+ const matches = task => (goalId === null || task.goalId === goalId) && inboxTaskStatuses.has(task.status) &&
+  (actor === null || (task.executionActor ?? task.spec.actor) === actor);
+ let taskCount = 0;
+ for (const row of selected('task', matches)) {
+  if (!row) continue;
+  const task = row.value;
+  const goal = (scopedGoal ?? records.entry('goal', task.goalId))?.value;
+  if (!goal || (['awaiting_review','awaiting_legacy_review'].includes(task.status) && !currentSavedReview(goal,task))) continue;
+  // The ordinary inbox has no continuation. Ineligible history must not consume its visible slots.
+  if (subjectId === null && ['awaiting_user','awaiting_supervisor'].includes(task.status) && !currentQuestion(goal,task)) continue;
+  rows.push({position:row.position, goal, task});
+  if (++taskCount === 51) break;
+ }
+ rows.sort((a,b) => b.position-a.position);
+ const items = rows.slice(0,50).map(row => renderInboxItem(c, row.goal, row.task));
+ return {items:itemId ? items.filter(item => item.id === itemId) : items, hasMore:rows.length > 50};
+}
+
+function renderInboxItem(c,goal,task){
+  if(!task){
+   if(goal.status==='draft')return inboxItem('approval',goal,null,'Review the prepared goal, scope and limits.','activate',goal.hash);
+   if (!hasControlIdentity(goal)) return inboxItem('control',goal,null,'Saved resume information is unavailable.');
+   return inboxItem('control',goal,null,'Goal is '+goal.status+'. Resume within its original limits.','resume',controlBinding(c.store,goal));
+  }
   if(['awaiting_user','awaiting_supervisor'].includes(task.status)){
-   const question=Array.isArray(task.questions)?task.questions.at(-1):null;
-   return inboxItem('question',goal,task,question?.text??'Question unavailable.',live&&question?'answer':null,question?.id??null);
+   const question=currentQuestion(goal,task);
+   return inboxItem('question',goal,task,question?.text??'Question unavailable.',question?'answer':null,question?.id??null);
   }
   if(task.status==='ready_to_integrate'){
    let current;
@@ -107,8 +154,14 @@ export function ownerInbox(c,{goalId=null,actor=null,itemId=null}={}){
    return inboxItem('review',goal,task,reviewer?.source==='api'?'Waiting for the assigned API reviewer.':reviewer?.source==='host'?'Continue review in '+reviewer.hostId+'.':'Continue with the assigned reviewer.');
   }
   return inboxItem('blocker',goal,task,task.status==='uncertain'?'Execution ownership is uncertain. Inspect saved evidence before recovery.':'Work is blocked. Inspect the saved task evidence.');
- });
- return {items:itemId?items.filter(row=>row.id===itemId):items,hasMore:rows.length>50};
+}
+
+export function ownerInbox(c,{goalId=null,actor=null,itemId=null}={}){
+ if(goalId!==null)identifier(goalId,'goal ID');
+ const selected=itemId?.match(/^(approval|control|question|review|integration|blocker)-(.+)$/u);
+ if(itemId!==null&&!selected)throw Error('Invalid inbox item ID.');
+ const subjectId=selected?identifier(selected[2],'item subject ID'):null;
+ return withDeliveryRecords(c.store.db, records => readInbox(c,records,goalId,actor,subjectId,itemId));
 }
 
 // A terminal summary should remain readable even if a candidate saved a large patch.

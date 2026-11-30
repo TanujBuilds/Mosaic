@@ -6,6 +6,7 @@ import path from 'node:path';
 import {Coordinator} from '../src/harness/coordinator.mjs';
 import {Dispatcher} from '../src/harness/tools.mjs';
 import {startApi} from '../src/harness/api.mjs';
+import {ownerInbox} from '../src/harness/owner-inbox.mjs';
 import {runOwnerAction} from '../src/beta/owner-actions.mjs';
 
 async function setup(t,{coding=false}={}){
@@ -77,4 +78,104 @@ test('older decisions remain addressable after the list fills and terminal confi
   return 'yes';
  }}),/Control state changed/);
  assert.equal(c.getGoal(goal.id).status,'stopped');
+});
+
+test('a scoped inbox counts and returns only records with unambiguous ownership',async t=>{
+ const {c,goal,invoke}=await setup(t,{coding:true});
+ c.activateGoal({goalId:goal.id,hash:goal.hash},'activate');
+ const other=c.prepareGoal({submissionId:'elsewhere',objective:'Neighbor-only',acceptance:['Evidence'],mode:'deepseek_only',environment:'fixture'},'neighbor');
+ const put=c.store.db.prepare("INSERT INTO records(kind,id,data) VALUES('task',?,?)");
+ const task={id:'valid',goalId:goal.id,goalVersion:1,status:'awaiting_review',spec:{kind:'coding',actor:'codex',objective:'Local review'}};
+ put.run(task.id,JSON.stringify(task));
+ for (const [id,version] of [['old',0],['future',2],['unversioned',undefined]]) {
+  put.run(id,JSON.stringify({...task,id,goalVersion:version}));
+  assert.deepEqual((await invoke('owner_inbox',{goalId:goal.id,itemId:'review-'+id})).items,[]);
+ }
+ for(let i=0;i<55;i++){
+  const old={...task,id:'historical-'+i,goalId:other.id,spec:{...task.spec,objective:'Neighbor-only'}};
+  put.run(old.id,JSON.stringify(old).replace('"goalId":','"goalId":'+JSON.stringify(goal.id)+',"goalId":'));
+ }
+ const asked=await invoke('owner_inbox',{goalId:goal.id});
+ assert.deepEqual(asked.items.map(item=>item.taskId),['valid']);assert.equal(asked.hasMore,false);
+ assert.ok(!JSON.stringify(asked).includes('Neighbor-only'));
+ assert.equal((await invoke('owner_inbox',{goalId:goal.id,itemId:'review-historical-3'})).items.length,0);
+ assert.equal(ownerInbox(c,{goalId:goal.id,actor:'deepseek'}).items.length,0);
+ const local=await invoke('owner_inbox',{goalId:goal.id,itemId:'review-valid'});
+ assert.deepEqual(local.items,asked.items);
+});
+
+
+test('a question on an unversioned historical goal has no answer action or binding',async t=>{
+ const {c,goal,invoke}=await setup(t,{coding:true});
+ const historical={...goal,id:'old-goal',status:'active'};
+ delete historical.version;
+ c.store.put('goal',historical);
+ const task={id:'old-question',goalId:historical.id,status:'awaiting_user',spec:{kind:'coding',objective:'Question'},
+  questions:[{id:'old-answer',text:'Open question'}]};
+ c.store.put('task',task);
+ const item=(await invoke('owner_inbox',{goalId:historical.id,itemId:'question-'+task.id})).items[0];
+ assert.equal(item.action,null);
+ assert.equal(item.binding,null);
+ assert.equal((await invoke('owner_action_context',{goalId:historical.id,taskId:task.id})).question,undefined);
+});
+
+test('question lists and both inboxes only offer the same unambiguous current answer',async t=>{
+ const {c,goal,invoke}=await setup(t,{coding:true});
+ c.activateGoal({goalId:goal.id,hash:goal.hash},'activate');
+ const good={id:'live-question',goalId:goal.id,goalVersion:1,status:'awaiting_user',
+  spec:{kind:'coding',objective:'Ask'},questions:[{id:'live-answer',text:'Choose.'}]};
+ const put=c.store.db.prepare("INSERT INTO records(kind,id,data) VALUES('task',?,?)");
+ const expired={...good,id:'stale-question',goalVersion:2};
+ const missing={...good,id:'no-version'};
+ delete missing.goalVersion;
+ for(const task of [good,expired,missing])put.run(task.id,JSON.stringify(task));
+ const duplicate={...good,id:'ambiguous-question'};
+ put.run(duplicate.id,JSON.stringify(duplicate).replace('"goalVersion":1','"goalVersion":2,"goalVersion":1'));
+ for(const shortScope of [{},{goalId:goal.id}]){
+  const questions=await invoke('questions_list',shortScope);
+  assert.deepEqual(questions.map(row=>[row.taskId,row.question.id]),[[good.id,'live-answer']]);
+  const inbox=(await invoke('owner_inbox',shortScope)).items;
+  assert.deepEqual(inbox.filter(item=>item.action==='answer').map(item=>[item.taskId,item.binding]),[[good.id,'live-answer']]);
+  assert.ok(!inbox.some(item=>item.taskId===duplicate.id));
+ }
+});
+
+
+test('unanswerable history does not hide current actions on the first inbox page',async t=>{
+ const {c,goal,invoke}=await setup(t,{coding:true});
+ c.activateGoal({goalId:goal.id,hash:goal.hash},'activate');
+ const fresh={id:'live-answer',goalId:goal.id,goalVersion:1,status:'awaiting_user',
+  spec:{kind:'coding',objective:'Choose a field'},questions:[{id:'live-id',text:'Which field?'}]};
+ c.store.put('task',fresh);
+ for(let i=0;i<60;i++)c.store.put('task',{...fresh,id:'stale-'+i,goalVersion:2});
+ for(const scope of [{},{goalId:goal.id}]) {
+  const page=await invoke('owner_inbox',scope);
+  assert.deepEqual(page.items.map(row=>[row.taskId,row.action,row.binding]),[[fresh.id,'answer','live-id']]);
+  assert.equal(page.hasMore,false);
+  const history=(await invoke('owner_inbox',{...scope,itemId:'question-stale-59'})).items;
+  assert.deepEqual(history.map(row=>[row.taskId,row.action,row.binding]),[['stale-59',null,null]]);
+ }
+});
+
+test('unusable saved control identities cannot interrupt or crowd out a resumable goal',async t=>{
+ const {c,goal,invoke}=await setup(t);
+ c.activateGoal({goalId:goal.id,hash:goal.hash},'activate');
+ c.control({goalId:goal.id,action:'pause'},'pause');
+ for(let i=0;i<55;i++){
+  const old={...goal,id:'unavailable-'+i,status:i%2?'paused':'stopped'};
+  if(i%4===0)delete old.version;
+  else if(i%4===1)old.version=-1;
+  else if(i%4===2)delete old.hash;
+  else old.hash='';
+  c.store.put('goal',old);
+  const exact=await invoke('owner_inbox',{goalId:old.id,itemId:'control-'+old.id});
+  assert.deepEqual(exact.items.map(row=>[row.action,row.binding]),[[null,null]]);
+  assert.equal((await invoke('owner_action_context',{goalId:old.id})).controlBinding,null);
+ }
+ const page=await invoke('owner_inbox',{});
+ assert.equal(page.hasMore,false);
+ assert.deepEqual(page.items.map(item=>[item.goalId,item.action]),[[goal.id,'resume']]);
+ const expected=await invoke('owner_action_context',{goalId:goal.id});
+ assert.equal(page.items[0].binding,expected.controlBinding);
+ assert.match(expected.controlBinding,/^[a-f0-9]{64}$/);
 });

@@ -50,18 +50,24 @@ function deliveryRecords(db) {
     return value;
   }
 
-  function one(kind, id) {
-    const value = decode(byId.get(kind, id), kind, () => true);
-    if (!value) throw Error('Saved ' + kind + ' identity is missing, malformed or ambiguous.');
-    return value;
+  function entry(kind, id, matches = () => true) {
+    const row = byId.get(kind, id);
+    const value = decode(row, kind, matches);
+    return value ? {position:row.position, value} : null;
   }
 
-  function* matching(kind, matches, {before, newest = false} = {}) {
-    const statement = db.prepare('SELECT id,data FROM records WHERE kind=?' +
+  function one(kind, id) {
+    const record = entry(kind, id);
+    if (!record) throw Error('Saved ' + kind + ' identity is missing, malformed or ambiguous.');
+    return record.value;
+  }
+
+  function* matching(kind, matches, {before, newest = false, positioned = false} = {}) {
+    const statement = db.prepare('SELECT id,data,rowid AS position FROM records WHERE kind=?' +
       (before === undefined ? '' : ' AND rowid<?') + ' ORDER BY rowid ' + (newest ? 'DESC' : 'ASC'));
     for (const row of statement.iterate(kind, ...(before === undefined ? [] : [before]))) {
       const value = decode(row, kind, matches);
-      if (value) yield value;
+      if (value) yield positioned ? {position:row.position, value} : value;
     }
   }
 
@@ -71,7 +77,7 @@ function deliveryRecords(db) {
     return row.position;
   }
 
-  return {one, matching, cursor};
+  return {one, entry, matching, cursor};
 }
 
 export function withDeliveryRecords(db, read) {
@@ -80,6 +86,35 @@ export function withDeliveryRecords(db, read) {
   if (ownsSnapshot) db.exec('BEGIN DEFERRED');
   try { return read(deliveryRecords(db)); }
   finally { if (ownsSnapshot) db.exec('ROLLBACK'); }
+}
+
+export function currentSavedTask(goal, task) {
+  return goal?.status === 'active' && Number.isSafeInteger(goal.version) && goal.version > 0 &&
+    task.goalId === goal.id && task.goalVersion === goal.version;
+}
+
+export function currentSavedReview(goal, task) {
+  return currentSavedTask(goal, task) &&
+    (task.status === 'awaiting_review' || task.status === 'awaiting_legacy_review');
+}
+
+export function savedReviewAssignment(goal, task) {
+  if (task.status === 'awaiting_legacy_review') return {assignedTo:'legacy'};
+  const policy = goal.manifest.reviewPolicy;
+  if (policy?.source === 'host' && ['codex','claude-code','cursor','antigravity'].includes(policy.hostId)) {
+    return {assignedTo:policy.hostId};
+  }
+  if (policy?.source === 'api') {
+    const provider = policy.reviewer;
+    if (typeof provider?.id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/u.test(provider.id) &&
+        typeof provider.revision === 'string' && provider.revision.length > 0 && provider.revision.length <= 80 &&
+        !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(provider.revision)) {
+      return {assignedTo:'api',providerId:provider.id,providerRevision:provider.revision};
+    }
+    return {assignedTo:'api'};
+  }
+  if (policy == null && goal.manifest.mode?.review === 'operator') return {assignedTo:'codex'};
+  return {assignedTo:null};
 }
 
 export function savedCommit(task){

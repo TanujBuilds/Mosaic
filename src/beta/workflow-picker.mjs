@@ -7,7 +7,7 @@ const modes = ['collaborative', 'codex_only', 'deepseek_only', 'overnight_review
 const chosenBaseGuidance = 'If the owner chooses a specific commit, including the last commit to leave local edits alone, resolve that choice to its full SHA and keep it. Use a clean linked Git worktree at that commit when needed. Pass the chosen SHA as manifest.project.baseCommit to assignment_prepare even when that worktree already points to it.';
 export const pickerTool = {
   name: 'choose_workflow',
-  description: 'Start here when someone says “use Mosaic” in their project chat. Ask the user to choose a workflow, or pass their explicit choice. Choosing a workflow starts no work.',
+  description: 'Start here when someone asks to begin a new Mosaic task in their project chat. For existing pending work without an ID, use project_pending. Ask the user to choose a workflow, or pass their explicit choice. Choosing a workflow starts no work.',
   inputSchema: {type: 'object', additionalProperties: false, properties: {
     repo: {type: 'string', description: 'Current project’s absolute Git root, when known, to look up an owner-saved workflow.'},
     mode: {type: 'string', enum: modes, description: 'Supply only a workflow explicitly chosen by the user or saved by the owner for this project. Omit to ask.'},
@@ -16,6 +16,7 @@ export const pickerTool = {
 };
 
 export const pickerInstructions = [
+  'When the owner asks what is pending or wants to reopen saved work without an ID, use project_pending for the open project first. Follow nextBeforeGoalId for older matches when listing all work. For a saved draft, report that it awaits approval. For an active goal with pendingReviews, report the count and assigned reviewer from this response. When individual reviews are requested, use project_pending with reviewGoalId and follow nextBeforeReviewTaskId for older reviews. Use owner_goal_view with a matching goalId for other task details, and owner_action_context if the owner requests the exact draft. Report an empty result or lookup error directly. Ask which to continue if several match. End a status-only lookup after reporting, without showing a workflow picker or starting work.',
   'When a user says “use Mosaic” for a new task, start with choose_workflow in the current project chat. Pass the current repository root if known.',
   'Use their explicit mode, then a related active goal’s pinned mode, then an explicitly owner-saved project preference. Continue an active goal directly. An explicit change of mode on active work requires the supported transition or a separate approved goal.',
   'If no mode is known, omit mode. Never infer a mode from the task, the host, or the absence of a worker.',
