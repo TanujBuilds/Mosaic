@@ -1,6 +1,5 @@
 import {promptForChecks} from './first-task-checks.mjs';
 import {savedCommit, savedDelivery} from '../harness/owner-inbox.mjs';
-import {bindNativeCheckCommands} from '../harness/draft-checks.mjs';
 import {macGitReady, gitRecovery} from './git-readiness.mjs';
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -222,11 +221,10 @@ async function guidedTask(output, ask, {repo, settings, host, invoke, readPreset
     line(output, 'Enter the commands to include in this draft.');
   }
   const executionPolicy = settings.schema === 2 ? settings.execution : settings.executionPolicy;
-  const bindChecks = isNativeExecution({executionPolicy}) ? checks => {
-    const {executable} = nativeRuntime(settings, executionPolicy.runtimeFingerprint).runtime;
-    return bindNativeCheckCommands(checks, executable);
-  } : null;
-  const checks = await promptForChecks(question, message => line(output, message), bindChecks);
+  const resolveExecutable = isNativeExecution({executionPolicy})
+    ? () => nativeRuntime(settings, executionPolicy.runtimeFingerprint).runtime.executable
+    : null;
+  const checks = await promptForChecks(question, message => line(output, message), resolveExecutable);
   if (checks === null) throw cancelled;
   let overnightPolicy;
   if (mode === 'overnight_review') {

@@ -1,3 +1,5 @@
+import {bindNativeCheckCommands} from '../harness/draft-checks.mjs';
+
 function commandsFromInput(input) {
   if (!input.startsWith('[') && /["'\\|;&<>]/u.test(input)) {
     throw Error('Use JSON argument lists for quoted arguments or multiple commands. Checks do not run through a shell.');
@@ -18,8 +20,8 @@ function validArguments(argv) {
     argv[0].trim().length > 0;
 }
 
-export async function promptForChecks(question, report, bindChecks) {
-  const example = bindChecks ? 'node checks/verify.mjs' : 'npm test';
+export async function promptForChecks(question, report, resolveExecutable) {
+  const example = resolveExecutable ? 'node checks/verify.mjs' : 'npm test';
   let prompt = `Protected check command, e.g. ${example}. Use JSON argument lists for spaces in an argument or multiple commands: `;
   let commands = [];
   let isList = false;
@@ -44,13 +46,16 @@ export async function promptForChecks(question, report, bindChecks) {
       continue;
     }
 
+    // Recheck the installation after each user response, once for the whole list.
+    let executable;
     const checks = [];
     for (const [index, argv] of commands.entries()) {
       const check = {id: `check-${index + 1}`, argv};
       if (!validArguments(argv)) {
         report('Enter a literal executable and up to 99 arguments. Each must be at most 40,000 characters and free of null characters.');
       } else {
-        const bound = bindChecks ? bindChecks([check]) : [check];
+        if (resolveExecutable && executable === undefined) executable = resolveExecutable();
+        const bound = resolveExecutable ? bindNativeCheckCommands([check], executable) : [check];
         if (bound) {
           checks.push(bound[0]);
           continue;

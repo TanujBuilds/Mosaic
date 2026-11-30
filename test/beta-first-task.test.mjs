@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {runFirstTask} from '../src/beta/first-task.mjs';
+import {promptForChecks} from '../src/beta/first-task-checks.mjs';
 import {recordHostConnection, hostConnectionIdentity} from '../src/beta/hosts/connection-evidence.mjs';
 import {locations, privateDirectories, saveJson} from '../src/beta/files.mjs';
 import {configuredPolicies} from '../src/beta/settings.mjs';
@@ -65,6 +66,18 @@ function terminal(input = []) {
     read: () => text,
   };
 }
+
+test('a corrected list binds every command to the runtime verified after the latest answer', async () => {
+  const commands = Array.from({length: 24}, (_, index) => ['node', '--check', 'file' + index]);
+  commands[23] = ['npm', 'test'];
+  const responses = [JSON.stringify(commands), 'node corrected.mjs'];
+  let validations = 0;
+  const checks = await promptForChecks(async () => responses.shift(), () => {}, () => '/node-' + ++validations);
+  assert.equal(validations, 2);
+  assert.equal(checks.length, 24);
+  assert.ok(checks.every(({argv}) => argv[0] === '/node-2'));
+  assert.deepEqual(checks.at(-1), {id:'check-24',argv:['/node-2','corrected.mjs']});
+});
 
 test('the first-task wizard binds the bundled check launcher before asking for approval',
   {skip: process.platform !== 'darwin' || process.arch !== 'arm64'}, async t => {
