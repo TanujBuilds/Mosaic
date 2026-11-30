@@ -20,7 +20,7 @@ import {assertMaintenanceIdle,assertSettingsMaintenanceAllowed,assertBetaStartup
 import {canonical,digest} from '../harness/contracts.mjs';
 import {ProviderRegistry} from '../harness/providers/registry.mjs';
 import {discoverProvider,formatProviderDiagnostic} from './provider-diagnostics.mjs';
-import {getHost,formatHostReadiness} from './hosts/index.mjs';
+import {getHost,formatHostReadiness,hostWorkflowDiagnosis} from './hosts/index.mjs';
 import {readHostConnection} from './hosts/connection-evidence.mjs';
 import {supportsSetupMenus,terminalSetupInput,welcomeSetup} from './terminal-setup.mjs';
 
@@ -396,7 +396,7 @@ export async function doctor(paths,output=process.stdout,options={}){
  let settings,credentials,setupReady=false,registrationSaved=false;
  try{
   settings=await readSettings(paths);
-  if(settings?.schema===2){credentials=await readCredentials(paths);await validateSettingsCredentials(paths,settings,credentials);}
+  if(settings?.schema===2){credentials=await readCredentials(paths);await validateSettingsCredentials(paths,settings,credentials,{allowMissing:true});}
  }catch(error){
   settings=undefined;
   const detail=error instanceof RemoteProviderTransportError
@@ -412,6 +412,7 @@ export async function doctor(paths,output=process.stdout,options={}){
  const gitReady=await (options.gitReady??macGitReady)();
  if(gitReady!==null)check('Git for coding tasks',gitReady,gitReady?'Git found in the selected Apple developer tools.':gitRecovery);
  const selectedHost=settings?.host?.id??'codex';
+ const {workflow,reviewer,missingReviewerCredential}=hostWorkflowDiagnosis(settings,credentials);
  if(selectedHost==='codex'&&settings?.schema!==2){
  const codex=await findCodex(paths,settings?.codexPath);
  check('Codex CLI',!!codex,codex??'Install the Codex CLI, then run codex login.');
@@ -438,11 +439,15 @@ export async function doctor(paths,output=process.stdout,options={}){
   if(fingerprint(await readSettings(paths))!==fingerprint(settings)||fingerprint(await readCredentials(paths))!==fingerprint(credentials))throw Error('Settings or credentials changed while provider diagnostics were open');
  };
  if(settings?.schema===2){
+  if(workflow)check('API worker',true,workflow);
+  if(reviewer)check('API review',!missingReviewerCredential,reviewer);
+  const missingKey=profile=>profile.credentialRef!==null&&!Object.hasOwn(credentials.entries,profile.credentialRef);
   if(options.providers===true){
    await withLock(paths,async()=>{
     await assertSettingsMaintenanceAllowed(paths);await assertDoctorSnapshot();
     const workers=settings.providers.filter(profile=>profile.roles.includes('worker')),secrets=Object.values(credentials.entries),registry=workers.length?ProviderRegistry({profiles:settings.providers,credentialResolver:async ref=>{await assertDoctorSnapshot();return credentials.entries[ref];}}):null;
     for(const profile of settings.providers){
+     if(missingKey(profile)){check('Provider '+profile.id,false,'Bearer key missing. Connectivity unchecked.');continue;}
      if(!profile.roles.includes('worker')){check('Provider '+profile.id,true,profile.displayName+' configured API reviewer; discovery/inference untested (review requires bound task evidence).');continue;}
      const diagnosticClient=registry.createClient({version:1,providerId:profile.id,revision:profile.revision,profileHash:digest(registry.get(profile.id,profile.revision)),policyHash:digest(configuredPolicies(settings).providerPolicy)});
      const beforeRequest=async()=>{await assertSettingsMaintenanceAllowed(paths);await assertDoctorSnapshot();};
@@ -450,7 +455,7 @@ export async function doctor(paths,output=process.stdout,options={}){
      await beforeRequest();check('Provider '+profile.id,!report.failed,formatProviderDiagnostic(report,{secrets}).trim());
     }
    });
-  }else for(const profile of settings.providers)check('Provider '+profile.id,true,profile.displayName+' configured; connectivity/inference untested. No fallback.');
+  }else for(const profile of settings.providers)check('Provider '+profile.id,!missingKey(profile),missingKey(profile)?'Bearer key missing. Connectivity unchecked.':profile.displayName+' configured; connectivity/inference untested. No fallback.');
  }
  else if(settings?.worker){
   const {profile,apiKey}=settings.worker;
@@ -467,7 +472,7 @@ export async function doctor(paths,output=process.stdout,options={}){
     'Could not confirm the required model through discovery. Check the endpoint and bearer key.':
     unsupported?'Discovery is unsupported. The model is configured manually.':'Model discovery failed. Check the endpoint and bearer key.')+untested);
   }
- }else check('API worker',true,selectedHost==='codex'?'Codex only.':'No API worker configured.');
+ }else check('API worker',true,workflow??'No API worker configured.');
  let instructions='not recorded for this configuration',registration=registrationSaved?(paths.isolated?'fixture':'saved'):'unverified';
  if(settings?.schema===2){
   // A manual receipt records instructions, never actual host registration.
@@ -482,7 +487,7 @@ export async function doctor(paths,output=process.stdout,options={}){
  }
  const failed=checks.find(item=>!item.ok);
  const nextAction=failed?(failed.name==='Installation'?'Reinstall Mosaic Beta from a verified archive, then run mosaic doctor.':failed.name==='Setup'||failed.name==='Settings'||failed.name.startsWith('Codex')||failed.name==='Isolated MCP fixture'||failed.name==='Coordinator'?failed.detail:`Resolve the ${failed.name} issue above, then rerun mosaic doctor${options.providers===true?' --providers':''}.`):undefined;
- const connection=settings?await readHostConnection(paths).catch(()=>null):null;
+ const connection=settings?await readHostConnection(paths,{includeProject:true,settings}).catch(()=>null):null;
  const readiness=formatHostReadiness(selectedHost,{configuration:settings?'saved':'not configured',instructions,registration,connection,nextAction});
  const publish=()=>{for(const {name,ok,detail} of checks)output.write(`${ok?'OK':'CHECK'}  ${name} · ${detail}\n`);output.write(readiness);};
  if(settings?.schema===2)await withLock(paths,async()=>{await assertDoctorSnapshot();publish();});else publish();
