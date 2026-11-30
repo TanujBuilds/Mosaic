@@ -58,7 +58,7 @@ export function assignmentSummary(manifest) {
     : 'Review the exact draft. Activate the saved approval hash only with explicit authorization.';
   return {
     objective: display(manifest.objective, 400),
-    project: { repo: display(project.repo, 500), baseCommit: project.baseCommit },
+    project: { repo: display(project.repo, 500), baseCommit: project.baseCommit, ...(project.originRepo?{originRepo:display(project.originRepo,500)}:{}) },
     mode: { id: mode.id, version: mode.version },
     roles: {
       planner: mode.planner,

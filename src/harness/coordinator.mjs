@@ -1,3 +1,4 @@
+import {requireCleanOriginExecution} from './project-origin.mjs';
 import {controlBinding} from './owner-inbox.mjs';
 import {ExecutionOwnership,executionHolds} from './execution-ownership.mjs';
 import {assertNativePreflight,preflightNativeExecution} from './native-preflight.mjs';
@@ -207,12 +208,14 @@ export class Coordinator {
   return next;
  }
  preparePortableGoal(raw,key){return this.prepareGoal(raw,key,{portable:true});}
- prepareLegacyGoal(raw,key){if(this.beta||raw.providerPolicy||raw.reviewPolicy||raw.routingPolicy||raw.executionPolicy)throw Error('Legacy preparation cannot select portable policy');return this.prepareGoal(raw,key,{legacy:true});}
+ prepareLegacyGoal(raw,key){if(raw.project?.originRepo!==undefined)throw Error('Original project associations require portable Codex-only preparation.');if(this.beta||raw.providerPolicy||raw.reviewPolicy||raw.routingPolicy||raw.executionPolicy)throw Error('Legacy preparation cannot select portable policy');return this.prepareGoal(raw,key,{legacy:true});}
  goalManifest(raw,providerRegistry=this.providerRegistry,{historic=false,cachedApproval}={}){
   if(!historic)raw=this.reviewPreparation(raw);
-  if(!this.beta)return normalizeGoal(raw,this.registry,providerRegistry);
-  if(raw.researchPolicy)throw Error('Research is parked in Mosaic Beta');
-  const manifest=normalizeGoal({...raw,mode:raw.mode??(this.workerProfile||raw.providerPolicy?'collaborative':'codex_only'),modeVersion:raw.modeVersion??1},this.registry,providerRegistry);
+  if(this.beta&&raw.researchPolicy)throw Error('Research is parked in Mosaic Beta');
+  const prepared=this.beta?{...raw,mode:raw.mode??(this.workerProfile||raw.providerPolicy?'collaborative':'codex_only'),modeVersion:raw.modeVersion??1}:raw;
+  const manifest=normalizeGoal(prepared,this.registry,providerRegistry,{cachedApproval});
+  if(manifest.projectOriginIdentity&&!cachedApproval)requireCleanOriginExecution(manifest.project);
+  if(!this.beta)return manifest;
   if(!['collaborative','deepseek_only','codex_only','overnight_review'].includes(manifest.mode.id)||(manifest.mode.version!==1&&!isOvernightV2(manifest)))throw Error('Select a built-in Mosaic Beta workflow');
   manifest.mode={...manifest.mode,capabilities:manifest.mode.capabilities.filter(id=>id!=='research')};
   manifest.capabilities=manifest.capabilities.filter(capability=>capability.id!=='research');

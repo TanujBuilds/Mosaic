@@ -1,3 +1,5 @@
+import {digest} from './contracts.mjs';
+import {observedMembership,projectMembership} from './project-origin.mjs';
 import {lstat, realpath, stat} from 'node:fs/promises';
 import path from 'node:path';
 import {currentSavedReview, savedReviewAssignment, withDeliveryRecords} from './delivery-records.mjs';
@@ -28,13 +30,13 @@ export async function nearestRepository(directory) {
   }
 }
 
-export function listProjectDeliveries(db, repo, beforeTaskId) {
-  return withDeliveryRecords(db, records => projectPage(records, repo, beforeTaskId));
+export function listProjectDeliveries(db, repo, beforeTaskId, member = projectMembership(repo, digest)) {
+  return withDeliveryRecords(db, records => projectPage(records, repo, beforeTaskId, member));
 }
 
-function projectPage(records, repo, beforeTaskId) {
+function projectPage(records, repo, beforeTaskId, member) {
   const projects = new Map();
-  for (const goal of records.matching('goal', goal => goal.manifest?.project?.repo === repo)) {
+  for (const goal of records.matching('goal', member)) {
     projects.set(goal.id, {integration:goal.integration});
   }
   if (!projects.size && beforeTaskId === undefined) return {repo, deliveries:[]};
@@ -51,29 +53,30 @@ function projectPage(records, repo, beforeTaskId) {
   return {repo, deliveries};
 }
 
-async function currentProjectRoot(repo) {
+async function currentProject(repo, db) {
   if (typeof repo !== 'string' || !path.isAbsolute(repo) || /[\x00-\x1f\x7f]/u.test(repo)) {
     throw Error('Pass an absolute directory in the open Git project.');
   }
-  let root;
   try {
     const directory = await realpath(repo);
     if (!(await stat(directory)).isDirectory() || directory.split(path.sep).includes('.git')) throw Error();
-    root = await nearestRepository(directory);
+    const root = await nearestRepository(directory);
     if (!root) throw Error();
-    const top = (await checkoutGit(root, ['rev-parse','--show-toplevel'], {identityOnly:true})).replace(/\n$/u, '');
-    if (await realpath(top) !== root) throw Error();
+    const paths = await checkoutGit(root, ['rev-parse','--show-toplevel','--absolute-git-dir'], {identityOnly:true});
+    const [top, admin, ...extra] = paths.replace(/\n$/u, '').split('\n');
+    if (!admin || extra.length || await realpath(top) !== root) throw Error();
+    const member = await observedMembership(root, admin, digest, read => withDeliveryRecords(db, read));
+    return {root, member};
   } catch {
     throw Error('Open a Git worktree or pass a directory inside it to find its saved results.');
   }
-  return root;
 }
 
 const pendingStatuses = new Set(['draft', 'active', 'paused', 'stopped']);
 
-export function listProjectPending(db, repo, beforeGoalId) {
+export function listProjectPending(db, repo, beforeGoalId, member = projectMembership(repo, digest)) {
   return withDeliveryRecords(db, records => {
-    const inProject = goal => goal.manifest.project?.repo === repo && pendingStatuses.has(goal.status);
+    const inProject = goal => pendingStatuses.has(goal.status) && member(goal);
     let before;
     if (beforeGoalId !== undefined) {
       const cursor = records.entry('goal', beforeGoalId, inProject);
@@ -114,12 +117,13 @@ export function listProjectPending(db, repo, beforeGoalId) {
 }
 
 export async function projectResults(c, {repo, beforeTaskId}) {
-  return listProjectDeliveries(c.store.db, await currentProjectRoot(repo), beforeTaskId);
+  const {root, member} = await currentProject(repo, c.store.db);
+  return listProjectDeliveries(c.store.db, root, beforeTaskId, member);
 }
 
-export function listProjectReviews(db, repo, goalId, beforeReviewTaskId) {
+export function listProjectReviews(db, repo, goalId, beforeReviewTaskId, member = projectMembership(repo, digest)) {
   return withDeliveryRecords(db, records => {
-    const entry = records.entry('goal', goalId, goal => goal.status === 'active' && goal.manifest.project?.repo === repo);
+    const entry = records.entry('goal', goalId, goal => goal.status === 'active' && member(goal));
     if (!entry) throw Error('Select an active goal returned by project_pending in this checkout.');
     const goal = entry.value;
     const matches = task => currentSavedReview(goal, task);
@@ -139,7 +143,7 @@ export async function projectPending(c, {repo, beforeGoalId, reviewGoalId, befor
   if (reviewGoalId === undefined && beforeReviewTaskId !== undefined || reviewGoalId !== undefined && beforeGoalId !== undefined) {
     throw Error('Use beforeGoalId for project goals, or reviewGoalId with an optional beforeReviewTaskId for its reviews.');
   }
-  const root = await currentProjectRoot(repo);
-  return reviewGoalId === undefined ? listProjectPending(c.store.db, root, beforeGoalId) :
-    listProjectReviews(c.store.db, root, reviewGoalId, beforeReviewTaskId);
+  const {root, member} = await currentProject(repo, c.store.db);
+  return reviewGoalId === undefined ? listProjectPending(c.store.db, root, beforeGoalId, member) :
+    listProjectReviews(c.store.db, root, reviewGoalId, beforeReviewTaskId, member);
 }
