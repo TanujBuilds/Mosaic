@@ -10,6 +10,8 @@ import {fileURLToPath} from 'node:url';
 import {stripVTControlCharacters} from 'node:util';
 import {locations,privateDirectories,saveJson,withLock} from '../src/beta/files.mjs';
 import {Coordinator} from '../src/harness/coordinator.mjs';
+import {Dispatcher} from '../src/harness/tools.mjs';
+import {startApi} from '../src/harness/api.mjs';
 import {Goals} from '../src/harness/goals.mjs';
 import {detectCodingApps} from '../src/beta/hosts/detection.mjs';
 import {hostConnectionIdentity,readHostConnection,recordHostConnection} from '../src/beta/hosts/connection-evidence.mjs';
@@ -299,6 +301,33 @@ async function openBridge(t, paths, clientName='codex-mcp-client') {
  send({method:'notifications/initialized'});
  return {request,call:(name,args={})=>request('tools/call',{name,arguments:args})};
 }
+
+test('MCP request view reads the exact saved goal without recording project activity',async t=>{
+ const {paths}=await fixture(t);
+ assert.equal(run(paths).status,0);
+ const coordinator=new Coordinator({root:paths.state});
+ t.after(()=>coordinator.close());
+ const dispatcher=new Dispatcher({c:coordinator,config:{beta:true}});
+ const token='a'.repeat(64),api=await startApi({dispatcher,token,viewerToken:'b'.repeat(64)});
+ t.after(()=>api.close());
+ await saveJson(path.join(paths.state,'connection.json'),{url:api.url,token});
+ const goal=coordinator.prepareLegacyGoal({submissionId:'mcp-request-goal',objective:'Preserve Σ and “ß”.',
+  acceptance:['Match the saved wording exactly.'],mode:'codex_only',environment:'fixture'},'mcp-request-goal-prepare');
+ const bridge=await openBridge(t,paths);
+ const tools=(await bridge.request('tools/list',{})).result.tools;
+ assert.deepEqual(tools.find(tool=>tool.name==='goal_get').inputSchema.properties.view.enum,['snapshot','request']);
+ const reply=response=>JSON.parse(response.result.content[0].text);
+ const revision=coordinator.store.revision(),goalId=goal.id;
+ assert.equal(await readHostConnection(paths,{includeProject:true}),null);
+ assert.deepEqual(reply(await bridge.call('goal_get',{goalId,view:'request'})),
+  {id:goalId,hash:goal.hash,version:goal.version,status:'draft',objective:goal.manifest.objective,acceptance:goal.manifest.acceptance});
+ assert.equal(await readHostConnection(paths,{includeProject:true}),null);
+ const full=reply(await bridge.call('goal_get',{goalId}));
+ assert.equal(full.manifest.objective,goal.manifest.objective);
+ assert.deepEqual(full.tasks,[]);
+ assert.equal((await readHostConnection(paths,{includeProject:true})).kind,'tool_call');
+ assert.equal(coordinator.store.revision(),revision);
+});
 
 test('only a saved draft or a matching inbox item records use of a customer project',async t=>{
  for (const final of ['assignment_prepare','owner_inbox']) {
