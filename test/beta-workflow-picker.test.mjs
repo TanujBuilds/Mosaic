@@ -77,6 +77,11 @@ test('a connected project chat discovers the entry point and gets one text choic
   const chosen = await choose({mode:'codex_only'});
   assert.equal(chosen.mode, 'codex_only');
   assert.match(chosen.next, /src\/ for an approved directory and src\/file\.mjs for one file/);
+  for (const guidance of [client.getInstructions(), chosen.next]) {
+    assert.match(guidance, /owner chooses a specific commit/);
+    assert.match(guidance, /clean linked Git worktree/);
+    assert.match(guidance, /chosen SHA as manifest\.project\.baseCommit/);
+  }
   assert.equal(chosen.status, 'selected');
   assert.equal((await choose({mode:'collaborative'})).status, 'setup_required');
   await assert.rejects(choose({mode:'auto'}), /workflow/);
