@@ -33,12 +33,47 @@ export function formatHostRegistrationGuide(preview){
  ].join('\n');
 }
 
-// A bridge call is historical evidence, and does not identify the app or its current health.
+export function hostCallTimes(hostId, connection) {
+ const timestamp=value=>Number.isSafeInteger(value)&&value>0&&value<=8.64e15?value:null;
+ if(!hostId||connection?.hostId!==hostId)return {};
+ return {
+  registryAt:connection.kind==='registry_call'?timestamp(connection.at):null,
+  projectAt:timestamp(connection.kind==='tool_call'?connection.at:connection.kind==='registry_call'?connection.projectCallAt:null)
+ };
+}
+
+export function hostEvidenceLines(hostId, connection) {
+ const {registryAt,projectAt}=hostCallTimes(hostId,connection);
+ return [
+  connection?.hostId===hostId && connection.kind==='legacy_call'?`Earlier bridge call recorded at ${new Date(connection.at).toISOString()}. Its operation is unknown.`:null,
+  projectAt?`Bridge tool call · project use observed at ${new Date(projectAt).toISOString()}.`:null,
+  registryAt?`Last bridge registry call · installer verification at ${new Date(registryAt).toISOString()}.`:'Installer verification · no explicit registry call recorded for these settings.'
+ ].filter(Boolean);
+}
+
+export function hostWorkflowDiagnosis(settings, credentials) {
+ const hostId=settings?.host?.id??(settings?.schema===1?'codex':null);
+ const hasWorker=settings?.schema===2?settings.providers.some(profile=>profile.roles.includes('worker')):!!settings?.worker;
+ const ref=settings?.defaults?.review?.reviewer;
+ const reviewer=settings?.providers?.find(profile=>profile.id===ref?.id&&profile.revision===ref?.revision);
+ const missingReviewerCredential=!!(reviewer?.credentialRef&&credentials&&!Object.hasOwn(credentials.entries,reviewer.credentialRef));
+ return {
+  workflow:hostId==='codex'&&!hasWorker?'No API worker is configured. The workflow can use your signed-in Codex host.':null,
+  reviewer:reviewer?`Selected API reviewer · ${reviewer.id}${missingReviewerCredential?' · bearer key missing':reviewer.credentialRef&&!credentials?' · credential status unavailable':''}.`:null,
+  missingReviewerCredential
+ };
+}
+
+// A bridge call is historical evidence for the saved settings.
 export function formatHostReadiness(hostId,{configuration='selected',instructions='not recorded for this configuration',registration='unverified',connection=null,nextAction}={}){
  const host=getHost(hostId),fixture=registration==='fixture',saved=registration==='saved';
  const registrationDetail=fixture?'saved in a disposable fixture; actual host registration is unverified.':saved?'saved registration verified; actual tool discovery and calls remain unverified.':'unverified; saving local settings or instructions does not register the coding app.';
- const next=nextAction??(fixture||saved?`In an actual ${host.displayName} profile, discover the mosaic-beta tools, then call registry_list with {} to check the connection without dispatching Mosaic work.`:`Run mosaic connect for ${host.displayName} or use mosaic host-preview --host ${hostId} for the JSON preview.`);
- const observed=connection?.hostId===hostId&&connection?.kind==='registry_call';
- const toolCall=observed?`INFO  Last bridge registry call · ${new Date(connection.at).toISOString()}. Check the selected app for its current connection.`:'UNVERIFIED  Host tool call · no successful call observed from the selected coding app.';
+ const {registryAt,projectAt}=hostCallTimes(hostId,connection);
+ const next=nextAction??(registryAt?`Open your project in ${host.displayName} to use Mosaic.`:
+  projectAt||fixture||saved?`In ${host.displayName}, call mosaic-beta registry_list with {} to verify the installer connection.`:
+  `Run mosaic connect for ${host.displayName} or use mosaic host-preview --host ${hostId} for the JSON preview.`);
+ const observations=hostEvidenceLines(hostId,connection).map(line=>`${line.startsWith('Installer')?'UNVERIFIED':'INFO'}  ${line}`);
+ if(!registryAt&&!projectAt)observations.unshift('UNVERIFIED  Host tool call · no successful call observed for these settings.');
+ const toolCall=observations.join('\n');
  return `INFO  Coding app · ${host.displayName} ${configuration}; selection does not prove a connection.\nINFO  Host registration instructions · ${instructions}.\n${fixture||saved?'INFO':'UNVERIFIED'}  Host registration · ${registrationDetail}\nUNVERIFIED  Host tools discovered · no discovery observed from the selected coding app.\n${toolCall}\nINFO  Host evidence · fixture adapters, provider checks and coordinator viewer tools_list do not prove coding-app discovery or a successful call; these stages make no sign-in, host-version, coding-quality or live-provider qualification claim.\nNext action: ${next}\n`;
 }

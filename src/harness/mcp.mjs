@@ -13,7 +13,7 @@ export async function startMcp({invoke,tools=[registryTool],name='frontier-harne
   try{
    if(!tools.some(t=>t.name===request.params.name))throw Error('Unknown harness tool');
    const value=invoke?await invoke(request.params.name,request.params.arguments??{},
-    {capabilities:server.getClientCapabilities(),sendRequest:extra.sendRequest,signal:extra.signal}):new Registry().snapshot();
+    {clientName:server.getClientVersion()?.name,capabilities:server.getClientCapabilities(),sendRequest:extra.sendRequest,signal:extra.signal}):new Registry().snapshot();
    const content=[{type:'text',text:JSON.stringify(value)}];
    if(name==='mosaic-beta' && request.params.name==='operation_get' && value?.status==='completed' &&
       value.name==='task_integrate' && value.delivery?.branch && value.delivery.commit){

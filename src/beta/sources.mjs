@@ -4,6 +4,8 @@ import {OBSERVER_TOOLS} from '../harness/observer.mjs';
 import {entry} from './files.mjs';
 import {chooseCurrent,currentHistory,currentRank} from './current.mjs';
 import {readHostConnection} from './hosts/connection-evidence.mjs';
+import {hostWorkflowDiagnosis} from './hosts/index.mjs';
+import {readCredentials,readSettings} from './settings.mjs';
 
 const labels={beta:'Mosaic Beta (mosaic-beta)',core:'Mosaic core (frontier-harness)'};
 const rank=snapshot=>snapshot.goals.some(g=>g.status==='active')?2:snapshot.goals.length?1:0;
@@ -22,10 +24,14 @@ export function observerClient(paths,{source='auto'}={}){
  let selected=source==='auto'?null:source;
  const decorate=async(id,snapshot,other=[])=>{
   const connections=snapshot.connections;
-  const receipt=id==='beta'&&connections?.host?await readHostConnection(paths).catch(()=>null):null;
+  const settings=id==='beta'&&connections?.host?await readSettings(paths).catch(()=>null):null;
+  const localHost=settings&&(settings.host?.id??'codex')===connections.host.id;
+  const credentials=localHost&&settings.defaults?.review?.source==='api'?await readCredentials(paths).catch(()=>null):null;
+  const receipt=localHost?await readHostConnection(paths,{includeProject:true,settings}).catch(()=>null):null;
   return {...snapshot,source:id,sourceLabel:labels[id],
-   ...(receipt&&receipt.hostId===connections.host.id?{
-    connections:{...connections,host:{...connections.host,lastConnection:receipt}}
+   ...(id==='beta'&&connections?.host?{
+    connections:{...connections,host:{...connections.host,lastConnection:receipt},
+     ...(localHost?hostWorkflowDiagnosis(settings,credentials):{})}
    }:{}),
    sourceHint:other.length?`Other saved goals: mosaic --source ${other[0]}`:null,
    goals:id==='core'?snapshot.goals.map(g=>({...g,workerProfile:g.workerProfile??{displayName:'DeepSeek'}})):snapshot.goals};

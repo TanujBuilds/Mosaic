@@ -13,7 +13,7 @@ import {readOutcomeSnapshot} from '../harness/outcomes/snapshot.mjs';
 import {client} from './client.mjs';
 import {shellQuote} from './files.mjs';
 import {nearestRepository} from '../harness/project-results.mjs';
-import {getHost} from './hosts/index.mjs';
+import {getHost,hostEvidenceLines} from './hosts/index.mjs';
 import {readHostConnection} from './hosts/connection-evidence.mjs';
 import {configuredPolicies, readSettings} from './settings.mjs';
 
@@ -127,11 +127,8 @@ function showChecks(output, checks) {
 
 function showConnection(output, host, connection) {
   line(output, `Coding app: ${host.displayName} (saved selection)`);
-  if (connection?.kind === 'registry_call' && connection.hostId === host.id) {
-    line(output, `Last bridge registry call: ${new Date(connection.at).toISOString()}. Verify the current connection in ${host.displayName}.`);
-  } else {
-    line(output, `Coding-app connection unverified. Run mosaic connect for registration and a registry call in ${host.displayName}.`);
-  }
+  for (const observation of hostEvidenceLines(host.id, connection)) line(output, observation);
+  if (!connection) line(output, `Coding-app connection unverified. Run mosaic connect for registration and a registry call in ${host.displayName}.`);
 }
 
 function showDraft(output, goal, summary) {
@@ -432,7 +429,7 @@ export async function runFirstTask(paths, args = [], options = {}) {
   }
   line(output, 'Prepare your first coding task');
   const host = getHost(settings.host?.id ?? 'codex');
-  const connection = await readHostConnection(paths).catch(() => null);
+  const connection = await readHostConnection(paths, {includeProject: true, settings}).catch(() => null);
   showConnection(output, host, connection);
   const guide = prompt => guidedTask(output, prompt, {repo, settings, host, invoke, readPreset});
   try {

@@ -8,7 +8,7 @@ import test from 'node:test';
 import { locations, privateDirectories, saveJson } from '../src/beta/files.mjs';
 import { assertMaintenanceIdle } from '../src/beta/service.mjs';
 import { readCredentials, readSettings } from '../src/beta/settings.mjs';
-import { setup, setupComplete } from '../src/beta/setup.mjs';
+import { doctor, setup, setupComplete } from '../src/beta/setup.mjs';
 import { runConnectionRepair } from '../src/beta/connection-repair.mjs';
 import { Store } from '../src/harness/store.mjs';
 
@@ -86,6 +86,47 @@ test('local diagnosis and host review make no provider calls or host writes', as
   assert.match(io.text(), /mosaic repair --worker worker/);
   assert.match(io.text(), /mosaic-beta.*registry_list/);
   assert.deepEqual(await readFile(hostTarget), before);
+  assert.deepEqual(requests, []);
+});
+
+test('Codex can use its signed-in host with no API worker and a separate API reviewer', async t => {
+  const {baseUrl, requests} = await providerFixture(t);
+  const home = await mkdtemp(path.join(os.tmpdir(), 'Mosaic Codex diagnosis '));
+  t.after(() => rm(home, {recursive: true, force: true}));
+  const paths = locations(home, true);
+  await privateDirectories(paths);
+  await mkdir(path.dirname(paths.launcher), {recursive:true});
+  await writeFile(paths.launcher, '#!/bin/sh\nexit 0\n', {mode: 0o755});
+  const settings = {
+    schema: 2, host: {id: 'codex', options: {}},
+    providers: [profile('fixture-reviewer', baseUrl, 'review-key', ['reviewer'])],
+    defaults: {workerId: null, plannerWorkerId: null, review: {source: 'api', reviewer: {id: 'fixture-reviewer', revision: 'r1'}}},
+    execution: {backend: 'codex-sandbox', backendRevision: 1}, codexPath: process.execPath,
+    serviceMaxConcurrentTasks: 1, capacityGroups: [{id: 'fixture', limit: 1}]
+  };
+  await saveJson(paths.config, settings);
+  const before = await readFile(paths.config);
+  const repair = interaction([]);
+  assert.equal(await runConnectionRepair(paths, [], repair), true);
+  const diagnosis = interaction([]);
+  await doctor(paths, diagnosis.output, {gitReady: async () => null});
+  for (const io of [repair, diagnosis]) {
+    assert.match(io.text(), /workflow can use your signed-in Codex host/i);
+    assert.match(io.text(), /Selected API reviewer · fixture-reviewer · bearer key missing/i);
+    assert.doesNotMatch(io.text(), /setup to add|remove.*reviewer|replace.*reviewer/i);
+  }
+  assert.deepEqual(await readFile(paths.config), before);
+  await saveJson(paths.credentials, {schema: 1, entries: {'review-key': oldKey}});
+  const ready = interaction([]);
+  assert.equal(await runConnectionRepair(paths, [], ready), true);
+  assert.match(ready.text(), /Selected API reviewer · fixture-reviewer/);
+  assert.doesNotMatch(ready.text(), /bearer key missing|fixture-shared-worker-secret-271/);
+  await saveJson(paths.config, {...settings, providers: [], capacityGroups: [],
+    defaults: {...settings.defaults, review: {source: 'host', hostId: 'codex'}}});
+  const hostOnly = interaction([]);
+  assert.equal(await runConnectionRepair(paths, [], hostOnly), true);
+  assert.match(hostOnly.text(), /workflow can use your signed-in Codex host/i);
+  assert.doesNotMatch(hostOnly.text(), /API reviewer|mosaic setup/);
   assert.deepEqual(requests, []);
 });
 

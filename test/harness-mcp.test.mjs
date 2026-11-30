@@ -15,3 +15,17 @@ test('real MCP client discovers and invokes the registry without model calls',as
   assert.ok(packet.capabilities.find(c=>c.id==='research'));
  }finally{await client.close();}
 });
+
+test('MCP tool context identifies the client declared by this session', async () => {
+  const module = new URL('../src/harness/mcp.mjs', import.meta.url);
+  const server = `import {startMcp} from ${JSON.stringify(module.href)};
+    await startMcp({invoke: async (_name, _input, {clientName, capabilities}) =>
+      ({clientName, formSupport: !!capabilities.elicitation})});`;
+  const transport = new StdioClientTransport({command:process.execPath,args:['--input-type=module','-e',server]});
+  const client = new Client({name:'mosaic-fixture-client',version:'1'},{capabilities:{elicitation:{}}});
+  try {
+    await client.connect(transport);
+    const reply = await client.callTool({name:'registry_list',arguments:{}});
+    assert.deepEqual(JSON.parse(reply.content[0].text),{clientName:'mosaic-fixture-client',formSupport:true});
+  } finally { await client.close(); }
+});
