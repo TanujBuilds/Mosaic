@@ -857,6 +857,23 @@ test('review reservation rejects source text that differs from its captured snap
  assert.equal(f.c.getTask(task.id).reviews,0);
 });
 
+for(const decision of ['accept','revise'])test('compact saved '+decision+' receipt replays the same review without repeating task evidence',async t=>{
+ const f=await fixture(t,{beta:true}),{goal,task}=await f.candidate();
+ const d=new Dispatcher({c:f.c,worker:{integration:f.integration},config:{beta:true}});
+ const {binding}=(await f.c.reviewService.inbox({goalId:goal.id})).items[0];
+ const ticket=await f.c.reviewService.reserve(binding,'reserve-receipt');
+ const input={...binding,ticketId:ticket.ticketId,verdict:{decision,feedback:'Checked the fixture.',findings:[]},idempotencyKey:'saved-verdict'};
+ const receipt=await d.invoke('review_submit',{...input,view:'receipt'});
+ const full=await d.invoke('review_submit',input);
+ assert.deepEqual(receipt,{id:task.id,goalId:goal.id,ticketId:ticket.ticketId,decision,statusAtSubmission:full.status});
+ assert.ok(full.result);
+ assert.ok(JSON.stringify(receipt).length < JSON.stringify(full).length);
+ assert.equal(f.c.getTask(task.id).reviews,1);
+ if(decision==='accept')await f.integration.accept({taskId:task.id,feedback:'Import'},'integrate');
+ assert.deepEqual(await d.invoke('review_submit',{...input,view:'receipt',idempotencyKey:'retry-verdict'}),receipt);
+ await assert.rejects(()=>d.invoke('review_submit',{...input,view:'receipt',verdict:{...input.verdict,feedback:'Different.'}}),/conflict/i);
+});
+
 for(const beta of [false,true])test(`host review exact candidate, replay and integration (${beta?'beta':'core'})`,async t=>{
  const f=await fixture(t,{beta}),{c}=f,{goal,task}=await f.candidate();
  const inbox=await c.reviewService.inbox({goalId:goal.id,limit:1});assert.equal(inbox.items.length,1);
