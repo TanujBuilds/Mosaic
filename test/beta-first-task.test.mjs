@@ -167,7 +167,7 @@ test('correcting the middle command keeps both neighboring checks and their IDs'
 test('a malformed first item never discards later literal commands', async t => {
   const f = await fixture(t);
   const repo = await repository(f);
-  const io = terminal([...answers().slice(0,-1), JSON.stringify([null, ['node', '--version']]), 'node checks/verify.mjs']);
+  const io = terminal([...answers().slice(0,-1), JSON.stringify([null, ['node', '--version']]), '2', 'node checks/verify.mjs']);
   assert.equal(await runFirstTask(f.paths, [repo.root], {...io, invoke:f.invoke}), 0);
   const [goal] = f.c.store.all('goal');
   assert.equal(goal.status, 'draft');
@@ -175,6 +175,24 @@ test('a malformed first item never discards later literal commands', async t => 
   assert.deepEqual(goal.manifest.project.checks, [
     {id:'check-1',argv:['node','checks/verify.mjs']}, {id:'check-2',argv:['node','--version']},
   ]);
+});
+
+test('a list with a leading object and a later string keeps both neighboring commands', async t => {
+  const f = await fixture(t);
+  const repo = await repository(f);
+  const first = ['node','checks/verify.mjs'], last = ['node','--check','checks/verify.mjs'];
+  const second = ['node','--version'], fourth = ['node','--help',' a b ',''];
+  const listed = JSON.stringify([{},second,'malformed',fourth]);
+  const io = terminal([...answers().slice(0, -1), listed, JSON.stringify(first), JSON.stringify(last)]);
+  const prompts = [];
+  assert.equal(await runFirstTask(f.paths, [repo.root], {...io, invoke:f.invoke,
+    ask: prompt => { prompts.push(prompt); return io.ask(prompt); },
+  }), 0);
+  assert.deepEqual(prompts.filter(prompt => prompt.startsWith('Replace check')).map(prompt => prompt.slice(0, 15)),
+    ['Replace check 1','Replace check 3']);
+  assert.equal(prompts.some(prompt => prompt.includes('Did you mean one command')),false);
+  const [goal] = f.c.store.all('goal');
+  assert.deepEqual(goal.manifest.project.checks, [first,second,last,fourth].map((argv,i) => ({id:'check-'+(i+1),argv})));
 });
 
 test('repairing a single listed check keeps that list to one command', async t => {
@@ -200,6 +218,22 @@ test('an ambiguous nested argument prepares just the checks the owner intended',
     assert.deepEqual(g.manifest.project.checks.map(check=>check.argv),expected);
   }
   assert.deepEqual(f.calls,['assignment_prepare','goal_get','assignment_prepare','goal_get']);
+});
+
+test('a malformed non-string executable can still be corrected as one command', async t => {
+  const f = await fixture(t);
+  const repo = await repository(f);
+  const malformed = JSON.stringify([null, 'checks/verify.mjs', ['--quiet']]);
+  const corrected = ['node', 'checks/verify.mjs', '--quiet'];
+  const io = terminal([...answers().slice(0, -1), malformed, '1', JSON.stringify(corrected)]);
+  const prompts = [];
+  assert.equal(await runFirstTask(f.paths, [repo.root], {...io, invoke:f.invoke,
+    ask: prompt => { prompts.push(prompt); return io.ask(prompt); },
+  }), 0);
+  assert.equal(prompts.filter(prompt => prompt.includes('Did you mean one command')).length, 1);
+  const [goal] = f.c.store.all('goal');
+  assert.deepEqual(goal.manifest.project.checks, [{id:'check-1', argv:corrected}]);
+  assert.deepEqual(f.calls, ['assignment_prepare', 'goal_get']);
 });
 
 test('guided task prepares an exact draft from the current Git project and prints the app handoff', async t => {

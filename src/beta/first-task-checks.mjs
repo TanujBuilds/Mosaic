@@ -6,11 +6,12 @@ function commandsFromInput(input) {
   }
   const parsed = input.startsWith('[') ? JSON.parse(input) : input.split(/\s+/u);
   if (!Array.isArray(parsed) || !parsed.length) throw Error('Enter a check command or a JSON argument list.');
-  // A nested argument list still identifies multiple checks when its first neighbor is malformed.
+  // A leading argument list identifies a batch even if a later item is malformed.
   const isList = parsed.some(Array.isArray);
   const commands = isList ? parsed : [parsed];
   if (commands.length > 100) throw Error('Enter at most 100 protected checks.');
-  return {commands, isList, ambiguous: isList && typeof parsed[0] === 'string'};
+  const leadingScalar = parsed[0] === null || typeof parsed[0] !== 'object';
+  return {commands, isList, ambiguous: isList && leadingScalar};
 }
 
 // Match the literal argv limits of assignment intake before sending the draft.
@@ -20,8 +21,8 @@ function validArguments(argv) {
     argv[0].trim().length > 0;
 }
 
-// A string followed by nested arrays can be either a bad argument or a
-// malformed first list member. Ask before retaining any extra command.
+// A scalar before nested arrays could be an invalid executable or a
+// malformed first list member. Ask before retaining other checks.
 async function chooseShape(question, report) {
   while (true) {
     const choice = await question('Did you mean one command or a list of checks? Enter 1 for one command, 2 for a list, or press Enter to cancel: ');
