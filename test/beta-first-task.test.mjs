@@ -188,6 +188,20 @@ test('repairing a single listed check keeps that list to one command', async t =
   assert.deepEqual(goal.manifest.project.checks, [{id:'check-1', argv:['node','checks/verify.mjs']}]);
 });
 
+test('an ambiguous nested argument prepares just the checks the owner intended', async t => {
+  const f = await fixture(t);
+  const repo = await repository(f);
+  for (const [choice, expected] of [['1', [['node', 'invoice.mjs']]], ['2', [['node', 'invoice.mjs'], ['node', '--version']]]]) {
+    const attemptedList = choice === '1' ? ['[["node","a"],["node","b"]]'] : [];
+    const io = terminal([...answers().slice(0,-1), '["node",["node","--version"]]', choice, ...attemptedList, 'node invoice.mjs']);
+    assert.equal(await runFirstTask(f.paths, [repo.root], {...io, invoke:f.invoke}), 0);
+    const g=f.c.store.all('goal').find(g=>g.manifest.project.checks.length===expected.length);
+    assert.equal(g.status, 'draft');
+    assert.deepEqual(g.manifest.project.checks.map(check=>check.argv),expected);
+  }
+  assert.deepEqual(f.calls,['assignment_prepare','goal_get','assignment_prepare','goal_get']);
+});
+
 test('guided task prepares an exact draft from the current Git project and prints the app handoff', async t => {
   const f = await fixture(t);
   const repo = await repository(f);
