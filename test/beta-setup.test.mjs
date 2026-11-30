@@ -248,6 +248,11 @@ async function bridgeCoordinator(t, paths) {
   {name:'goal_get',description:'Get fixture goal',inputSchema:{type:'object',properties:{goalId:{type:'string'}},required:['goalId']}},
   {name:'owner_inbox',description:'Read a saved decision',inputSchema:{type:'object',properties:{itemId:{type:'string'},goalId:{type:'string'}}}},
   {name:'assignment_prepare',description:'Prepare a draft',inputSchema:{type:'object',properties:{manifest:{type:'object'}}}},
+  {name:'native_start',description:'Queue the project operation',inputSchema:{type:'object',properties:{taskId:{type:'string'}}}},
+  {name:'operation_get',description:'Read the project operation',inputSchema:{type:'object',properties:{operationId:{type:'string'}}}},
+  ...['questions_list','notifications_list','queue_get'].map(name=>({
+   name,description:'List fixture work',inputSchema:{type:'object',properties:{goalId:{type:'string'}}}
+  })),
   {name:'workflow_recipe_list',description:'List workflow recipes',inputSchema:{type:'object',properties:{}}},
   {name:'project_discover',description:'Discover fixture projects',inputSchema:{type:'object',properties:{}}}
  ];
@@ -326,6 +331,21 @@ test('only a saved draft or a matching inbox item records use of a customer proj
     assert.equal(await observation(),null);
     assert.ok((await bridge.call('owner_inbox',{itemId,goalId:'saved'})).result);
     assert.equal(await observation(),null);
+   }
+   for(const name of ['queue_get','questions_list','notifications_list']){
+    for(const rows of [[],[{id:'elsewhere',goalId:'other'}]]){
+     results.set(name,name==='queue_get'?{execution:rows,review:[]}:rows);
+     assert.ok((await bridge.call(name,{goalId:'saved'})).result);
+     assert.equal(await observation(),null);
+    }
+   }
+   for(const status of ['pending','running','failed']){
+    const operation={id:'operation',name:'native_start',taskId:'missing',status};
+    for(const [name,input] of [['native_start',{taskId:'missing'}],['operation_get',{operationId:'operation'}]]){
+     results.set(name,operation);
+     assert.ok((await bridge.call(name,input)).result);
+     assert.equal(await observation(),null);
+    }
    }
    results.set('assignment_prepare',{status:'prepared',goalId:'saved'});
    results.set('owner_inbox',{items:[{id:itemId,goalId:'saved'}]});
