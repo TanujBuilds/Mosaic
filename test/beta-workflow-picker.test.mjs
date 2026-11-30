@@ -16,6 +16,7 @@ import {repositoryCommonDirectory} from '../src/harness/assignment-intake.mjs';
 import {digest} from '../src/harness/contracts.mjs';
 import {Coordinator} from '../src/harness/coordinator.mjs';
 import {Dispatcher} from '../src/harness/tools.mjs';
+import {repository} from './fixtures/mosaic-assignment/repository.mjs';
 
 async function bridge(t, {elicitation, answer, worker = false, operation, withCoordinator = false, host = 'claude-code'} = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'mosaic-project-chat-'));
@@ -170,7 +171,15 @@ test('completed delivery gives the host a visible sentence alongside the origina
  const result=await client.callTool({name:'operation_get',arguments:{}});
  assert.deepEqual(JSON.parse(result.content[0].text),operation);
  assert.ok(result.content[1].text.includes('commit '+delivery.commit+' on branch '+delivery.branch));
- assert.match(client.getInstructions(),/visible reply/);
+ const instructions=client.getInstructions();
+ assert.match(instructions,/visible reply/);
+ assert.match(instructions,/no goal or task ID, first call project_results/);
+ assert.match(instructions,/absolute path of the named checkout, or the current project/);
+ assert.match(instructions,/ask for the checkout path if it is unclear/i);
+ assert.match(instructions,/for either lookup, report the saved commit and branch\. If no branch was saved, give the commit and say the branch is unknown/i);
+ assert.match(instructions,/choices if several deliveries match/i);
+ assert.match(instructions,/this checkout has no saved delivery/i);
+ assert.match(instructions,/both goal and task IDs are known, read owner_action_context/);
 });
 
 
@@ -227,4 +236,34 @@ test('a fresh chat can discover pending work and read the saved draft using only
   assert.equal(last.nextBeforeReviewTaskId,undefined);
 
 
+});
+
+test('a reopened host can read multiple deliveries, an empty checkout and a historical exact receipt', async t => {
+  const {client, paths, dispatcher} = await bridge(t, {withCoordinator:true, host:'codex'});
+  const root = paths.home, coordinator = dispatcher.c;
+  const env = {PATH:'/usr/bin:/bin', HOME:root, GIT_CONFIG_NOSYSTEM:'1', GIT_CONFIG_GLOBAL:'/dev/null'};
+  const target = await repository({root,env});
+  const empty = await repository({root,env}, {name:'second-project'});
+  const goalId = 'reviewed', currentCommit = 'a'.repeat(40), historicalCommit = 'b'.repeat(40);
+  coordinator.store.put('goal', {id:goalId, hash:'h', version:1, status:'completed',
+    manifest:{objective:'Review invoices', project:{repo:target.root}}});
+  for (const [id,integration] of [
+    ['historical', {commit:historicalCommit, worktree:'/previous-checkout'}],
+    ['current', {commit:currentCommit, branch:'reviewed/current'}],
+  ]) {
+    coordinator.store.put('task', {id, goalId, status:'accepted', spec:{kind:'coding', objective:id}, integration});
+  }
+  const read = async (name,args) => {
+    const result = await client.callTool({name, arguments:args});
+    assert.ok(!result.isError, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  const page = await read('project_results', {repo:path.join(target.root,'src')});
+  assert.deepEqual(page.deliveries.map(({branch,commit}) => ({branch,commit})), [
+    {branch:'reviewed/current', commit:currentCommit},
+    {branch:null, commit:historicalCommit},
+  ]);
+  assert.deepEqual((await read('project_results', {repo:empty.root})).deliveries, []);
+  const exact = await read('owner_action_context', {goalId, taskId:'historical'});
+  assert.deepEqual(exact.delivery, {branch:null, commit:historicalCommit});
 });
