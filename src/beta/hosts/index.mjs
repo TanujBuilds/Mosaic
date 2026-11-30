@@ -70,7 +70,8 @@ export function formatHostReadiness(hostId,{configuration='selected',instruction
  const registrationDetail=fixture?'saved in a disposable fixture; actual host registration is unverified.':saved?'saved registration verified; actual tool discovery and calls remain unverified.':'unverified; saving local settings or instructions does not register the coding app.';
  const {registryAt,projectAt}=hostCallTimes(hostId,connection);
  const next=nextAction??(registryAt?`Open your project in ${host.displayName} to use Mosaic.`:
-  projectAt||fixture||saved?`In ${host.displayName}, call mosaic-beta registry_list with {} to verify the installer connection.`:
+  projectAt?`In ${host.displayName}, call mosaic-beta registry_list with {} to verify the installer connection.`:
+  fixture||saved?`In an actual ${host.displayName} profile, discover the mosaic-beta tools, then call registry_list with {} to verify the installer connection.`:
   `Run mosaic connect for ${host.displayName} or use mosaic host-preview --host ${hostId} for the JSON preview.`);
  const observations=hostEvidenceLines(hostId,connection).map(line=>`${line.startsWith('Installer')?'UNVERIFIED':'INFO'}  ${line}`);
  if(!registryAt&&!projectAt)observations.unshift('UNVERIFIED  Host tool call · no successful call observed for these settings.');
