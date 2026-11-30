@@ -4,9 +4,11 @@ function commandsFromInput(input) {
   }
   const parsed = input.startsWith('[') ? JSON.parse(input) : input.split(/\s+/u);
   if (!Array.isArray(parsed) || !parsed.length) throw Error('Enter a check command or a JSON argument list.');
-  const commands = Array.isArray(parsed[0]) ? parsed : [parsed];
+  // A nested argument list still identifies multiple checks when its first neighbor is malformed.
+  const isList = parsed.some(Array.isArray);
+  const commands = isList ? parsed : [parsed];
   if (commands.length > 100) throw Error('Enter at most 100 protected checks.');
-  return commands;
+  return {commands, isList};
 }
 
 // Match the literal argv limits of assignment intake before sending the draft.
@@ -20,6 +22,7 @@ export async function promptForChecks(question, report, bindChecks) {
   const example = bindChecks ? 'node checks/verify.mjs' : 'npm test';
   let prompt = `Protected check command, e.g. ${example}. Use JSON argument lists for spaces in an argument or multiple commands: `;
   let commands = [];
+  let isList = false;
   let replaceAt = null;
   let retry = false;
   while (true) {
@@ -27,10 +30,12 @@ export async function promptForChecks(question, report, bindChecks) {
     if (!input) return retry ? null : [];
     try {
       const entered = commandsFromInput(input);
-      if (replaceAt === null) commands = entered;
-      else {
-        if (entered.length !== 1) throw Error('Enter one replacement command. The other checks are kept.');
-        commands[replaceAt] = entered[0];
+      if (replaceAt === null) {
+        commands = entered.commands;
+        isList = entered.isList;
+      } else {
+        if (entered.commands.length !== 1) throw Error('Enter one replacement command. The other checks are kept.');
+        commands[replaceAt] = entered.commands[0];
       }
     } catch (error) {
       report(error instanceof SyntaxError ? 'Enter a JSON argument list such as ["node","checks/verify.mjs"].' : error.message);
@@ -52,7 +57,7 @@ export async function promptForChecks(question, report, bindChecks) {
         }
         report('Protected checks use the bundled Node runtime. Enter a Node check such as node checks/verify.mjs.');
       }
-      replaceAt = commands.length === 1 ? null : index;
+      replaceAt = isList ? index : null;
       prompt = replaceAt === null ? 'Correct the protected check, or press Enter to cancel: ' :
         `Replace check ${index + 1} of ${commands.length}. Other checks are kept. Press Enter to cancel: `;
       retry = true;

@@ -151,6 +151,30 @@ test('correcting the middle command keeps both neighboring checks and their IDs'
   ]);
 });
 
+test('a malformed first item never discards later literal commands', async t => {
+  const f = await fixture(t);
+  const repo = await repository(f);
+  const io = terminal([...answers().slice(0,-1), JSON.stringify([null, ['node', '--version']]), 'node checks/verify.mjs']);
+  assert.equal(await runFirstTask(f.paths, [repo.root], {...io, invoke:f.invoke}), 0);
+  const [goal] = f.c.store.all('goal');
+  assert.equal(goal.status, 'draft');
+  assert.deepEqual(f.calls, ['assignment_prepare','goal_get']);
+  assert.deepEqual(goal.manifest.project.checks, [
+    {id:'check-1',argv:['node','checks/verify.mjs']}, {id:'check-2',argv:['node','--version']},
+  ]);
+});
+
+test('repairing a single listed check keeps that list to one command', async t => {
+  const f = await fixture(t);
+  const repo = await repository(f);
+  const io = terminal([...answers().slice(0,-1), JSON.stringify([[null]]),
+    JSON.stringify([['node', '--version'], ['node', 'extra.mjs']]), 'node checks/verify.mjs']);
+  assert.equal(await runFirstTask(f.paths, [repo.root], {...io, invoke:f.invoke}), 0);
+  const [goal] = f.c.store.all('goal');
+  assert.match(io.read(), /Enter one replacement command/);
+  assert.deepEqual(goal.manifest.project.checks, [{id:'check-1', argv:['node','checks/verify.mjs']}]);
+});
+
 test('guided task prepares an exact draft from the current Git project and prints the app handoff', async t => {
   const f = await fixture(t);
   const repo = await repository(f);
