@@ -69,7 +69,15 @@ export class Dispatcher {
   if(!config.beta)add('legacy_assignment_prepare','Explicit compatibility intake for a historical nonportable workflow.',{manifest:assignmentManifestSchema},[],true,(i,k)=>prepareAssignment(c,i.manifest,k,{legacy:true}));
   add('overnight_preflight','Verify the exact approved infrastructure checks in the actual scoped sandbox before activation.',{goalId:str,hash:str},['goalId','hash'],true,(i,k)=>this.launch('overnight_preflight',i,k,()=>new OvernightPreflight({c,checksFactory:worker.checksFactory,config:worker.config}).run(i,k)));
   add('goal_activate','Approve the exact prepared hash and activate within its limits.',{goalId:str,hash:str},['goalId','hash'],true,async(i,k)=>{await c.preflightExecution(i,{config,checksFactory:worker.checksFactory});return c.activateGoal(i,k);});
-  add('goal_get','List the latest up to50 bounded goal summaries with total/truncated; goalId inspects one exact goal; explicit view:snapshot returns the legacy full operator snapshot.',{goalId:str,view:{...str,enum:['snapshot']}},[],false,i=>{
+  add('goal_get',config.beta
+   ? 'For the exact saved goal objective and acceptance, pass goalId and view request. Use the returned status to distinguish a draft. For complete task and review history pass only goalId. With no arguments list up to 50 recent goal summaries. Use view snapshot alone for the full operator snapshot.'
+   : 'List the latest up to50 bounded goal summaries with total/truncated; goalId inspects one exact goal; explicit view:snapshot returns the legacy full operator snapshot.',
+   {goalId:str,view:{...str,enum:config.beta?['snapshot','request']:['snapshot']}},[],false,i=>{
+   if(i.view==='request'){
+    if(i.goalId===undefined)throw Error('The request view requires goalId.');
+    const {id,status,version,hash,manifest}=c.store.get('goal',i.goalId);
+    return {id,status,version:version??null,hash:hash??null,objective:manifest.objective,acceptance:manifest.acceptance??null};
+   }
    if(i.goalId!==undefined&&i.view!==undefined)throw Error('Cannot combine goalId and view selectors');
    return i.goalId!==undefined?c.getGoal(i.goalId):i.view==='snapshot'?c.snapshot():c.goalSummaries();
   });

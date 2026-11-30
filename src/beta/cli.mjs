@@ -30,6 +30,7 @@ export function observedProjectWork(name, input, result) {
   case 'legacy_assignment_prepare':
    return result.status === 'prepared' && hasId(result.goalId);
   case 'goal_get':
+   return input.view !== 'request' && matchesId(result.id, input.goalId);
   case 'owner_goal_view':
   case 'goal_activate':
   case 'goal_finalize':

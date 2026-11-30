@@ -108,6 +108,25 @@ test('exact goal and explicit snapshot preserve full legacy equality without a s
  assert.equal(c.store.revision(),revision);
 });
 
+test('public goal request reads the saved wording and version without task or review history',async t=>{
+ const {c,goals}=fixture(t,{count:2,heavy:true});
+ const dispatcher=new Dispatcher({c,config:{beta:true}});
+ const goal=goals[1];
+ goal.manifest.objective='Review the saved request '+ 'Σ'.repeat(2800);
+ goal.manifest.acceptance=['Preserve both bounds','Keep the final σ and ς distinct.'];
+ c.store.put('goal',goal);
+ const revision=c.store.revision();
+ c.getGoal=c.snapshot=c.store.all=()=>{throw Error('Unexpected full-history read');};
+ const request=await dispatcher.invoke('goal_get',{goalId:goal.id,view:'request'});
+ assert.deepEqual(request,{id:goal.id,status:goal.status,version:goal.version,hash:goal.hash,
+  objective:goal.manifest.objective,acceptance:goal.manifest.acceptance});
+ assert.equal((await dispatcher.invoke('goal_get',{goalId:goals[0].id,view:'request'})).status,'draft');
+ await assert.rejects(dispatcher.invoke('goal_get',{view:'request'}),/requires goalId/);
+ await assert.rejects(dispatcher.invoke('goal_get',{goalId:'missing',view:'request'}));
+ await assert.rejects(dispatcher.invoke('goal_get',{goalId:goal.id,view:'snapshot'}),/combine/);
+ assert.equal(c.store.revision(),revision);
+});
+
 test('invalid and mixed selectors reject before any coordinator read',async t=>{
  const {c,dispatcher}=fixture(t,{count:1});
  c.getGoal=c.snapshot=c.goalSummaries=()=>{throw Error('Unexpected coordinator read');};
