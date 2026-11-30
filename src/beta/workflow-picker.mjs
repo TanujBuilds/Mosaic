@@ -7,7 +7,7 @@ const modes = ['collaborative', 'codex_only', 'deepseek_only', 'overnight_review
 const chosenBaseGuidance = 'If the owner chooses a specific commit, including the last commit to leave local edits alone, resolve that choice to its full SHA and keep it. Use a clean linked Git worktree at that commit when needed. Pass the chosen SHA as manifest.project.baseCommit to assignment_prepare even when that worktree already points to it.';
 export const pickerTool = {
   name: 'choose_workflow',
-  description: 'Start here when someone says “use Mosaic” in their project chat. Ask the user to choose a workflow, or pass their explicit choice. Choosing a workflow starts no work.',
+  description: 'Start here when someone asks to begin a new Mosaic task in their project chat. For existing pending work without an ID, use project_pending. Ask the user to choose a workflow, or pass their explicit choice. Choosing a workflow starts no work.',
   inputSchema: {type: 'object', additionalProperties: false, properties: {
     repo: {type: 'string', description: 'Current project’s absolute Git root, when known, to look up an owner-saved workflow.'},
     mode: {type: 'string', enum: modes, description: 'Supply only a workflow explicitly chosen by the user or saved by the owner for this project. Omit to ask.'},
@@ -16,6 +16,7 @@ export const pickerTool = {
 };
 
 export const pickerInstructions = [
+  'When the owner asks what is pending or wants to reopen saved work without an ID, use project_pending for the open project first. Follow nextBeforeGoalId for older matches when listing all work. For a saved draft, report that it awaits approval. For an active goal with pendingReviews, report the count and assigned reviewer from this response. When individual reviews are requested, use project_pending with reviewGoalId and follow nextBeforeReviewTaskId for older reviews. Use owner_goal_view with a matching goalId for other task details, and owner_action_context if the owner requests the exact draft. Report an empty result or lookup error directly. Ask which to continue if several match. End a status-only lookup after reporting, without showing a workflow picker or starting work.',
   'When a user says “use Mosaic” for a new task, start with choose_workflow in the current project chat. Pass the current repository root if known.',
   'Use their explicit mode, then a related active goal’s pinned mode, then an explicitly owner-saved project preference. Continue an active goal directly. An explicit change of mode on active work requires the supported transition or a separate approved goal.',
   'If no mode is known, omit mode. Never infer a mode from the task, the host, or the absence of a worker.',
@@ -23,7 +24,8 @@ export const pickerInstructions = [
   'If setup_required is returned, explain how to connect a worker or let the user choose app-only. After selection, keep the original project and request. Use assignment_prepare for a new draft. For a reviewed first commit, propose at least one independent review in limits.reviewAgentRuns and one coding review per task. Allow two of each if the draft includes a correction and re-review. Keep explicit user limits. When the user gives task limits, put seconds, attempts, modelCalls, reviews and questions in limits.taskLimits.coding. Use one stable submission ID and key for a retry of the same request. When preparation returns prepared, show that saved draft and wait for approval. Read the exact checks with goal_get if needed.',
   chosenBaseGuidance,
   'In the draft, include relevant existing regression checks alongside checks for the requested change. For corrections continue in the same implementation chat and candidate. On a fresh host, use the native start handoff to recover the saved request, feedback and checksToRerun. Preserve earlier passing behavior and run the complete approved check set on the corrected candidate. If the list is truncated, read the task and goal for the full set. If the handoff is unavailable, inspect the current task.',
-  'When a completed integration returns delivery, include its exact branch and commit in your visible reply even when the user only asks if the task is ready. The integration receipt includes a ready-to-send sentence. For an earlier accepted task read owner_action_context with its goal and task IDs.',
+  'When a completed integration returns delivery, include its exact branch and commit in your visible reply even when the user only asks if the task is ready. The integration receipt includes a ready-to-send sentence.',
+  'For an earlier delivery with no goal or task ID, first call project_results. Set repo to the absolute path of the named checkout, or the current project if none was named. Ask for the checkout path if it is unclear. Show the choices if several deliveries match and say when this checkout has no saved delivery. When both goal and task IDs are known, read owner_action_context for that exact task. For either lookup, report the saved commit and branch. If no branch was saved, give the commit and say the branch is unknown.',
 ].join(' ');
 
 function workflowChoices(host, worker) {

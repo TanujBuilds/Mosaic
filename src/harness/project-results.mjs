@@ -1,6 +1,6 @@
 import {lstat, realpath, stat} from 'node:fs/promises';
 import path from 'node:path';
-import {withDeliveryRecords} from './delivery-records.mjs';
+import {currentSavedReview, savedReviewAssignment, withDeliveryRecords} from './delivery-records.mjs';
 import {checkoutGit} from '../project/git.mjs';
 import {savedCommit, savedDelivery, terminalText} from './owner-inbox.mjs';
 
@@ -51,7 +51,7 @@ function projectPage(records, repo, beforeTaskId) {
   return {repo, deliveries};
 }
 
-export async function projectResults(c, {repo, beforeTaskId}) {
+async function currentProjectRoot(repo) {
   if (typeof repo !== 'string' || !path.isAbsolute(repo) || /[\x00-\x1f\x7f]/u.test(repo)) {
     throw Error('Pass an absolute directory in the open Git project.');
   }
@@ -66,5 +66,80 @@ export async function projectResults(c, {repo, beforeTaskId}) {
   } catch {
     throw Error('Open a Git worktree or pass a directory inside it to find its saved results.');
   }
-  return listProjectDeliveries(c.store.db, root, beforeTaskId);
+  return root;
+}
+
+const pendingStatuses = new Set(['draft', 'active', 'paused', 'stopped']);
+
+export function listProjectPending(db, repo, beforeGoalId) {
+  return withDeliveryRecords(db, records => {
+    const inProject = goal => goal.manifest.project?.repo === repo && pendingStatuses.has(goal.status);
+    let before;
+    if (beforeGoalId !== undefined) {
+      const cursor = records.entry('goal', beforeGoalId, inProject);
+      if (!cursor) throw Error('The cursor does not identify pending work in this project. Start the lookup again.');
+      before = cursor.position;
+    }
+    const goals = [], active = new Map();
+    let nextBeforeGoalId;
+    for (const goal of records.matching('goal', inProject, {before, newest:true})) {
+      if (goals.length === 50) {
+        nextBeforeGoalId = goals.at(-1).goalId;
+        break;
+      }
+      const objective = typeof goal.manifest.objective === 'string' ? goal.manifest.objective.slice(0, 240) : '';
+      const summary = {goalId:goal.id, status:goal.status, objective:terminalText(objective)};
+      goals.push(summary);
+      if (goal.status === 'active' && Number.isSafeInteger(goal.version) && goal.version > 0) {
+        active.set(goal.id, {goal, summary});
+      }
+    }
+    if (active.size) {
+      const currentReview = task => currentSavedReview(active.get(task.goalId)?.goal, task);
+      for (const task of records.matching('task', currentReview, {newest:true})) {
+        const {summary, goal} = active.get(task.goalId);
+        const reviews = summary.pendingReviews ??= [];
+        // The current goal pins one assignment for each review status, portable or legacy.
+        const group = reviews.find(item => item.status === task.status);
+        if (group) {
+          group.count++;
+          delete group.taskId;
+        } else {
+          reviews.push({taskId:task.id, status:task.status, ...savedReviewAssignment(goal, task), count:1});
+        }
+      }
+    }
+    return {repo, goals, ...(nextBeforeGoalId ? {nextBeforeGoalId} : {})};
+  });
+}
+
+export async function projectResults(c, {repo, beforeTaskId}) {
+  return listProjectDeliveries(c.store.db, await currentProjectRoot(repo), beforeTaskId);
+}
+
+export function listProjectReviews(db, repo, goalId, beforeReviewTaskId) {
+  return withDeliveryRecords(db, records => {
+    const entry = records.entry('goal', goalId, goal => goal.status === 'active' && goal.manifest.project?.repo === repo);
+    if (!entry) throw Error('Select an active goal returned by project_pending in this checkout.');
+    const goal = entry.value;
+    const matches = task => currentSavedReview(goal, task);
+    const before = beforeReviewTaskId === undefined ? undefined : records.entry('task', beforeReviewTaskId, matches);
+    if (before === null) throw Error('The review cursor does not identify a current review for this goal.');
+    const reviews = [];
+    for (const task of records.matching('task', matches, {before:before?.position, newest:true})) {
+      if (reviews.length === 50) return {repo, goalId, reviews, nextBeforeReviewTaskId:reviews.at(-1).taskId};
+      const objective = typeof task.spec.objective === 'string' ? task.spec.objective.slice(0, 240) : '';
+      reviews.push({taskId:task.id, status:task.status, ...savedReviewAssignment(goal, task), objective:terminalText(objective)});
+    }
+    return {repo, goalId, reviews};
+  });
+}
+
+export async function projectPending(c, {repo, beforeGoalId, reviewGoalId, beforeReviewTaskId}) {
+  if (reviewGoalId === undefined && beforeReviewTaskId !== undefined || reviewGoalId !== undefined && beforeGoalId !== undefined) {
+    throw Error('Use beforeGoalId for project goals, or reviewGoalId with an optional beforeReviewTaskId for its reviews.');
+  }
+  const root = await currentProjectRoot(repo);
+  return reviewGoalId === undefined ? listProjectPending(c.store.db, root, beforeGoalId) :
+    listProjectReviews(c.store.db, root, reviewGoalId, beforeReviewTaskId);
 }
