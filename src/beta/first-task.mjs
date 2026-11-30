@@ -1,3 +1,4 @@
+import {promptForChecks} from './first-task-checks.mjs';
 import {savedCommit, savedDelivery} from '../harness/owner-inbox.mjs';
 import {bindNativeCheckCommands} from '../harness/draft-checks.mjs';
 import {macGitReady, gitRecovery} from './git-readiness.mjs';
@@ -102,20 +103,6 @@ function textList(text) {
   const list = text.startsWith('[') ? JSON.parse(text) : text.split(',').map(item => item.trim()).filter(Boolean);
   if (!Array.isArray(list) || list.some(item => typeof item !== 'string')) throw Error('Use a comma-separated list or a JSON list of strings.');
   return list;
-}
-
-function checkList(text) {
-  if (!text) return [];
-  if (!text.startsWith('[') && /["'\\|;&<>]/u.test(text)) {
-    throw Error('Use JSON argument lists for quoted arguments or multiple commands. Checks do not run through a shell.');
-  }
-  const parsed = text.startsWith('[') ? JSON.parse(text) : text.split(/\s+/u);
-  if (!Array.isArray(parsed) || !parsed.length) throw Error('Enter a check command or a JSON argument list.');
-  const commands = Array.isArray(parsed[0]) ? parsed : [parsed];
-  if (commands.some(command => !Array.isArray(command) || !command.length || command.some(arg => typeof arg !== 'string'))) {
-    throw Error('Each check must have a literal executable and argument list.');
-  }
-  return commands.map((argv, index) => ({id: `check-${index + 1}`, argv}));
 }
 
 function showChecks(output, checks) {
@@ -235,17 +222,12 @@ async function guidedTask(output, ask, {repo, settings, host, invoke, readPreset
     line(output, 'Enter the commands to include in this draft.');
   }
   const executionPolicy = settings.schema === 2 ? settings.execution : settings.executionPolicy;
-  const nativeChecks = isNativeExecution({executionPolicy});
-  const example = nativeChecks ? 'node checks/verify.mjs' : 'npm test';
-  let checks = checkList(await question(`Protected check command, e.g. ${example}. Use JSON argument lists for spaces in an argument or multiple commands: `));
-  if (nativeChecks && checks.length) {
+  const bindChecks = isNativeExecution({executionPolicy}) ? checks => {
     const {executable} = nativeRuntime(settings, executionPolicy.runtimeFingerprint).runtime;
-    checks = bindNativeCheckCommands(checks, executable);
-    if (!checks) {
-      line(output, 'Protected checks use the bundled Node runtime. Run mosaic first-task again and enter a Node check such as node checks/verify.mjs.');
-      return 1;
-    }
-  }
+    return bindNativeCheckCommands(checks, executable);
+  } : null;
+  const checks = await promptForChecks(question, message => line(output, message), bindChecks);
+  if (checks === null) throw cancelled;
   let overnightPolicy;
   if (mode === 'overnight_review') {
     line(output, 'Choose checks that already pass on the committed base for infrastructure preflight.');
