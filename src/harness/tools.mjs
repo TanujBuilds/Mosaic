@@ -1,3 +1,5 @@
+import {goalDeliveryResult} from './delivery-records.mjs';
+import {projectResults} from './project-results.mjs';
 import {readNativeHandoff} from './native-candidates.mjs';
 import {actionContext,controlBinding,ownerGoalView,ownerInbox,savedDelivery} from './owner-inbox.mjs';
 import {bindingFields} from './review/contracts.mjs';
@@ -76,8 +78,10 @@ export class Dispatcher {
   add('task_submit','Submit a narrower assignment within the active approved goal. Collaborative consult/coding candidates wait for supervisor review; DeepSeek-only uses checks without Codex.',{goalId:str,task:taskSchema,expectedGoalHash:str,expectedGoalVersion:{...number,minimum:1}},['goalId','task'],true,(i,k)=>{if(isOvernightV2(c.store.get('goal',i.goalId).manifest))throw Error('Overnight v2 stages require an atomically validated planner graph');return c.submitTask({...i.task,goalId:i.goalId,...(i.expectedGoalHash!==undefined?{expectedGoalHash:i.expectedGoalHash}:{}),...(i.expectedGoalVersion!==undefined?{expectedGoalVersion:i.expectedGoalVersion}:{})},k);});
   add('task_get','Inspect a task, its checkpoint and counters.',{taskId:str},['taskId'],false,i=>({...c.getTask(i.taskId),observerCursor:Number(c.store.db.prepare('SELECT COALESCE(MAX(seq),0) AS n FROM events').get().n)}));
   add('artifacts_list','List only saved allowlisted artifacts with checksums; no arbitrary paths.',{taskId:str},['taskId'],false,i=>this.artifacts.list(i.taskId));
+  if(config.beta)add('project_results','Find where Mosaic landed work in the open project without goal or task IDs. Pass the absolute path of the user’s current Git worktree or subdirectory. Returns saved branch and commit for each integrated coding task in this checkout, newest tasks first. Report multiple matches separately. Use nextBeforeTaskId as beforeTaskId for older deliveries.',{repo:str,beforeTaskId:str},['repo'],false,i=>projectResults(c,i));
   if(config.beta)add('owner_inbox','List up to 50 saved owner decisions and handoffs without dispatching work.',{goalId:str,itemId:str},[],false,i=>ownerInbox(c,i));
-  if(config.beta)add('owner_goal_view','Inspect a compact saved goal with scopes, limits and assignment status.',{goalId:str},['goalId'],false,i=>ownerGoalView(c,i.goalId));
+  if(config.beta)add('owner_goal_view','Inspect a compact saved goal with scopes, limits and assignment status. Use view coding_result for its validated coding results.',{goalId:str,view:{...str,enum:['coding_result']}},['goalId'],false,i=>
+   i.view==='coding_result'?goalDeliveryResult(c.store.db,i.goalId):ownerGoalView(c,i.goalId));
   if(config.beta)add('owner_action_context','Inspect the scope and saved evidence for an owner decision. For integration, pass both goalId and taskId. candidate.binding identifies the saved reviewed candidate. Integration rechecks current state and deadlines. For an accepted task, report delivery.branch and delivery.commit together in chat. Stop integration if the lookup fails or returns no candidate.',{goalId:str,taskId:str},['goalId'],false,i=>actionContext(c,i));
   add('observer_snapshot','Read bounded model/task/agent overviews. No execution controls.',{goalId:str,actor:{...str,enum:['codex','deepseek']}},[],false,i=>this.observer.snapshot(i));
   add('observer_timeline','Read chronological activity with a durable scan cursor; captured and reported provenance are explicit.',{goalId:str,actor:{...str,enum:['codex','deepseek']},after:number,recent:bool,limit:{...number,minimum:1,maximum:200}},[],false,i=>this.observer.timeline(i));

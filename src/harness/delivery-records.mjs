@@ -1,0 +1,139 @@
+import {lstatSync, realpathSync, statSync} from 'node:fs';
+import path from 'node:path';
+import {identifier} from './contracts.mjs';
+
+// JSON.parse keeps the last occurrence of a duplicate object key. On validated JSON,
+// every object member has exactly one colon outside a string. A mismatch with the
+// parsed object's own-property count therefore identifies duplicates at any depth.
+function hasDuplicateMembers(source, value) {
+  let sourceMembers = 0;
+  for (let i = 0; i < source.length; i++) {
+    if (source[i] === ':') sourceMembers++;
+    if (source[i] !== '"') continue;
+    while (++i < source.length) {
+      if (source[i] === '\\') i++;
+      else if (source[i] === '"') break;
+    }
+  }
+  let parsedMembers = 0;
+  const pending = [value];
+  while (pending.length) {
+    const node = pending.pop();
+    if (!Array.isArray(node)) parsedMembers += Object.keys(node).length;
+    for (const child of Object.values(node)) {
+      if (child !== null && typeof child === 'object') pending.push(child);
+    }
+  }
+  return parsedMembers !== sourceMembers;
+}
+
+// Store.get uses JSON.parse. Read each payload once, and use its actual field values for
+// membership. JSON paths in SQLite can resolve differently for historical property names.
+function deliveryRecords(db) {
+  const byId = db.prepare('SELECT id,data,rowid AS position FROM records WHERE kind=? AND id=?');
+
+
+  function decode(row, kind, matches) {
+    if (typeof row?.data !== 'string') return null;
+    let value;
+    try { value = JSON.parse(row.data); }
+    catch (error) { if (error instanceof SyntaxError) return null; throw error; }
+    if (value?.id !== row.id) return null;
+    if (kind === 'goal' && (!value.manifest || typeof value.manifest !== 'object' || Array.isArray(value.manifest))) return null;
+    if (kind === 'task' && (typeof value.goalId !== 'string' || typeof value.spec?.kind !== 'string')) return null;
+    if (!matches(value)) return null;
+    try {
+      identifier(value.id);
+      if (kind === 'task') identifier(value.goalId);
+    } catch { return null; }
+    if (hasDuplicateMembers(row.data, value)) return null;
+    return value;
+  }
+
+  function one(kind, id) {
+    const value = decode(byId.get(kind, id), kind, () => true);
+    if (!value) throw Error('Saved ' + kind + ' identity is missing, malformed or ambiguous.');
+    return value;
+  }
+
+  function* matching(kind, matches, {before, newest = false} = {}) {
+    const statement = db.prepare('SELECT id,data FROM records WHERE kind=?' +
+      (before === undefined ? '' : ' AND rowid<?') + ' ORDER BY rowid ' + (newest ? 'DESC' : 'ASC'));
+    for (const row of statement.iterate(kind, ...(before === undefined ? [] : [before]))) {
+      const value = decode(row, kind, matches);
+      if (value) yield value;
+    }
+  }
+
+  function cursor(id, matches) {
+    const row = byId.get('task', id);
+    if (!decode(row, 'task', matches)) throw Error('The result cursor does not identify a delivery in this project.');
+    return row.position;
+  }
+
+  return {one, matching, cursor};
+}
+
+export function withDeliveryRecords(db, read) {
+  // Keep project, task, and cursor identities in one read snapshot, including across external writers.
+  const ownsSnapshot = !db.isTransaction;
+  if (ownsSnapshot) db.exec('BEGIN DEFERRED');
+  try { return read(deliveryRecords(db)); }
+  finally { if (ownsSnapshot) db.exec('ROLLBACK'); }
+}
+
+export function savedCommit(task){
+ const commit=task.integration?.commit;
+ return typeof commit==='string' && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/iu.test(commit) && !/^0+$/u.test(commit)?commit:null;
+}
+
+// Validate the saved literal branch spelling without resolving HEAD or running Git in a historical checkout.
+function savedBranch(name){
+ if(typeof name!=='string'||!name.isWellFormed()||name==='HEAD'||name.startsWith('-')||name.endsWith('.')||
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name)||name.includes('..')||name.includes('@{')||/[\x00-\x20\x7f~^:?*\[\\]/u.test(name))return null;
+ return name.split('/').every(part=>part && !part.startsWith('.') && !part.endsWith('.lock'))?name:null;
+}
+
+export function savedDelivery(goal,task){
+ const receipt=task.integration,commit=savedCommit(task);
+ if(task.status!=='accepted'||task.spec?.kind!=='coding'||!commit)return null;
+ // Earlier releases stored the destination on the goal; match its registered checkout.
+ const matchingCheckout=typeof receipt.worktree==='string' && receipt.worktree.length>0 && receipt.worktree===goal?.integration?.worktree;
+ const branch=Object.hasOwn(receipt,'branch')?receipt.branch:(matchingCheckout?goal.integration.branch:null);
+ return {branch:savedBranch(branch),commit};
+}
+
+export function hasDeliveryProject(goal) {
+  const repo = goal.manifest?.project?.repo;
+  if (typeof repo !== 'string' || !path.isAbsolute(repo) || path.resolve(repo) !== repo || /[\x00-\x1f\x7f]/u.test(repo)) return false;
+  // An archived checkout can disappear. Verify the deepest existing ancestor so a
+  // surviving alias cannot attribute its saved delivery to a different canonical path.
+  let current = repo;
+  for (;;) {
+    try { return realpathSync.native(current) === current && statSync(current).isDirectory(); }
+    catch (error) { if (error.code !== 'ENOENT') return false; }
+    try { lstatSync(current); return false; }  // A dangling symlink is not an absent checkout.
+    catch (error) { if (error.code !== 'ENOENT') return false; }
+    const parent = path.dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+}
+
+export function goalDeliveryResult(db, id) {
+  return withDeliveryRecords(db, records => {
+    const goal = records.one('goal', id);
+    const bound = hasDeliveryProject(goal);
+    const tasks = [];
+    for (const task of records.matching('task', task => task.goalId === id)) {
+      const delivery = bound ? savedDelivery(goal, task) : null;
+      if (delivery) task.integration = {...task.integration, ...delivery};
+      else delete task.integration;
+      tasks.push(task);
+    }
+    // Finalization also stores each original integration in a hashed audit receipt.
+    // This customer view exposes validated current results; goal_get retains the original receipt.
+    return {id:goal.id, status:goal.status, hash:goal.hash, version:goal.version,
+      deadline:goal.deadline, manifest:goal.manifest, tasks};
+  });
+}

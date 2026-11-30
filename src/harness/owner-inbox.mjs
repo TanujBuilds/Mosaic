@@ -1,9 +1,10 @@
+import {hasDeliveryProject, savedDelivery, withDeliveryRecords} from './delivery-records.mjs';
 import {stripVTControlCharacters} from 'node:util';
 import {digest,identifier} from './contracts.mjs';
 import {taskGoalId} from './store.mjs';
 
 export function terminalText(value){
- return stripVTControlCharacters(String(value)).replace(/[\p{Cc}\p{Cf}]/gu,' ');
+ return stripVTControlCharacters(typeof value==='object'?'':String(value??'')).replace(/[\p{Cc}\p{Cf}]/gu,' ');
 }
 
 export function integrationBinding(goal,task){
@@ -34,29 +35,28 @@ function currentIntegration(c,goal,task){
  return {binding};
 }
 
-export function savedDelivery(goal,task){
- const receipt=task.integration;
- if(task.status!=='accepted'||!receipt?.commit)return null;
- // Earlier releases stored the destination on the goal; match its registered checkout.
- const branch=receipt.branch??(receipt.worktree&&receipt.worktree===goal?.integration?.worktree?goal.integration.branch:null);
- return branch?{branch,commit:receipt.commit}:null;
-}
+// Preserve the receipt helpers used by existing CLI and handoff callers.
+export {savedCommit,savedDelivery} from './delivery-records.mjs';
 
 export function actionContext(c,{goalId,taskId}){
- const goal=c.store.get('goal',goalId);
+ return withDeliveryRecords(c.store.db,records=>readActionContext(c,goalId,taskId,records));
+}
+
+function readActionContext(c,goalId,taskId,records){
+ const goal=records.one('goal',goalId);
  const scope={id:goal.id,hash:goal.hash,version:goal.version,status:goal.status,deadline:goal.deadline,
   objective:goal.manifest.objective,limits:goal.manifest.limits,controlBinding:controlBinding(c.store,goal)};
  if(goal.status==='draft')scope.manifest=goal.manifest;
  if(!taskId)return scope;
- const task=c.store.get('task',taskId);
+ const task=records.one('task',taskId);
  if(task.goalId!==goal.id)throw Error('Task belongs to a different goal.');
- const question=task.questions?.at(-1);
+ const question=Array.isArray(task.questions)?task.questions.at(-1):null;
  if(['awaiting_user','awaiting_supervisor'].includes(task.status)&&question)
   scope.question={id:question.id,text:question.text};
  scope.taskObjective=task.spec.objective;
  scope.taskStatus=task.status;
  scope.taskDeadline=task.deadline;
- const delivery=savedDelivery(goal,task);
+ const delivery=hasDeliveryProject(goal)?savedDelivery(goal,task):null;
  if(delivery)scope.delivery=delivery;
  if(task.status!=='ready_to_integrate'&&task.controlReturnStatus!=='ready_to_integrate')return scope;
  const {binding,reason}=currentIntegration(c,goal,task);
@@ -93,7 +93,7 @@ export function ownerInbox(c,{goalId=null,actor=null,itemId=null}={}){
   }
   const task=value,goal=c.store.get('goal',task.goalId),live=goal.status==='active'&&task.goalVersion===goal.version;
   if(['awaiting_user','awaiting_supervisor'].includes(task.status)){
-   const question=task.questions?.at(-1);
+   const question=Array.isArray(task.questions)?task.questions.at(-1):null;
    return inboxItem('question',goal,task,question?.text??'Question unavailable.',live&&question?'answer':null,question?.id??null);
   }
   if(task.status==='ready_to_integrate'){
@@ -113,27 +113,47 @@ export function ownerInbox(c,{goalId=null,actor=null,itemId=null}={}){
 
 // A terminal summary should remain readable even if a candidate saved a large patch.
 export function ownerGoalView(c, goalId){
- const goal=c.store.get('goal',identifier(goalId,'goal ID'));
+ return withDeliveryRecords(c.store.db,records=>readOwnerGoalView(c,identifier(goalId,'goal ID'),records));
+}
+
+function readOwnerGoalView(c,goalId,records){
+ const goal=records.one('goal',goalId);
  const {mode,limits,project,providerPolicy,environment,objective}=goal.manifest;
- const worker=providerPolicy?.workers.find(item=>item.id===providerPolicy.defaultWorkerId);
+ const worker=Array.isArray(providerPolicy?.workers)?providerPolicy.workers.find(item=>item?.id===providerPolicy.defaultWorkerId):null;
  const maxScopeBytes=128*1024;
- const checks=project?.checks.map(check=>check.id);
- const scopeComplete=!!project&&Buffer.byteLength(JSON.stringify([project.readPaths,project.writePaths,checks]))<=maxScopeBytes;
- const integrationOperation=c.store.db.prepare(`SELECT id, json_extract(data,'$.status') AS status FROM records
-  WHERE kind='operation' AND json_extract(data,'$.name')='task_integrate' AND json_extract(data,'$.taskId')=?
-  ORDER BY rowid DESC LIMIT 1`);
- const tasks=c.store.db.prepare("SELECT id FROM records WHERE kind='task' AND json_extract(data,'$.goalId')=? ORDER BY rowid LIMIT 101")
-  .all(goal.id).map(({id})=>{
-   const task=c.getTask(id),operation=integrationOperation.get(id);
-   return {id,status:task.status,priority:task.priority,deadline:task.deadline,spent:task.spent,
+ const projectChecks=Array.isArray(project?.checks)?project.checks.filter(check=>typeof check?.id==='string'):[];
+ const checks=projectChecks.map(check=>check.id);
+ const stringPaths=paths=>Array.isArray(paths)&&paths.every(value=>typeof value==='string');
+ const scopeComplete=stringPaths(project?.readPaths)&&stringPaths(project?.writePaths)&&Array.isArray(project?.checks)&&
+  Buffer.byteLength(JSON.stringify([project.readPaths,project.writePaths,checks]))<=maxScopeBytes;
+ const selected=[];
+ for(const task of records.matching('task',task=>task.goalId===goal.id)){
+  selected.push(task);
+  if(selected.length===101)break;
+ }
+ const visible=selected.slice(0,100);
+ const wanted=new Set(visible.map(task=>task.id));
+ const operations=new Map();
+ if(wanted.size){
+  for(const operation of records.matching('operation',op=>op.name==='task_integrate'&&wanted.has(op.taskId),{newest:true})){
+   operations.set(operation.taskId,{id:operation.id,status:operation.status});
+   wanted.delete(operation.taskId);
+   if(!wanted.size)break;
+  }
+ }
+ const bound=hasDeliveryProject(goal);
+ const tasks=visible.map(task=>{
+   const {id}=task,operation=operations.get(id);
+   const receipt=bound?savedDelivery(goal,task):null;
+   return {id,status:task.status,priority:task.priority,deadline:task.deadline,spent:c.getTask(id).spent,
     reason:terminalText(task.reason??'').slice(0,500),
     spec:{objective:terminalText(task.spec.objective).slice(0,500),kind:task.spec.kind,
      priority:task.spec.priority,dependsOn:task.spec.dependsOn,limits:task.spec.limits},
     candidateCommit:task.native?.commit??task.result?.candidate?.commit??null,
-    integration:savedDelivery(goal,task)??(task.integration?{commit:task.integration.commit}:null),
-    ...(operation?{lastIntegrationOperation:{id:operation.id,status:operation.status}}:{})};
+    integration:receipt?.branch?receipt:receipt?{commit:receipt.commit}:null,
+    ...(operation?{lastIntegrationOperation:operation}:{})};
   });
- const checkSuggestions=project?.checks.filter(check=>!Object.hasOwn(check,'env')&&/^[a-z0-9-]{1,120}$/u.test(check.id))
+ const checkSuggestions=projectChecks.filter(check=>!Object.hasOwn(check,'env')&&/^[a-z0-9-]{1,120}$/u.test(check.id))
   .slice(0,50).map(check=>({id:check.id,definitionHash:digest(check)}));
  return {id:goal.id,status:goal.status,hash:goal.hash,version:goal.version,deadline:goal.deadline,
   manifest:{mode,limits,environment,objective:terminalText(objective).slice(0,500),
@@ -141,5 +161,5 @@ export function ownerGoalView(c, goalId){
    project:project?{repo:project.repo,scopeComplete,checkSuggestions,
     ...(scopeComplete?{readPaths:project.readPaths,writePaths:project.writePaths,checks}: {})}:null},
   ...(goal.manifest.reviewPolicy?{reviewBudget:c.reviewService.budget(goal)}:{}),
-  tasks:tasks.slice(0,100),overflow:tasks.length>100};
+  tasks,overflow:selected.length>100};
 }
