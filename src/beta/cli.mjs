@@ -16,17 +16,56 @@ function canAttributeCall(hostId, clientName, kind) {
  // Other hosts retain their existing explicit connection flow. Only name-matched project activity is new.
  return kind==='registry_call' || typeof clientName==='string' && clientName.toLowerCase()===hostId;
 }
-function successfulObservation(name, input, result) {
- if (result == null || result.isError === true) return false;
- // Draft preparation can return actionable advice without creating any project work.
- if (name === 'assignment_prepare' || name === 'legacy_assignment_prepare')
-  return result.status === 'prepared' && typeof result.goalId === 'string' && result.goalId.length > 0;
- if (name === 'owner_inbox') {
-  const {itemId, goalId} = input;
-  return Array.isArray(result.items) && result.items.some(item => item &&
-   (itemId == null || item.id === itemId) && (goalId == null || item.goalId === goalId));
+const hasId = value => typeof value === 'string' && value.length > 0;
+const matchesId = (actual, expected) => hasId(expected) && actual === expected;
+const matchingGoalRow = (rows, goalId) =>
+ Array.isArray(rows) && rows.some(row => matchesId(row?.goalId, goalId));
+
+// A filter can be echoed even when nothing was found. Count only a saved
+// object returned by one of the coordinator's known project operations.
+export function observedProjectWork(name, input, result) {
+ if (!input || !result || result.isError === true) return false;
+ switch (name) {
+  case 'assignment_prepare':
+  case 'legacy_assignment_prepare':
+   return result.status === 'prepared' && hasId(result.goalId);
+  case 'goal_get':
+  case 'owner_goal_view':
+  case 'goal_activate':
+  case 'goal_finalize':
+   return matchesId(result.id, input.goalId);
+  case 'task_get':
+  case 'review_submit':
+   return matchesId(result.id, input.taskId);
+  case 'task_submit':
+   return hasId(result.id) && matchesId(result.goalId, input.goalId);
+  case 'operation_get':
+   return matchesId(result.id, input.operationId) && result.status === 'completed' &&
+    ['native_start', 'native_finish', 'task_integrate'].includes(result.name);
+  case 'native_start':
+  case 'native_finish':
+  case 'task_integrate':
+   // A queued operation may still fail before it finds the requested task.
+   return result.status === 'completed' && hasId(result.id) && matchesId(result.taskId, input.taskId);
+  case 'review_reserve':
+   return hasId(result.ticketId) && matchesId(result.binding?.taskId, input.taskId) &&
+    matchesId(result.binding?.goalId, input.goalId);
+  case 'owner_inbox':
+   return (hasId(input.itemId) || hasId(input.goalId)) && Array.isArray(result.items) &&
+    result.items.some(item => hasId(item?.id) && hasId(item.goalId) &&
+     (input.itemId == null || item.id === input.itemId) && (input.goalId == null || item.goalId === input.goalId));
+  case 'queue_get':
+   return matchingGoalRow(result.execution, input.goalId) || matchingGoalRow(result.review, input.goalId);
+  case 'questions_list':
+  case 'notifications_list':
+   return matchingGoalRow(result, input.goalId);
+  case 'project_results':
+   // The coordinator resolves a subdirectory to its worktree before finding deliveries.
+   return hasId(input.repo) && hasId(result.repo) && Array.isArray(result.deliveries) &&
+    result.deliveries.some(row => hasId(row?.goalId) && hasId(row.taskId) && hasId(row.commit));
+  default:
+   return false;
  }
- return true;
 }
 
 const help=`Mosaic Beta
@@ -207,7 +246,8 @@ export async function main(args=process.argv.slice(2)){
    const kind=name==='registry_list'?'registry_call':hasProjectReference(name,input)?'tool_call':null;
    const matching=kind&&identity&&canAttributeCall(identity.hostId,request.clientName,kind)&&sameHostConnection(identity,await currentIdentity());
    const result=await invoke(name,input);
-   if(matching&&successfulObservation(name,input,result))await recordHostConnection(paths,identity,kind).catch(()=>false);
+   if (matching && (kind === 'registry_call' ? result != null && result.isError !== true : observedProjectWork(name,input,result)))
+    await recordHostConnection(paths,identity,kind).catch(()=>false);
    return result;
   }});
  }
