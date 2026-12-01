@@ -1,50 +1,11 @@
 import {executionHolds} from './execution-ownership.mjs';
+import {finalizedTaskReceipt,hasPendingReview,reviewedNativeRejection} from './retired-native.mjs';
 import {assertCapacityConfiguration} from './scheduling/capacity.mjs';
 import {isOvernightV2,overnightCompletionReady} from './overnight.mjs';
 import {assertOvernightPreflight} from './overnight-preflight.mjs';
 import {randomUUID} from 'node:crypto';
 import {normalizeTask,digest,text} from './contracts.mjs';
 import {taskRoutingManifest} from './routing/runtime.mjs';
-
-function stoppedAfterReview(task) {
- return task.status === 'stopped' && ['blocked', 'codex_ready'].includes(task.controlReturnStatus)
-  && task.native?.layout === 'candidate_v1' && task.native.writerActive === false
-  && task.native.status === 'revision_requested' && task.result && task.reviewed === true
-  && task.feedback?.at(-1)?.decision === 'revise' && !task.reviewWait;
-}
-
-function hasPendingReview(c, goal) {
- // A saved draft can restore its exact version and hash. A lower version can
- // also create new approvals. At the lowest reachable version the hash matters.
- return !!c.store.db.prepare(`
-  WITH drafts AS (
-   SELECT CASE WHEN json_type(data,'$.version')='integer' THEN json_extract(data,'$.version') ELSE 0 END AS version,
-          CASE WHEN json_type(data,'$.hash')='text' THEN nullif(json_extract(data,'$.hash'),'') END AS hash
-   FROM records WHERE kind='goal_revision' AND json_extract(data,'$.goalId')=$goal AND json_extract(data,'$.status')='draft'
-  ), tickets AS (
-   SELECT id,data,json_extract(data,'$.binding.goalVersion') AS version,json_extract(data,'$.binding.goalHash') AS hash
-   FROM records WHERE kind='review_ticket' AND json_extract(data,'$.goalId')=$goal AND json_extract(data,'$.status')='reserved'
-  )
-  SELECT 1 FROM tickets ticket
-  WHERE (json_type(ticket.data,'$.expiresAt') IS NOT 'integer' OR json_extract(ticket.data,'$.expiresAt')>$now)
-    AND NOT (json_extract(ticket.data,'$.binding.goalId') IS $goal
-      AND json_type(ticket.data,'$.binding.goalVersion') IS 'integer' AND ticket.version BETWEEN 1 AND $version
-      AND typeof(ticket.hash)='text' AND length(ticket.hash)>0
-      AND NOT (ticket.version=$version AND ticket.hash=$hash)
-      AND NOT EXISTS (SELECT 1 FROM drafts WHERE drafts.version<ticket.version
-        OR (drafts.version=ticket.version AND (drafts.hash IS NULL OR drafts.hash=ticket.hash))))
-    AND NOT EXISTS (
-     SELECT 1 FROM requests request JOIN records task ON task.kind='task' AND task.id=request.task_id
-     WHERE json_extract(ticket.data,'$.reviewer.source')='api'
-       AND request.kind='apiReview' AND request.id=json_extract(ticket.data,'$.requestId')
-       AND request.task_id=json_extract(ticket.data,'$.taskId')
-       AND (request.status='failed' OR (request.status='completed'
-         AND json_extract(task.data,'$.reviewWait.ticketId')=ticket.id
-         AND json_extract(task.data,'$.reviewWait.requestId')=request.id
-         AND json_extract(task.data,'$.reviewWait.source')='api'
-         AND json_extract(task.data,'$.reviewWait.reasonCode')='invalid_response'))
-    ) LIMIT 1`).get({$goal:goal.id, $version:goal.version, $hash:goal.hash, $now:c.now()});
-}
 
 function quiescent(c, goalId, {finalizingPartial = false} = {}) {
  const goal = c.store.get('goal', goalId);
@@ -57,7 +18,7 @@ function quiescent(c, goalId, {finalizingPartial = false} = {}) {
   if (task.goalId !== goalId) return false;
   if (task.owner || task.native?.writerActive || ['codex_active', 'legacy_reviewing'].includes(task.status)) return true;
   if (task.executionActor !== 'codex' || !['paused', 'stopped'].includes(task.status)) return false;
-  return !(retiringStoppedReview && task.goalVersion === goal.version && stoppedAfterReview(task));
+  return !(retiringStoppedReview && task.goalVersion === goal.version && task.status === 'stopped' && reviewedNativeRejection(task));
  });
 }
 
@@ -160,7 +121,7 @@ export class Goals {
   const unfinished=tasks.filter(t=>t.status!=='accepted');if(unfinished.length&&!input.partial)throw Error('Goal has unfinished tasks; accepted work is required');
   if(unfinished.some(t=>['queued','suspended','running','codex_ready'].includes(t.status)))throw Error('Stop unfinished work before partial finalization');
   const spending={model:this.c.store.spent(g.id).model??0,search:0,download:0,codexReview:0};for(const t of tasks)for(const [kind,n] of Object.entries(this.c.getTask(t.id).spent))spending[kind]=(spending[kind]??0)+n;
-  const receipt={schema:1,goalId:g.id,approvalHash:g.hash,goalVersion:g.version,mode:g.manifest.mode,capabilities:g.manifest.capabilities,environment:g.manifest.environment,deadline:g.deadline,finishedAt:this.c.now(),summary:input.summary,spending,nativeCodexUsage:'host accounting; token totals unavailable',tasks:tasks.map(t=>({id:t.id,hash:t.hash,status:t.status,goalVersion:t.goalVersion,attempts:t.attempts,reviews:t.reviews,deadline:t.deadline,resultHash:digest(t.result),integration:t.integration??null,memory:(t.memory??[]).map(x=>({id:x.id,version:x.version,recipeHash:x.recipeHash}))}))};
+  const receipt={schema:1,goalId:g.id,approvalHash:g.hash,goalVersion:g.version,mode:g.manifest.mode,capabilities:g.manifest.capabilities,environment:g.manifest.environment,deadline:g.deadline,finishedAt:this.c.now(),summary:input.summary,spending,nativeCodexUsage:'host accounting; token totals unavailable',tasks:tasks.map(finalizedTaskReceipt)};
   g.status=unfinished.length||emptyStopped?'partial':'completed';g.receipt=receipt;g.receiptHash=digest(receipt);this.c.store.put('goal',g);this.c.emit('goal.finalized',g.id,null,{status:g.status,receiptHash:g.receiptHash});return {goalId:g.id,status:g.status,receipt,receiptHash:g.receiptHash};
  });}
 }

@@ -406,6 +406,71 @@ for (const reviews of [1, 2]) test(`explicit stop can retire a rejected native c
   assert.equal(saved.resultHash, digest(blocked.result));
   assert.deepEqual(goals.finalize(input, 'retire'), receipt);
   assert.deepEqual(reopened.getTask(taskRow.id), before);
+  const next = reopened.preparePortableGoal({submissionId:'successor',mode:'codex_only',environment:'fixture',objective:'Compute the approved answer',acceptance:['Checks pass'],project:f.g.manifest.project}, 'prepare-successor');
+  const {capacitySnapshot,writeScopeWait} = await import('../src/harness/scheduling/capacity.mjs');
+  const preview = change => {
+   const snapshot = capacitySnapshot(reopened);
+   const priorGoal = snapshot.goals.find(row => row.id === f.g.id);
+   const priorTask = snapshot.tasks.find(row => row.id === before.id);
+   change(snapshot, priorGoal, priorTask);
+   return writeScopeWait({goal:next,task:{id:'successor-preview',spec:before.spec},snapshot});
+  };
+  assert.equal(preview((_snapshot, oldGoal, oldTask) => {
+   oldTask.status = 'blocked';
+   delete oldTask.controlReturnStatus;
+   oldGoal.receipt.tasks.find(row => row.id === oldTask.id).status = 'blocked';
+   oldGoal.receiptHash = digest(oldGoal.receipt);
+  }),null);
+  for (const change of [
+   (_snapshot, goal) => {goal.receiptHash='damaged'},
+   (_snapshot, _goal, task) => {task.result={changed:true}},
+   (_snapshot, _goal, task) => {task.spec.permissions.writePaths=['other/disjoint.mjs']},
+   (_snapshot, _goal, task) => {task.spec.permissions.writePaths=['src/disjoint.mjs'];task.hash=digest(task.spec)},
+   (snapshot, _goal, task) => {snapshot.tasks=snapshot.tasks.filter(row=>row.id!==task.id)},
+   (_snapshot, _goal, task) => {delete task.startedAt},
+   (_snapshot, _goal, task) => {delete task.native.commit},
+   (_snapshot, _goal, task) => {task.native.commit='e'.repeat(40)},
+   (snapshot) => {snapshot.tasks.find(task=>task.id===sibling.id).result={content:'Changed'}},
+   (snapshot) => {snapshot.tasks.find(task=>task.id===sibling.id).attempts++},
+   (snapshot) => {snapshot.tasks.find(task=>task.id===sibling.id).deadline++},
+   (snapshot) => {snapshot.tasks.find(task=>task.id===sibling.id).memory=[{id:'late',version:1,recipeHash:'late'}]},
+   (snapshot) => {snapshot.tasks=snapshot.tasks.filter(task=>task.id!==sibling.id)},
+   (snapshot,goal) => {snapshot.requests.push({task_id:goal.id})},
+   (snapshot) => {snapshot.requests.push({task_id:sibling.id})},
+   (snapshot) => {snapshot.requests.push({task_id:'unknown-owner'})},
+   (snapshot) => {snapshot.readRetirementReview=()=>null},
+   (snapshot) => {const read=snapshot.readRetirementReview;snapshot.readRetirementReview=(...args)=>({...read(...args),status:'reserved'})},
+   (_snapshot, _goal, task) => {task.native.writerActive=true},
+   (_snapshot, _goal, task) => {task.owner='still-owned'},
+   (_snapshot, _goal, task) => {task.reviewed=false},
+   (snapshot, goal, task) => {snapshot.executionOwners.push({goalId:goal.id,taskId:task.id})}
+  ]) assert.equal(preview(change)?.reasonCode,'write_scope_busy');
+  const actualTicket = reopened.store.get('review_ticket',before.feedback.at(-1).ticketId);
+  const foreign = {id:'foreign-reviewer',goalId:next.id,status:'reserved'};
+  reopened.store.put('reviewer',foreign);
+  assert.equal(preview(()=>{}),null);
+  reopened.store.put('reviewer',{...foreign,goalId:f.g.id});
+  assert.equal(preview(()=>{})?.reasonCode,'write_scope_busy');
+  reopened.store.put('reviewer',{...foreign,status:'completed'});
+  reopened.store.put('review_ticket',{...actualTicket,id:'pending-at-close',status:'reserved',expiresAt:reopened.now()+60000});
+  assert.equal(preview(()=>{})?.reasonCode,'write_scope_busy');
+  reopened.store.put('review_ticket',{...actualTicket,id:'pending-at-close',status:'reserved',expiresAt:reopened.now()-1});
+  assert.equal(preview(()=>{}),null);
+  reopened.activateGoal({goalId:next.id,hash:next.hash}, 'activate-successor');
+  const successor = reopened.submitTask({goalId:next.id, ...task, actor:'codex'}, 'successor-task');
+  const integration = new Integration({c:reopened, checksFactory:f.checksFactory});
+  const nextNative = await integration.startNative({taskId:successor.id,layout:'candidate_v1'}, 'successor-start');
+  assert.notEqual(nextNative.native.worktree, before.native.worktree);
+  await writeFile(path.join(nextNative.native.worktree, 'src/answer.mjs'),'export const answer = 6 * 7;\n');
+  await integration.finishNative({taskId:successor.id,summary:'Compute the next answer'}, 'successor-finish');
+  const [item] = (await reopened.reviewService.inbox({goalId:next.id})).items;
+  const reserved = await reopened.reviewService.reserve(item.binding,'successor-reserve');
+  await reopened.reviewService.submit({...item.binding,ticketId:reserved.ticketId,verdict:{decision:'accept',feedback:'The calculation passes.',findings:[]}},'successor-verdict');
+  const landed = await integration.accept({taskId:successor.id,feedback:'Land the inspected answer'}, 'integrate-successor');
+  assert.equal(await git(f.repo,'rev-list','--count',f.g.manifest.project.baseCommit+'..'+landed.integration.commit),'1');
+  assert.equal(await git(before.native.worktree,'rev-parse','HEAD'),before.native.commit);
+  assert.deepEqual(reopened.getTask(taskRow.id), before);
+  assert.equal(reopened.getGoal(f.g.id).receiptHash,receipt.receiptHash);
   assert.equal(await git(f.repo, 'rev-parse', 'HEAD'), f.g.manifest.project.baseCommit);
  } finally {
   reopened.close();

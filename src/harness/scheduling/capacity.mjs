@@ -1,4 +1,5 @@
 import {executionHolds} from '../execution-ownership.mjs';
+import {finalizedTaskSetMatches,readRetirementReview,retiredNativeScope} from '../retired-native.mjs';
 import {realpathSync,lstatSync,readdirSync} from 'node:fs';
 import path from 'node:path';
 import {digest} from '../contracts.mjs';
@@ -140,7 +141,7 @@ export function capacitySnapshot(c){
   const data=requestData(row.data);
   return {...data,...row,resource:requestResource(data,row,approvals,tasks)};
  });
- return {executionOwners:executionHolds(c),serviceLimit:serviceCapacity(c),autonomousParallelBusy:c.autonomousParallelBusy===true,activeTasks:tasks.filter(holdsTaskSlot),tasks,goals,planning:c.store.all('planning').filter(holdsPlanningSlot),requests};
+ return {readRetirementReview:(goal,id)=>readRetirementReview(c,goal,id),executionOwners:executionHolds(c),serviceLimit:serviceCapacity(c),autonomousParallelBusy:c.autonomousParallelBusy===true,activeTasks:tasks.filter(holdsTaskSlot),tasks,goals,planning:c.store.all('planning').filter(holdsPlanningSlot),requests};
 }
 export function canClaim({task,goal,route,snapshot}){
  const active=snapshot.activeTasks,policy=goal.manifest.providerPolicy,extra=(snapshot.executionOwners??[]).filter(owner=>!active.some(t=>t.id===owner.taskId));
@@ -158,10 +159,29 @@ export function writeScopeWait({task,goal,snapshot}){
  if(task.spec.kind==='coding'&&goal.manifest.project){
   const repo=canonicalRepository(goal.manifest.project.repo);
   for(const owner of snapshot.executionOwners??[])if(owner.repository&&canonicalRepository(owner.repository)===repo&&scopesOverlap(task.spec.permissions?.writePaths,owner.writePaths))return {allowed:false,reasonCode:'execution_scope_held',explanation:'Native execution retains overlapping or ambiguous write scope until quiescence'};
+  // When an archived writer disappears or its scope changes, its own live row
+  // can no longer identify the affected files. Start from the approved project
+  // and the complete saved receipt before filtering on individual task paths.
+  const verifiedPartialGoals=new Set(),blocked={allowed:false,reasonCode:'write_scope_busy',explanation:'An unresolved candidate owns overlapping or ambiguous write scope'};
+  for(const prior of snapshot.goals){
+   const project=prior.manifest?.project;
+   if(prior.status!=='partial'||!project||!Array.isArray(prior.receipt?.tasks)
+    ||!prior.receipt.tasks.some(row=>row?.status==='stopped'||row?.status==='blocked')
+    ||!scopesOverlap(task.spec.permissions?.writePaths,project.writePaths)
+    ||(project.repo!==goal.manifest.project.repo&&canonicalRepository(project.repo)!==repo))continue;
+   const tasks=snapshot.tasks.filter(other=>other.goalId===prior.id);
+   if(!finalizedTaskSetMatches(prior,tasks))return blocked;
+   verifiedPartialGoals.add(prior.id);
+  }
   for(const other of snapshot.tasks){
    const otherGoal=snapshot.goals.find(g=>g.id===other.goalId),writer=other.native?.writerActive||other.status==='codex_active'||otherGoal?.integrationOwner===other.id;
-   if(other.id===task.id||other.spec.kind!=='coding'||(!other.startedAt&&!other.owner&&!writer)||!writer&&['accepted','cancelled','failed','partial'].includes(other.status))continue;
-   if(otherGoal?.manifest.project&&canonicalRepository(otherGoal.manifest.project.repo)===repo&&scopesOverlap(task.spec.permissions?.writePaths,other.spec.permissions?.writePaths))return {allowed:false,reasonCode:'write_scope_busy',explanation:'An unresolved candidate owns overlapping or ambiguous write scope'};
+   const archivedCandidate=otherGoal?.status==='partial'&&other.native?.layout==='candidate_v1'&&['blocked','stopped'].includes(other.status);
+   if(other.id===task.id||(!archivedCandidate&&other.spec?.kind!=='coding')||(!archivedCandidate&&!other.startedAt&&!other.owner&&!writer)||!writer&&['accepted','cancelled','failed','partial'].includes(other.status))continue;
+   if(!otherGoal?.manifest.project||canonicalRepository(otherGoal.manifest.project.repo)!==repo)continue;
+   const writePaths=other.spec?.permissions?.writePaths;
+   if(!scopesOverlap(task.spec.permissions?.writePaths,writePaths))continue;
+   if(verifiedPartialGoals.has(otherGoal.id)&&retiredNativeScope(otherGoal,other,snapshot))continue;
+   return blocked;
   }
  }
  return null;

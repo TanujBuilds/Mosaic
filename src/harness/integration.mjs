@@ -1,3 +1,4 @@
+import {predecessorRequestHeld} from './retired-native.mjs';
 import {integrationBinding} from './owner-inbox.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHash} from 'node:crypto';
@@ -294,7 +295,7 @@ export class Integration {
  async assertClosedPredecessor(prior,current,{snapshot,verifiedJournals,verifiedHeads,inertProofs}){
   if(inertUnstartedGoal(this.c,prior,{allowDraft:true})){inertProofs?.add(prior.id);return;}
   const tasks=snapshot.tasks.filter(t=>t.goalId===prior.id),receipt=prior.receipt;
-  const held=snapshot.requests.some(r=>r.task_id===prior.id||tasks.some(t=>t.id===r.task_id)||!snapshot.goals.some(g=>g.id===r.task_id)&&!snapshot.tasks.some(t=>t.id===r.task_id));
+  const held=predecessorRequestHeld(prior.id,tasks,snapshot);
   if(!['completed','partial'].includes(prior.status)&&prior.activatedAt!=null&&!prior.integration&&!held&&!snapshot.planning.some(p=>p.goalId===prior.id)&&tasks.every(t=>t.startedAt==null&&!t.owner&&!t.native))throw Error('Unstarted prior goal requires exact prepareRevision/activateRevision for its source base; original deadline and limits remain unchanged');
   if(!['completed','partial'].includes(prior.status)||!receipt||prior.receiptHash!==digest(receipt)||receipt.goalId!==prior.id||receipt.approvalHash!==prior.hash||receipt.goalVersion!==prior.version||digest(prior.manifest)!==prior.hash||
      prior.integrationPending||prior.integrationOwner||tasks.some(t=>!['accepted','partial','failed','cancelled','stopped','blocked'].includes(t.status)||t.owner||t.native?.writerActive)||snapshot.planning.some(p=>p.goalId===prior.id)||
