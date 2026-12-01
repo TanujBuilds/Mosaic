@@ -21,7 +21,7 @@ import {promisify} from 'node:util';
 
 const exec = promisify(execFile);
 const source = await readFile(new URL('../install.sh', import.meta.url), 'utf8');
-const version = '0.1.0-beta.296';
+const version = '0.1.0-beta.297';
 const stem = `mosaic-beta-${version}-darwin-arm64`;
 const sha = data => createHash('sha256').update(data).digest('hex');
 const quote = value => "'" + value.replaceAll("'", "'\"'\"'") + "'";
@@ -183,7 +183,7 @@ fs.writeFileSync(arg('--output'), mode.full ? archive : archive.subarray(offset,
     curl,
   }))
     script = replacePin(script, name, value);
-  script = replaceOnce(script, 'my $archive_bytes = 86349508;', 'my $archive_bytes = ' + bytes.length + ';');
+  script = replaceOnce(script, 'my $archive_bytes = 86385439;', 'my $archive_bytes = ' + bytes.length + ';');
   script = replaceOnce(script, '$offset + 4 * 1024 * 1024 - 1', '$offset + 256 - 1');
   script = replaceOnce(script, "DIR => '/private/tmp'", "DIR => '" + stage + "'");
   script = replaceOnce(script, 'sleep $attempt;', 'sleep 0;');
@@ -259,9 +259,9 @@ test('official installer binds the published archive and immutable onboarding fi
     const local = await readFile(new URL('../distribution/onboarding/' + file, import.meta.url));
     assert.ok(source.includes(`my $${key} = '${sha(local)}';`), file + ' must match the published pin');
   }
-  assert.match(source, /21c61ad8161911e0e0a543d8a2d78123c9f65e393c071ffc6a2425971842a50d/);
-  assert.match(source, /my \$archive_bytes = 86349508;/);
-  assert.match(source, /1f7b75ec9050a1064ca2eafdf88c3cad65e30c0da709fbe2d10058b71e9e7c67/);
+  assert.match(source, /dbf49183b2d1da75ca7defbb10b532031fd4cb758aa20872e187eb7307ba5f62/);
+  assert.match(source, /my \$archive_bytes = 86385439;/);
+  assert.match(source, /e611b5a5494e988a9df5fd5bb7691a30ae3df571c55596270e0f1b0f2e0d7f65/);
   assert.match(
     source,
     /my \$resources = "https:\/\/raw\.githubusercontent\.com\/TanujBuilds\/Mosaic\/\$guide_revision\/distribution\/onboarding"/,

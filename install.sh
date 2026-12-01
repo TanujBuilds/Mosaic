@@ -14,13 +14,13 @@ use File::Temp ();
 use JSON::PP ();
 use MIME::Base64 qw(encode_base64);
 
-my $version = '0.1.0-beta.296';
+my $version = '0.1.0-beta.297';
 my $stem = "mosaic-beta-$version-darwin-arm64";
 my $archive_url = "https://github.com/TanujBuilds/Mosaic/releases/download/v$version/$stem.tar.gz";
-my $archive_sha = '21c61ad8161911e0e0a543d8a2d78123c9f65e393c071ffc6a2425971842a50d';
-my $archive_bytes = 86349508;
-my $manifest_sha = '1f7b75ec9050a1064ca2eafdf88c3cad65e30c0da709fbe2d10058b71e9e7c67';
-my $content_sha = '5713faeabcd3dcff9e3acf4d697191cae0f3e6f6e1cf50745792a1274a42e692';
+my $archive_sha = 'dbf49183b2d1da75ca7defbb10b532031fd4cb758aa20872e187eb7307ba5f62';
+my $archive_bytes = 86385439;
+my $manifest_sha = 'e611b5a5494e988a9df5fd5bb7691a30ae3df571c55596270e0f1b0f2e0d7f65';
+my $content_sha = 'f737986bc4f086bd99b356dfee993c17e3398a76c994b9573545663e4e81c006';
 my $guide_revision = 'b5682cb1cfbd8209746ea9a6e1e5bf963794ca3b';
 my $guide_sha = '7f3822e7dac45de351a341b5469618dd7d1a73b30733f15d2377c68736374893';
 my $helper_sha = '888a52d27b757457e1f101a6ed741b1f89ae7072ba6f38ebd8038c0ce5a5142e';
