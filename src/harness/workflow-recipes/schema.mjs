@@ -27,9 +27,13 @@ function record(value, label, fields) {
 }
 
 function list(value, label, {min = 1, max = MAX_ITEMS} = {}) {
-  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype ||
-      value.length < min || value.length > max ||
-      Reflect.ownKeys(value).length !== value.length + 1) {
+  if (
+    !Array.isArray(value) ||
+    Object.getPrototypeOf(value) !== Array.prototype ||
+    value.length < min ||
+    value.length > max ||
+    Reflect.ownKeys(value).length !== value.length + 1
+  ) {
     throw Error('Invalid ' + label + ' list');
   }
   for (let index = 0; index < value.length; index += 1) {
@@ -47,15 +51,20 @@ function validateList(value, label, validateItem, bounds) {
 }
 
 function validatePermissionList(value, type, label, min = 1) {
-  validateList(value, label, (item, itemLabel) => {
-    if (type === 'checks') {
-      if (!/^[a-z0-9-]+$/.test(text(item, itemLabel, 120))) throw Error('Invalid check ID in ' + itemLabel);
-    } else {
-      text(item, itemLabel, 1024);
-      if (/^[a-z]:/i.test(item)) throw Error('Unsafe relative path in ' + itemLabel);
-      relativePath(item.endsWith('/') ? item.slice(0, -1) : item);
-    }
-  }, {min});
+  validateList(
+    value,
+    label,
+    (item, itemLabel) => {
+      if (type === 'checks') {
+        if (!/^[a-z0-9-]+$/.test(text(item, itemLabel, 120))) throw Error('Invalid check ID in ' + itemLabel);
+      } else {
+        text(item, itemLabel, 1024);
+        if (/^[a-z]:/i.test(item)) throw Error('Unsafe relative path in ' + itemLabel);
+        relativePath(item.endsWith('/') ? item.slice(0, -1) : item);
+      }
+    },
+    {min},
+  );
 }
 
 export function assertRecipeSize(value, label) {
@@ -84,7 +93,8 @@ export function normalizeRecipeTaskRouting(raw, tasks) {
   const known = tasks && new Set(tasks.map(task => task.key));
   const entries = Object.entries(raw).map(([key, value]) => {
     identifier(key, 'routing task key');
-    if (key.length > MAX_TASK_KEY || known && !known.has(key)) throw Error('Unknown recipe routing task key ' + key);
+    if (key.length > MAX_TASK_KEY || (known && !known.has(key)))
+      throw Error('Unknown recipe routing task key ' + key);
     const routing = normalizeTaskRouting(value);
     if (!routing) throw Error('Recipe task routing requires a versioned object');
     return [key, routing];
@@ -113,7 +123,8 @@ export function validateRecipeParameters(raw, descriptors) {
 }
 
 function validateDag(tasks) {
-  const visited = new Set(), visiting = new Set();
+  const visited = new Set(),
+    visiting = new Set();
   function visit(key) {
     if (visiting.has(key)) throw Error('Workflow dependency cycle at task ' + key);
     if (visited.has(key)) return;
@@ -127,7 +138,16 @@ function validateDag(tasks) {
 }
 
 export function validateRecipeDefinition(raw) {
-  record(raw, 'recipe definition', ['schemaVersion', 'id', 'version', 'title', 'mode', 'parameters', 'tasks', 'provenance']);
+  record(raw, 'recipe definition', [
+    'schemaVersion',
+    'id',
+    'version',
+    'title',
+    'mode',
+    'parameters',
+    'tasks',
+    'provenance',
+  ]);
   integer(raw.schemaVersion, 'recipe schemaVersion', 1, 1);
   identifier(raw.id, 'recipe ID');
   integer(raw.version, 'recipe version', 1, 10000);
@@ -143,12 +163,14 @@ export function validateRecipeDefinition(raw) {
     identifier(name, 'parameter name');
     const label = 'parameter definition ' + name;
     record(descriptor, label, ['type', 'required', 'values']);
-    if (!['text', 'enum', 'paths', 'checks'].includes(descriptor.type)) throw Error('Invalid type for ' + label);
+    if (!['text', 'enum', 'paths', 'checks'].includes(descriptor.type))
+      throw Error('Invalid type for ' + label);
     if (Object.hasOwn(descriptor, 'required') && typeof descriptor.required !== 'boolean') {
       throw Error('Expected a boolean required flag for ' + label);
     }
     if (descriptor.type === 'enum') validateList(descriptor.values, label + ' values', text);
-    else if (Object.hasOwn(descriptor, 'values')) throw Error('Only enum parameters may declare values for ' + label);
+    else if (Object.hasOwn(descriptor, 'values'))
+      throw Error('Only enum parameters may declare values for ' + label);
   }
 
   const referenced = new Set();
@@ -156,7 +178,8 @@ export function validateRecipeDefinition(raw) {
     record(value, label + ' parameter reference', ['parameter']);
     const name = identifier(value.parameter, label + ' parameter');
     if (!Object.hasOwn(raw.parameters, name)) throw Error('Undeclared parameter ' + name + ' in ' + label);
-    if (!types.includes(raw.parameters[name].type)) throw Error('Invalid parameter type for ' + name + ' in ' + label);
+    if (!types.includes(raw.parameters[name].type))
+      throw Error('Invalid parameter type for ' + name + ' in ' + label);
     referenced.add(name);
   }
   function templateText(value, label, max = 20000) {
@@ -166,18 +189,30 @@ export function validateRecipeDefinition(raw) {
 
   const tasks = new Map();
   for (const task of list(raw.tasks, 'recipe tasks', {max: 10})) {
-    record(task, 'recipe task', ['key', 'kind', 'objective', 'context', 'acceptance', 'dependsOn', 'permissions']);
+    record(task, 'recipe task', [
+      'key',
+      'kind',
+      'objective',
+      'context',
+      'acceptance',
+      'dependsOn',
+      'permissions',
+    ]);
     const key = identifier(task.key, 'recipe task key');
-    if (key.length > MAX_TASK_KEY) throw Error('Recipe task key must be at most ' + MAX_TASK_KEY + ' characters');
+    if (key.length > MAX_TASK_KEY)
+      throw Error('Recipe task key must be at most ' + MAX_TASK_KEY + ' characters');
     const label = 'task ' + key;
     if (tasks.has(key)) throw Error('Duplicate recipe task ' + key);
     if (!['coding', 'research'].includes(task.kind)) throw Error('Invalid recipe task kind for ' + key);
     templateText(task.objective, label + ' objective');
-    if (Object.hasOwn(task, 'context') && task.context !== '') templateText(task.context, label + ' context', 40000);
+    if (Object.hasOwn(task, 'context') && task.context !== '')
+      templateText(task.context, label + ' context', 40000);
     const criteria = list(task.acceptance, label + ' acceptance');
     for (const criterion of criteria) templateText(criterion, label + ' acceptance');
-    if (new Set(criteria.map(canonical)).size !== criteria.length) throw Error('Duplicate acceptance in ' + label);
-    if (Object.hasOwn(task, 'dependsOn')) validateList(task.dependsOn, label + ' dependencies', identifier, {min: 0});
+    if (new Set(criteria.map(canonical)).size !== criteria.length)
+      throw Error('Duplicate acceptance in ' + label);
+    if (Object.hasOwn(task, 'dependsOn'))
+      validateList(task.dependsOn, label + ' dependencies', identifier, {min: 0});
     if (Object.hasOwn(task, 'permissions')) {
       record(task.permissions, label + ' permissions', Object.keys(PERMISSION_TYPES));
       for (const [name, type] of Object.entries(PERMISSION_TYPES)) {
@@ -190,7 +225,8 @@ export function validateRecipeDefinition(raw) {
   }
   validateDag(tasks);
   for (const [name, descriptor] of descriptors) {
-    if (descriptor.required !== false && !referenced.has(name)) throw Error('Unused required parameter ' + name);
+    if (descriptor.required !== false && !referenced.has(name))
+      throw Error('Unused required parameter ' + name);
   }
   assertRecipeSize(raw, 'Recipe definition');
   return structuredClone(raw);

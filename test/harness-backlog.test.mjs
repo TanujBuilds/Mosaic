@@ -19,50 +19,80 @@ function fixture(t, fields = {}, {active = true} = {}) {
     rmSync(root, {recursive: true, force: true});
   });
   const raw = {
-    submissionId: 'goal', objective: 'Check the approved project',
-    acceptance: ['Save the results'], environment: 'fixture', ...fields,
+    submissionId: 'goal',
+    objective: 'Check the approved project',
+    acceptance: ['Save the results'],
+    environment: 'fixture',
+    ...fields,
   };
   const draft = c.prepareGoal(raw, 'prepare');
   const goal = active ? c.activateGoal({goalId: draft.id, hash: draft.hash}, 'activate') : draft;
   let providerCalls = 0;
-  const worker = new Worker({c, config: {environment: 'fixture'}, provider: {
-    async complete() { providerCalls++; throw Error('Unexpected provider dispatch'); },
-  }});
+  const worker = new Worker({
+    c,
+    config: {environment: 'fixture'},
+    provider: {
+      async complete() {
+        providerCalls++;
+        throw Error('Unexpected provider dispatch');
+      },
+    },
+  });
   return {
-    c, goal, raw, worker, backlog: new Backlog({c, worker}),
-    advanceTo: time => { now = time; }, providerCalls: () => providerCalls,
+    c,
+    goal,
+    raw,
+    worker,
+    backlog: new Backlog({c, worker}),
+    advanceTo: time => {
+      now = time;
+    },
+    providerCalls: () => providerCalls,
   };
 }
 
 const project = {
-  repo: '/tmp/backlog-fixture', baseCommit: 'a'.repeat(40),
-  readPaths: ['src/'], writePaths: ['src/'],
+  repo: '/tmp/backlog-fixture',
+  baseCommit: 'a'.repeat(40),
+  readPaths: ['src/'],
+  writePaths: ['src/'],
   checks: [{id: 'unit', argv: ['node', 'checks/unit.mjs']}],
 };
 const consult = (key, dependsOnKeys = []) => ({
-  key, task: {kind: 'consult', objective: `Explain ${key}`, acceptance: ['Record the answer']}, dependsOnKeys,
+  key,
+  task: {kind: 'consult', objective: `Explain ${key}`, acceptance: ['Record the answer']},
+  dependsOnKeys,
 });
 const coding = (key, permissions) => ({
-  key, task: {kind: 'coding', objective: `Implement ${key}`, acceptance: ['Checks pass'], permissions},
+  key,
+  task: {kind: 'coding', objective: `Implement ${key}`, acceptance: ['Checks pass'], permissions},
   dependsOnKeys: [],
 });
 const input = (goal, items, submissionId = 'batch') => ({
-  goalId: goal.id, expectedGoalHash: goal.hash, expectedGoalVersion: goal.version, submissionId, items,
+  goalId: goal.id,
+  expectedGoalHash: goal.hash,
+  expectedGoalVersion: goal.version,
+  submissionId,
+  items,
 });
 const count = (c, table) => c.store.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
 const counts = c => ({
   tasks: c.store.all('task').length,
   groups: c.store.all('backlog_group').length,
-  submissions: count(c, 'submissions'), commands: count(c, 'commands'),
-  events: count(c, 'events'), requests: count(c, 'requests'),
+  submissions: count(c, 'submissions'),
+  commands: count(c, 'commands'),
+  events: count(c, 'events'),
+  requests: count(c, 'requests'),
 });
 
 function rejectsGroup(f, request, code, message) {
   const before = counts(f.c);
   const preview = f.backlog.preview(request);
   assert.equal(preview?.valid, false, 'invalid input should produce preview diagnostics');
-  assert.ok(preview.errors.some(error => error.code === code && message.test(error.message)),
-    JSON.stringify(preview.errors));
+  assert.ok(
+    preview.errors.some(error => error.code === code && message.test(error.message)),
+    JSON.stringify(preview.errors),
+  );
   assert.throws(() => f.backlog.submit(request, 'submit'), message);
   assert.deepEqual(counts(f.c), before);
   assert.equal(f.providerCalls(), 0);
@@ -94,17 +124,34 @@ test('submit queues an entire DAG under one goal and both replay keys reuse orig
   assert.equal(group.goalVersion, f.goal.version);
   assert.equal(group.goalId, f.goal.id);
   assert.deepEqual(f.c.store.get('backlog_group', group.id), group);
-  assert.deepEqual(group.items.map(item => item.key), ['first', 'followup', 'independent']);
+  assert.deepEqual(
+    group.items.map(item => item.key),
+    ['first', 'followup', 'independent'],
+  );
   const [first, followup, independent] = group.items.map(item => f.c.getTask(item.taskId));
   assert.deepEqual(followup.spec.dependsOn, [first.id]);
   assert.deepEqual(independent.spec.dependsOn, []);
-  assert.ok([first, followup, independent].every(task => task.goalVersion === f.goal.version && task.status === 'queued'));
+  assert.ok(
+    [first, followup, independent].every(
+      task => task.goalVersion === f.goal.version && task.status === 'queued',
+    ),
+  );
   assert.equal(f.c.getGoal(f.goal.id).deadline, f.goal.deadline);
-  assert.deepEqual(f.c.store.events().slice(-4).map(event => event.type),
-    ['task.submitted', 'task.submitted', 'task.submitted', 'backlog.submitted']);
+  assert.deepEqual(
+    f.c.store
+      .events()
+      .slice(-4)
+      .map(event => event.type),
+    ['task.submitted', 'task.submitted', 'task.submitted', 'backlog.submitted'],
+  );
   const before = counts(f.c);
-  const reorderedProperties = {items: request.items, submissionId: request.submissionId,
-    expectedGoalHash: request.expectedGoalHash, expectedGoalVersion: request.expectedGoalVersion, goalId: request.goalId};
+  const reorderedProperties = {
+    items: request.items,
+    submissionId: request.submissionId,
+    expectedGoalHash: request.expectedGoalHash,
+    expectedGoalVersion: request.expectedGoalVersion,
+    goalId: request.goalId,
+  };
   assert.deepEqual(f.backlog.submit(reorderedProperties, 'submit'), group);
   assert.deepEqual(counts(f.c), before);
   f.advanceTo(f.goal.deadline);
@@ -130,15 +177,24 @@ test('idempotency and submission identities conflict on any changed task or depe
 
 test('an invalid last assignment leaves tasks, submissions, commands and events unchanged', t => {
   const f = fixture(t, {project});
-  const request = input(f.goal, [consult('first'), coding('last', {
-    readPaths: ['src/'], writePaths: ['outside/'], checks: ['unit'],
-  })]);
+  const request = input(f.goal, [
+    consult('first'),
+    coding('last', {
+      readPaths: ['src/'],
+      writePaths: ['outside/'],
+      checks: ['unit'],
+    }),
+  ]);
   assert.equal(rejectsGroup(f, request, 'invalid_task', /scope/i).errors[0].key, 'last');
 });
 
 test('a file named placeholder cannot authorize submission of its containing directory', t => {
-  const f = fixture(t, {project: {...project, readPaths: ['src/sub/placeholder'], writePaths: ['src/sub/placeholder']}});
-  const request = input(f.goal, [coding('expanded', {readPaths: ['src/sub/'], writePaths: ['src/sub/'], checks: ['unit']})]);
+  const f = fixture(t, {
+    project: {...project, readPaths: ['src/sub/placeholder'], writePaths: ['src/sub/placeholder']},
+  });
+  const request = input(f.goal, [
+    coding('expanded', {readPaths: ['src/sub/'], writePaths: ['src/sub/'], checks: ['unit']}),
+  ]);
   rejectsGroup(f, request, 'invalid_task', /scope/i);
 });
 
@@ -149,7 +205,8 @@ test('duplicate keys, missing or duplicate dependencies and cycles reject the wh
     [[consult('a', ['missing'])], /unknown.*dependenc/i],
     [[consult('a'), consult('b', ['a', 'a'])], /duplicate.*dependenc/i],
     [[consult('a', ['b']), consult('b', ['a'])], /cycle/i],
-  ]) rejectsGroup(f, input(f.goal, items), 'invalid_input', message);
+  ])
+    rejectsGroup(f, input(f.goal, items), 'invalid_input', message);
 });
 
 test('group, item and task identity fields are closed and group size is bounded', t => {
@@ -158,11 +215,18 @@ test('group, item and task identity fields are closed and group size is bounded'
   for (const [invalid, message] of [
     [{...request, unexpected: true}, /unknown field/i],
     [{...request, items: [{...consult('a'), extra: true}]}, /unknown field/i],
-    [{...request, items: [{...consult('a'), task: {...consult('a').task, submissionId: 'override'}}]}, /unknown field/i],
-    [{...request, items: [{...consult('a'), task: {...consult('a').task, dependsOn: ['outside']}}]}, /unknown field/i],
+    [
+      {...request, items: [{...consult('a'), task: {...consult('a').task, submissionId: 'override'}}]},
+      /unknown field/i,
+    ],
+    [
+      {...request, items: [{...consult('a'), task: {...consult('a').task, dependsOn: ['outside']}}]},
+      /unknown field/i,
+    ],
     [{...request, items: []}, /1.*20/],
     [{...request, items: Array.from({length: 21}, (_, i) => consult(`task-${i}`))}, /1.*20/],
-  ]) rejectsGroup(f, invalid, 'invalid_input', message);
+  ])
+    rejectsGroup(f, invalid, 'invalid_input', message);
 });
 
 test('inactive, expired and revised goal authority cannot be used to enqueue new tasks', t => {
@@ -172,8 +236,10 @@ test('inactive, expired and revised goal authority cannot be used to enqueue new
   const active = f.c.activateGoal({goalId: f.goal.id, hash: f.goal.hash}, 'activate');
   rejectsGroup(f, {...request, expectedGoalHash: 'a'.repeat(64)}, 'goal_hash_mismatch', /hash/i);
   const goals = new Goals(f.c);
-  const revision = goals.prepareRevision({goalId: active.id, expectedHash: active.hash,
-    manifest: {...f.raw, objective: 'Revised fixture'}}, 'prepare-revision');
+  const revision = goals.prepareRevision(
+    {goalId: active.id, expectedHash: active.hash, manifest: {...f.raw, objective: 'Revised fixture'}},
+    'prepare-revision',
+  );
   const approved = goals.activateRevision({revisionId: revision.id, hash: revision.hash}, 'approve-revision');
   rejectsGroup(f, request, 'goal_hash_mismatch', /hash/i);
   const updated = input(approved, [consult('a')]);
@@ -188,9 +254,14 @@ test('same-hash approval revisions reject an uncommitted backlog preview but pre
   assert.equal(f.backlog.preview(request).valid, true);
   const committed = f.backlog.submit({...request, submissionId: 'committed'}, 'committed');
   const goals = new Goals(f.c);
-  const revision = goals.prepareRevision({goalId: f.goal.id, expectedHash: f.goal.hash,
-    manifest: f.raw}, 'same-hash-revision');
-  const approved = goals.activateRevision({revisionId: revision.id, hash: revision.hash}, 'activate-same-hash');
+  const revision = goals.prepareRevision(
+    {goalId: f.goal.id, expectedHash: f.goal.hash, manifest: f.raw},
+    'same-hash-revision',
+  );
+  const approved = goals.activateRevision(
+    {revisionId: revision.id, hash: revision.hash},
+    'activate-same-hash',
+  );
   assert.equal(approved.hash, f.goal.hash);
   assert.equal(approved.version, f.goal.version + 1);
   rejectsGroup(f, request, 'goal_version_mismatch', /version/i);
@@ -207,13 +278,28 @@ test('incompatible modes and the parked beta research route cannot enqueue assig
   const beta = new Coordinator({root: f.c.store.root, beta: true, now: f.c.now});
   t.after(() => beta.close());
   const research = {key: 'research', task: {...consult('a').task, kind: 'research'}, dependsOnKeys: []};
-  rejectsGroup({...f, c: beta, backlog: new Backlog({c: beta})}, input(f.goal, [research]), 'research_parked', /research.*parked/i);
+  rejectsGroup(
+    {...f, c: beta, backlog: new Backlog({c: beta})},
+    input(f.goal, [research]),
+    'research_parked',
+    /research.*parked/i,
+  );
 });
 
 test('overnight v2 remains restricted to its validated planner graph', t => {
-  const f = fixture(t, {mode: 'overnight_review', modeVersion: 2, project: {...project, checks: [
-    ...project.checks, {id: 'preflight', argv: ['node', 'checks/preflight.mjs']},
-  ]}, overnightPolicy: {preflightCheckIds: ['preflight'], finalOnlyCheckIds: ['unit']}}, {active: false});
+  const f = fixture(
+    t,
+    {
+      mode: 'overnight_review',
+      modeVersion: 2,
+      project: {
+        ...project,
+        checks: [...project.checks, {id: 'preflight', argv: ['node', 'checks/preflight.mjs']}],
+      },
+      overnightPolicy: {preflightCheckIds: ['preflight'], finalOnlyCheckIds: ['unit']},
+    },
+    {active: false},
+  );
   // The fixture models the durable state after exact preflight and activation.
   const goal = {...f.goal, status: 'active', activatedAt: f.c.now(), deadline: f.c.now() + 1000};
   f.c.store.put('goal', goal);
@@ -236,7 +322,10 @@ test('an existing ordinary task cannot be adopted through a reserved submission 
 
 test('a failure after nested task commands rolls back worker yield, task events and identity records', t => {
   const f = fixture(t);
-  const running = f.c.submitTask({goalId: f.goal.id, submissionId: 'existing', ...consult('ordinary').task}, 'ordinary');
+  const running = f.c.submitTask(
+    {goalId: f.goal.id, submissionId: 'existing', ...consult('ordinary').task},
+    'ordinary',
+  );
   f.c.claimNext('owner');
   const urgent = consult('urgent');
   urgent.task.priority = 'blocking';
@@ -257,7 +346,10 @@ test('backlog control delegates supported task actions without granting goal-wid
   const group = f.backlog.submit(input(f.goal, [consult('a')]), 'submit');
   assert.ok(group?.items[0]);
   const [{taskId}] = group.items;
-  assert.throws(() => f.backlog.control({taskId, action: 'pause', goalId: f.goal.id}, 'bad'), /unknown field/i);
+  assert.throws(
+    () => f.backlog.control({taskId, action: 'pause', goalId: f.goal.id}, 'bad'),
+    /unknown field/i,
+  );
   assert.throws(() => f.backlog.control({taskId, action: 'cancel'}, 'bad'), /invalid.*control/i);
   const stopped = f.backlog.control({taskId, action: 'stop'}, 'stop');
   assert.equal(stopped.status, 'stopped');
@@ -286,7 +378,6 @@ test('inherited goal fields cannot widen task-only controls', t => {
   assert.equal(f.c.getTask(second.taskId).status, 'queued');
 });
 
-
 test('pause or stop before activation cannot confer approval or create a task deadline', t => {
   for (const action of ['pause', 'stop']) {
     const f = fixture(t, {}, {active: false});
@@ -299,13 +390,20 @@ test('pause or stop before activation cannot confer approval or create a task de
 });
 
 test('backlog coding assignments retain behavior-mapped checks from the exact approved project', t => {
-  const f = fixture(t, {project: {
-    ...project,
-    checks: [...project.checks, {id: 'behavior', argv: ['node', 'checks/behavior.mjs']}],
-    behavioralChecks: [{criterionId: 'observable', description: 'Verify the observable behavior', checkIds: ['behavior']}],
-  }});
+  const f = fixture(t, {
+    project: {
+      ...project,
+      checks: [...project.checks, {id: 'behavior', argv: ['node', 'checks/behavior.mjs']}],
+      behavioralChecks: [
+        {criterionId: 'observable', description: 'Verify the observable behavior', checkIds: ['behavior']},
+      ],
+    },
+  });
   const scope = {readPaths: ['src/'], writePaths: ['src/'], checks: ['unit']};
   rejectsGroup(f, input(f.goal, [coding('a', scope)]), 'invalid_task', /required behavioral check behavior/i);
-  const group = f.backlog.submit(input(f.goal, [coding('a', {...scope, checks: ['unit', 'behavior']})]), 'submit');
+  const group = f.backlog.submit(
+    input(f.goal, [coding('a', {...scope, checks: ['unit', 'behavior']})]),
+    'submit',
+  );
   assert.deepEqual(f.c.getTask(group.items[0].taskId).spec.permissions.checks, ['unit', 'behavior']);
 });

@@ -4,15 +4,30 @@ import {keys} from '../harness/contracts.mjs';
 import {getHost} from './hosts/index.mjs';
 
 const modes = ['collaborative', 'codex_only', 'deepseek_only', 'overnight_review'];
-const chosenBaseGuidance = 'If the owner chooses a specific commit, including the last commit to leave local edits alone, resolve that choice to its full SHA and keep it. Use a clean linked Git worktree at that commit when needed. Pass the chosen SHA as manifest.project.baseCommit to assignment_prepare even when that worktree already points to it.';
-const originGuidance = 'For Codex-only work on a separate linked worktree, also pass the original project root as manifest.project.originRepo so the owner can find this work from their original chat. Show both checkouts in the draft.';
+const chosenBaseGuidance =
+  'If the owner chooses a specific commit, including the last commit to leave local edits alone, resolve that choice to its full SHA and keep it. Use a clean linked Git worktree at that commit when needed. Pass the chosen SHA as manifest.project.baseCommit to assignment_prepare even when that worktree already points to it.';
+const originGuidance =
+  'For Codex-only work on a separate linked worktree, also pass the original project root as manifest.project.originRepo so the owner can find this work from their original chat. Show both checkouts in the draft.';
 export const pickerTool = {
   name: 'choose_workflow',
-  description: 'Start here when someone asks to begin a new Mosaic task in their project chat. For existing pending work without an ID, use project_pending. Ask the user to choose a workflow, or pass their explicit choice. Choosing a workflow starts no work.',
-  inputSchema: {type: 'object', additionalProperties: false, properties: {
-    repo: {type: 'string', description: 'Current project’s absolute Git root, when known, to look up an owner-saved workflow.'},
-    mode: {type: 'string', enum: modes, description: 'Supply only a workflow explicitly chosen by the user or saved by the owner for this project. Omit to ask.'},
-  }},
+  description:
+    'Start here when someone asks to begin a new Mosaic task in their project chat. For existing pending work without an ID, use project_pending. Ask the user to choose a workflow, or pass their explicit choice. Choosing a workflow starts no work.',
+  inputSchema: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      repo: {
+        type: 'string',
+        description: 'Current project’s absolute Git root, when known, to look up an owner-saved workflow.',
+      },
+      mode: {
+        type: 'string',
+        enum: modes,
+        description:
+          'Supply only a workflow explicitly chosen by the user or saved by the owner for this project. Omit to ask.',
+      },
+    },
+  },
   annotations: {title: 'Choose a Mosaic workflow', readOnlyHint: true, openWorldHint: false},
 };
 
@@ -23,7 +38,8 @@ export const pickerInstructions = [
   'If no mode is known, omit mode. Never infer a mode from the task, the host, or the absence of a worker.',
   'If choose_workflow returns choice_required, present its question and choices once using the host’s native choice control when available, otherwise in chat. Wait for the answer and pass the selected mode. On cancellation stop.',
   'If setup_required is returned, explain how to connect a worker or let the user choose app-only. After selection, keep the original project and request. Use assignment_prepare for a new draft. For a reviewed first commit, propose at least one independent review in limits.reviewAgentRuns and one coding review per task. Allow two of each if the draft includes a correction and re-review. Keep explicit user limits. When the user gives task limits, put seconds, attempts, modelCalls, reviews and questions in limits.taskLimits.coding. Use one stable submission ID and key for a retry of the same request. When preparation returns prepared, show that saved draft and wait for approval. Read the exact checks with goal_get if needed.',
-  chosenBaseGuidance, originGuidance,
+  chosenBaseGuidance,
+  originGuidance,
   'In the draft, include relevant existing regression checks alongside checks for the requested change. For corrections continue in the same implementation chat and candidate. On a fresh host, use the native start handoff to recover the saved request, feedback and checksToRerun. Preserve earlier passing behavior and run the complete approved check set on the corrected candidate. If the list is truncated, read the task and goal for the full set. If the handoff is unavailable, inspect the current task.',
   'When a completed integration returns delivery, include its exact branch and commit in your visible reply even when the user only asks if the task is ready. The integration receipt includes a ready-to-send sentence.',
   'For an earlier delivery with no goal or task ID, first call project_results. Set repo to the absolute path of the named checkout, or the current project if none was named. Ask for the checkout path if it is unclear. Show the choices if several deliveries match and say when this checkout has no saved delivery. When both goal and task IDs are known, read owner_action_context for that exact task. For either lookup, report the saved commit and branch. If no branch was saved, give the commit and say the branch is unknown.',
@@ -31,31 +47,70 @@ export const pickerInstructions = [
 
 function workflowChoices(host, worker) {
   return [
-    {mode: 'collaborative', label: 'Collaborative', description: host + ' and your API worker share the coding work.'},
-    {mode: 'codex_only', label: host + ' only', description: host + ' does the coding. No API worker is needed.'},
-    {mode: 'deepseek_only', label: 'API worker only', description: 'Your worker plans and implements. Protected checks evaluate the result.'},
-    {mode: 'overnight_review', label: 'Overnight review', description: 'Your worker implements in stages. Review follows passing checks.'},
+    {
+      mode: 'collaborative',
+      label: 'Collaborative',
+      description: host + ' and your API worker share the coding work.',
+    },
+    {
+      mode: 'codex_only',
+      label: host + ' only',
+      description: host + ' does the coding. No API worker is needed.',
+    },
+    {
+      mode: 'deepseek_only',
+      label: 'API worker only',
+      description: 'Your worker plans and implements. Protected checks evaluate the result.',
+    },
+    {
+      mode: 'overnight_review',
+      label: 'Overnight review',
+      description: 'Your worker implements in stages. Review follows passing checks.',
+    },
   ].map(choice => ({...choice, requiresSetup: !worker && choice.mode !== 'codex_only'}));
 }
 
 export async function chooseWorkflow(input, request, {readSettings, readPreset}) {
   keys(input, ['mode', 'repo'], 'workflow choice');
-  if (input.mode !== undefined && !modes.includes(input.mode)) throw Error('Choose one of the four Mosaic workflows.');
-  if (input.repo !== undefined && (typeof input.repo !== 'string' || !path.isAbsolute(input.repo) || /[\x00-\x1f\x7f]/u.test(input.repo))) {
+  if (input.mode !== undefined && !modes.includes(input.mode))
+    throw Error('Choose one of the four Mosaic workflows.');
+  if (
+    input.repo !== undefined &&
+    (typeof input.repo !== 'string' || !path.isAbsolute(input.repo) || /[\x00-\x1f\x7f]/u.test(input.repo))
+  ) {
     throw Error('Use the absolute path of the current Git project or omit repo.');
   }
   const settings = await readSettings();
   const host = settings?.host?.id ? getHost(settings.host.id).displayName : 'Coding app';
-  const worker = settings?.schema === 2 ? settings.providers.some(p => p.roles.includes('worker')) : Boolean(settings?.worker);
+  const worker =
+    settings?.schema === 2
+      ? settings.providers.some(p => p.roles.includes('worker'))
+      : Boolean(settings?.worker);
   const choices = workflowChoices(host, worker);
   const selected = (mode, source) => {
     const choice = choices.find(item => item.mode === mode);
     if (!choice) throw Error('The selected Mosaic workflow is unavailable.');
     return choice.requiresSetup
-      ? {status: 'setup_required', mode, label: choice.label, source,
-        next: 'Connect an API worker in Mosaic setup, then continue this task with the chosen workflow. You can also choose ' + host + ' only.'}
-      : {status: 'selected', mode, label: choice.label, source,
-        next: 'Inspect the current project and call assignment_prepare with an idempotencyKey and a manifest. Include submissionId, objective, acceptance (a list), the selected mode, project (repo, readPaths, writePaths, checks), and limits (hours, maxTasks, reviewAgentRuns). In path lists, use src/ for an approved directory and src/file.mjs for one file. For a reviewed first task, budget at least one independent review before asking the owner to approve the draft. For each check use an object such as {"id":"tests","argv":["node","--test"]} with the actual command from this project. Show the resulting draft for approval. ' + chosenBaseGuidance + (mode==='codex_only'?' '+originGuidance:'')};
+      ? {
+          status: 'setup_required',
+          mode,
+          label: choice.label,
+          source,
+          next:
+            'Connect an API worker in Mosaic setup, then continue this task with the chosen workflow. You can also choose ' +
+            host +
+            ' only.',
+        }
+      : {
+          status: 'selected',
+          mode,
+          label: choice.label,
+          source,
+          next:
+            'Inspect the current project and call assignment_prepare with an idempotencyKey and a manifest. Include submissionId, objective, acceptance (a list), the selected mode, project (repo, readPaths, writePaths, checks), and limits (hours, maxTasks, reviewAgentRuns). In path lists, use src/ for an approved directory and src/file.mjs for one file. For a reviewed first task, budget at least one independent review before asking the owner to approve the draft. For each check use an object such as {"id":"tests","argv":["node","--test"]} with the actual command from this project. Show the resulting draft for approval. ' +
+            chosenBaseGuidance +
+            (mode === 'codex_only' ? ' ' + originGuidance : ''),
+        };
   };
   if (input.mode !== undefined) return selected(input.mode, 'host_context');
   let presetNotice = '';
@@ -69,27 +124,53 @@ export async function chooseWorkflow(input, request, {readSettings, readPreset})
   }
   const question = 'Which workflow would you like to use for this task?';
   const recommendedMode = worker ? 'collaborative' : 'codex_only';
-  const labels = choices.map(choice => choice.label + (choice.mode === recommendedMode ? ' (recommended)' : choice.requiresSetup ? ' (set up a worker)' : ''));
-  const fallback = {status: 'choice_required', question, choices, recommendedMode,
+  const labels = choices.map(
+    choice =>
+      choice.label +
+      (choice.mode === recommendedMode ? ' (recommended)' : choice.requiresSetup ? ' (set up a worker)' : ''),
+  );
+  const fallback = {
+    status: 'choice_required',
+    question,
+    choices,
+    recommendedMode,
     ...(presetNotice ? {notice: presetNotice.trim()} : {}),
-    next: 'Ask the question once in this chat, wait for the user, then call choose_workflow with their selected mode.'};
+    next: 'Ask the question once in this chat, wait for the user, then call choose_workflow with their selected mode.',
+  };
 
   // Older MCP clients advertise form support with an empty elicitation object.
   const capability = request.capabilities?.elicitation;
   if (!capability || (!capability.form && capability.url)) return fallback;
   let answer;
   try {
-    answer = await request.sendRequest({method: 'elicitation/create', params: {
-      message: presetNotice + question,
-      requestedSchema: {type: 'object', properties: {workflow: {type: 'string', title: 'Workflow',
-        description: choices.map(choice => choice.label + ' — ' + choice.description).join('\n'),
-        enum: labels}}, required: ['workflow']},
-    }}, ElicitResultSchema, {signal: request.signal});
+    answer = await request.sendRequest(
+      {
+        method: 'elicitation/create',
+        params: {
+          message: presetNotice + question,
+          requestedSchema: {
+            type: 'object',
+            properties: {
+              workflow: {
+                type: 'string',
+                title: 'Workflow',
+                description: choices.map(choice => choice.label + ' — ' + choice.description).join('\n'),
+                enum: labels,
+              },
+            },
+            required: ['workflow'],
+          },
+        },
+      },
+      ElicitResultSchema,
+      {signal: request.signal},
+    );
   } catch (error) {
     if (error.code === ErrorCode.MethodNotFound) return fallback;
     throw error;
   }
-  if (answer.action !== 'accept') return {status: 'cancelled', next: 'Stop here until the user asks to continue.'};
+  if (answer.action !== 'accept')
+    return {status: 'cancelled', next: 'Stop here until the user asks to continue.'};
   const choice = choices[labels.indexOf(answer.content?.workflow)];
   if (!choice) throw Error('The app did not return a valid workflow choice.');
   return selected(choice.mode, 'picker');

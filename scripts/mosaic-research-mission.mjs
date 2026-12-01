@@ -21,14 +21,23 @@ export async function main(args = process.argv.slice(2)) {
     return;
   }
   const reads = ['root', 'task', 'candidate', 'offset', 'limit'];
-  const allowed = new Map([['demo', ['output']], ['inspect', reads], ['export', [...reads, 'format']]]);
+  const allowed = new Map([
+    ['demo', ['output']],
+    ['inspect', reads],
+    ['export', [...reads, 'format']],
+  ]);
   if (!allowed.has(action)) throw Error('Use demo, inspect or export');
   const flags = new Map();
   for (let index = 0; index < options.length; index += 2) {
     const option = options[index];
     const value = options[index + 1];
-    if (!option.startsWith('--') || !allowed.get(action).includes(option.slice(2)) ||
-        !value || value.startsWith('--') || flags.has(option.slice(2))) {
+    if (
+      !option.startsWith('--') ||
+      !allowed.get(action).includes(option.slice(2)) ||
+      !value ||
+      value.startsWith('--') ||
+      flags.has(option.slice(2))
+    ) {
       throw Error('Invalid or duplicate mission option');
     }
     flags.set(option.slice(2), value);
@@ -62,23 +71,35 @@ export async function main(args = process.argv.slice(2)) {
   // construct a Coordinator or fall back to opening the state database.
   let stdout;
   try {
-    ({stdout} = await exec(process.execPath, [
-      harnessCli, 'call', '--root', flags.get('root'), '--tool', 'research_mission_' + action,
-      '--input-json', JSON.stringify(input),
-    ], {timeout: 38_000, maxBuffer: 2 * 1024 * 1024}));
+    ({stdout} = await exec(
+      process.execPath,
+      [
+        harnessCli,
+        'call',
+        '--root',
+        flags.get('root'),
+        '--tool',
+        'research_mission_' + action,
+        '--input-json',
+        JSON.stringify(input),
+      ],
+      {timeout: 38_000, maxBuffer: 2 * 1024 * 1024},
+    ));
   } catch (error) {
     throw Error(error.stderr?.trim() || 'Coordinator inspection failed');
   }
   const result = JSON.parse(stdout);
   if (input.format === 'markdown') {
-    if (result.format !== 'markdown' || typeof result.content !== 'string') throw Error('Invalid Markdown export');
+    if (result.format !== 'markdown' || typeof result.content !== 'string')
+      throw Error('Invalid Markdown export');
     process.stdout.write(result.content);
   } else {
     process.stdout.write(stdout);
   }
 }
 
-if (isEntry(import.meta.url)) main().catch(error => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+if (isEntry(import.meta.url))
+  main().catch(error => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });

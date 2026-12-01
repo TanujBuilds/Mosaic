@@ -1,8 +1,9 @@
-import { identifier, keys, taskDispatchInputSchema } from '../contracts.mjs';
+import {identifier, keys, taskDispatchInputSchema} from '../contracts.mjs';
 
 export const MAX_BACKLOG_ITEMS = 20;
-const taskFields = Object.keys(taskDispatchInputSchema.properties)
-  .filter(field => field !== 'submissionId' && field !== 'dependsOn');
+const taskFields = Object.keys(taskDispatchInputSchema.properties).filter(
+  field => field !== 'submissionId' && field !== 'dependsOn',
+);
 
 function requireFields(raw, fields, label) {
   keys(raw, fields, label);
@@ -10,7 +11,11 @@ function requireFields(raw, fields, label) {
 }
 
 export function validateBacklogIdentity(raw) {
-  requireFields(raw, ['goalId', 'expectedGoalHash', 'expectedGoalVersion', 'submissionId', 'items'], 'backlog group');
+  requireFields(
+    raw,
+    ['goalId', 'expectedGoalHash', 'expectedGoalVersion', 'submissionId', 'items'],
+    'backlog group',
+  );
   identifier(raw.goalId, 'goalId');
   identifier(raw.submissionId, 'submissionId');
   if (!Number.isSafeInteger(raw.expectedGoalVersion) || raw.expectedGoalVersion < 1) {

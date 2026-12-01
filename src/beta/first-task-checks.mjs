@@ -2,7 +2,9 @@ import {bindNativeCheckCommands} from '../harness/draft-checks.mjs';
 
 function commandsFromInput(input) {
   if (!input.startsWith('[') && /["'\\|;&<>]/u.test(input)) {
-    throw Error('Use JSON argument lists for quoted arguments or multiple commands. Checks do not run through a shell.');
+    throw Error(
+      'Use JSON argument lists for quoted arguments or multiple commands. Checks do not run through a shell.',
+    );
   }
   const parsed = input.startsWith('[') ? JSON.parse(input) : input.split(/\s+/u);
   if (!Array.isArray(parsed) || !parsed.length) throw Error('Enter a check command or a JSON argument list.');
@@ -16,16 +18,22 @@ function commandsFromInput(input) {
 
 // Match the literal argv limits of assignment intake before sending the draft.
 function validArguments(argv) {
-  return Array.isArray(argv) && argv.length > 0 && argv.length <= 100 &&
+  return (
+    Array.isArray(argv) &&
+    argv.length > 0 &&
+    argv.length <= 100 &&
     argv.every(arg => typeof arg === 'string' && arg.length <= 40000 && !arg.includes('\0')) &&
-    argv[0].trim().length > 0;
+    argv[0].trim().length > 0
+  );
 }
 
 // A scalar before nested arrays could be an invalid executable or a
 // malformed first list member. Ask before retaining other checks.
 async function chooseShape(question, report) {
   while (true) {
-    const choice = await question('Did you mean one command or a list of checks? Enter 1 for one command, 2 for a list, or press Enter to cancel: ');
+    const choice = await question(
+      'Did you mean one command or a list of checks? Enter 1 for one command, 2 for a list, or press Enter to cancel: ',
+    );
     if (choice === '') return null;
     if (choice === '1') return 'command';
     if (choice === '2') return 'list';
@@ -54,7 +62,11 @@ export async function promptForChecks(question, report, resolveExecutable) {
         throw Error('Enter one replacement command. The other checks are kept.');
       }
     } catch (error) {
-      report(error instanceof SyntaxError ? 'Enter a JSON argument list such as ["node","checks/verify.mjs"].' : error.message);
+      report(
+        error instanceof SyntaxError
+          ? 'Enter a JSON argument list such as ["node","checks/verify.mjs"].'
+          : error.message,
+      );
       if (!retry) prompt = 'Correct the protected check, or press Enter to cancel: ';
       retry = true;
       continue;
@@ -81,7 +93,9 @@ export async function promptForChecks(question, report, resolveExecutable) {
     for (const [index, argv] of commands.entries()) {
       const check = {id: `check-${index + 1}`, argv};
       if (!validArguments(argv)) {
-        report('Enter a literal executable and up to 99 arguments. Each must be at most 40,000 characters and free of null characters.');
+        report(
+          'Enter a literal executable and up to 99 arguments. Each must be at most 40,000 characters and free of null characters.',
+        );
       } else {
         if (resolveExecutable && executable === undefined) executable = resolveExecutable();
         const bound = resolveExecutable ? bindNativeCheckCommands([check], executable) : [check];
@@ -89,11 +103,15 @@ export async function promptForChecks(question, report, resolveExecutable) {
           checks.push(bound[0]);
           continue;
         }
-        report('Protected checks use the bundled Node runtime. Enter a Node check such as node checks/verify.mjs.');
+        report(
+          'Protected checks use the bundled Node runtime. Enter a Node check such as node checks/verify.mjs.',
+        );
       }
       replaceAt = isList ? index : null;
-      prompt = replaceAt === null ? 'Correct the protected check, or press Enter to cancel: ' :
-        `Replace check ${index + 1} of ${commands.length}. Other checks are kept. Press Enter to cancel: `;
+      prompt =
+        replaceAt === null
+          ? 'Correct the protected check, or press Enter to cancel: '
+          : `Replace check ${index + 1} of ${commands.length}. Other checks are kept. Press Enter to cancel: `;
       retry = true;
       break;
     }

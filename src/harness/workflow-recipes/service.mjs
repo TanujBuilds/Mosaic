@@ -60,11 +60,20 @@ export class WorkflowRecipes {
     identifier(goalId, 'goalId');
     const goal = this.c.store.get('goal', goalId);
     const {definition} = this.inspect({id: recipeId, version});
-    const compiled = compileRecipe({definition, parameters, taskRouting: input.taskRouting, goal, registry: this.c.registry,
+    const compiled = compileRecipe({
+      definition,
+      parameters,
+      taskRouting: input.taskRouting,
+      goal,
+      registry: this.c.registry,
       // Recipe keys are local graph names, not saved submission identities.
       // A fresh proposal must not inherit an unrelated task's historical pin.
-      routePreview: spec => ({...routeDecision(this.c, goal, {id: null, spec}),
-        expectedGoalHash: goal.hash, expectedGoalVersion: goal.version})});
+      routePreview: spec => ({
+        ...routeDecision(this.c, goal, {id: null, spec}),
+        expectedGoalHash: goal.hash,
+        expectedGoalVersion: goal.version,
+      }),
+    });
     const {definitionDigest, parameterDigest, resolvedDigest, resolvedDefinition} = compiled;
 
     const diagnostics = [];
@@ -78,12 +87,18 @@ export class WorkflowRecipes {
     }
     const overnight = goal.manifest.mode.id === 'overnight_review';
     if (overnight) {
-      report('overnight_route', isOvernightV2(goal.manifest)
-        ? 'Overnight v2 stages require an atomically validated planner graph.'
-        : 'Overnight review uses its dedicated workflow. Recipes cannot submit stages to this mode.');
+      report(
+        'overnight_route',
+        isOvernightV2(goal.manifest)
+          ? 'Overnight v2 stages require an atomically validated planner graph.'
+          : 'Overnight review uses its dedicated workflow. Recipes cannot submit stages to this mode.',
+      );
     }
     if (resolvedDefinition.tasks.some(task => task.kind === 'research')) {
-      report('research_parked', 'Research execution is parked in this coding release. This recipe previews the research brief and evidence requirements only.');
+      report(
+        'research_parked',
+        'Research execution is parked in this coding release. This recipe previews the research brief and evidence requirements only.',
+      );
     }
     diagnostics.push(...compiled.diagnostics);
     const compatible = !overnight && compiled.diagnostics.length === 0;
@@ -93,11 +108,15 @@ export class WorkflowRecipes {
     if (goal.status !== 'active') report('goal_inactive', `Goal is not active (${goal.status}).`);
     else if (this.c.now() >= goal.deadline) report('goal_expired', 'Goal deadline exceeded.');
     if (goal.integrationSealed && resolvedDefinition.tasks.some(task => task.kind === 'coding')) {
-      report('integration_sealed', 'The preserved integration workspace is retired. Use a separately approved goal.');
+      report(
+        'integration_sealed',
+        'The preserved integration workspace is retired. Use a separately approved goal.',
+      );
     }
     const taskCount = this.c.store.all('task').filter(task => task.goalId === goalId).length;
     const remainingTaskSlots = Math.max(0, goal.manifest.limits.maxTasks - taskCount);
-    if (resolvedDefinition.tasks.length > remainingTaskSlots) report('task_cap', 'Goal task cap reached for this workflow.');
+    if (resolvedDefinition.tasks.length > remainingTaskSlots)
+      report('task_cap', 'Goal task cap reached for this workflow.');
     if (compatible && goal.status === 'active' && diagnostics.length === 0) {
       try {
         this.c.verifyGoalBinding(goal);
@@ -105,13 +124,28 @@ export class WorkflowRecipes {
         report('worker_binding', error.message);
       }
     }
-    const binding = {goalId, goalVersion: goal.version, goalHash: goal.hash,
-      recipeId, version, definitionDigest, parameterDigest, resolvedDigest};
+    const binding = {
+      goalId,
+      goalVersion: goal.version,
+      goalHash: goal.hash,
+      recipeId,
+      version,
+      definitionDigest,
+      parameterDigest,
+      resolvedDigest,
+    };
     return {
-      ...compiled, ...binding, schemaVersion: 1, previewDigest: digest(binding),
+      ...compiled,
+      ...binding,
+      schemaVersion: 1,
+      previewDigest: digest(binding),
       mode: {id: goal.manifest.mode.id, version: goal.manifest.mode.version},
-      goalDeadline: goal.deadline, remainingTaskSlots, validTemplate: true, compatible,
-      launchable: diagnostics.length === 0, diagnostics,
+      goalDeadline: goal.deadline,
+      remainingTaskSlots,
+      validTemplate: true,
+      compatible,
+      launchable: diagnostics.length === 0,
+      diagnostics,
     };
   }
 
@@ -122,7 +156,8 @@ export class WorkflowRecipes {
     identifier(input.submissionId, 'submissionId');
     integer(input.version, 'recipe version', 1, 10000);
     for (const field of digestFields) {
-      if (typeof input[field] !== 'string' || !/^[a-f0-9]{64}$/.test(input[field])) throw Error(`Invalid ${field} digest`);
+      if (typeof input[field] !== 'string' || !/^[a-f0-9]{64}$/.test(input[field]))
+        throw Error(`Invalid ${field} digest`);
     }
     const {c} = this;
     const {goalId, recipeId, version, submissionId, expectedGoalHash} = input;
@@ -133,9 +168,16 @@ export class WorkflowRecipes {
       c.store.submission('workflow_recipe_run', goalId, submissionId, digest(request), id => {
         const goal = c.store.get('goal', goalId);
         if (goal.hash !== expectedGoalHash) throw Error('Goal approval changed. Preview the recipe again.');
-        const preview = this.preview({goalId, recipeId, version, parameters, ...(taskRouting === undefined ? {} : {taskRouting})});
+        const preview = this.preview({
+          goalId,
+          recipeId,
+          version,
+          parameters,
+          ...(taskRouting === undefined ? {} : {taskRouting}),
+        });
         for (const field of ['definitionDigest', 'parameterDigest', 'previewDigest']) {
-          if (input[field] !== preview[field]) throw Error(`Recipe ${field} mismatch. Preview the recipe again.`);
+          if (input[field] !== preview[field])
+            throw Error(`Recipe ${field} mismatch. Preview the recipe again.`);
         }
         if (!preview.launchable) throw Error(preview.diagnostics[0].message);
 
@@ -146,8 +188,10 @@ export class WorkflowRecipes {
         c.registry.registerWorkflow(definition);
         let run;
         try {
-          run = c.submitWorkflow({goalId, workflowId: definition.id, version: definition.version,
-            submissionId: `recipe-${id}`}, `recipe-workflow-${id}`);
+          run = c.submitWorkflow(
+            {goalId, workflowId: definition.id, version: definition.version, submissionId: `recipe-${id}`},
+            `recipe-workflow-${id}`,
+          );
         } finally {
           c.registry.workflows.delete(registryKey);
         }
@@ -156,11 +200,22 @@ export class WorkflowRecipes {
           c.store.put(definitionKind, {id: definitionId, definitionDigest: preview.definitionDigest});
         }
         return {
-          id, schemaVersion: 1, goalId, goalVersion: goal.version, goalHash: goal.hash,
-          recipeId, version, submissionId, definitionDigest: preview.definitionDigest,
-          parameterDigest: preview.parameterDigest, previewDigest: preview.previewDigest,
-          resolvedDigest: preview.resolvedDigest, resolvedDefinition: definition,
-          workflowRunId: run.id, tasks: run.tasks, at: run.at,
+          id,
+          schemaVersion: 1,
+          goalId,
+          goalVersion: goal.version,
+          goalHash: goal.hash,
+          recipeId,
+          version,
+          submissionId,
+          definitionDigest: preview.definitionDigest,
+          parameterDigest: preview.parameterDigest,
+          previewDigest: preview.previewDigest,
+          resolvedDigest: preview.resolvedDigest,
+          resolvedDefinition: definition,
+          workflowRunId: run.id,
+          tasks: run.tasks,
+          at: run.at,
         };
       }),
     );

@@ -33,13 +33,22 @@ const criterion = {
 };
 const withMapping = behavioralChecks => ({...manifest, project: {...project, behavioralChecks}});
 const snapshot = {'src/export.mjs': 'a'.repeat(64)};
-const receipt = (id, code = 0) => ({id, code, stopped: false, passed: code === 0, stdout: 'trusted check output'});
+const receipt = (id, code = 0) => ({
+  id,
+  code,
+  stopped: false,
+  passed: code === 0,
+  stdout: 'trusted check output',
+});
 
 test('legacy project hash is unchanged when behavioralChecks is omitted', () => {
   const goal = normalizeGoal(manifest);
   assert.equal(Object.hasOwn(goal.project, 'behavioralChecks'), false);
   assert.equal(digest(goal), '6fa9a161f7d0b63b8a3631c8f575c22f552fae0c117a159f82ddff623e6f5d88');
-  assert.equal(validation.deriveBehavioralEvidence(goal.project, {checks: [], checkIds: [], snapshot}), undefined);
+  assert.equal(
+    validation.deriveBehavioralEvidence(goal.project, {checks: [], checkIds: [], snapshot}),
+    undefined,
+  );
 });
 
 test('a closed discoverable behavioral mapping binds description and check IDs into exact approval', () => {
@@ -52,17 +61,29 @@ test('a closed discoverable behavioral mapping binds description and check IDs i
   raw.project.behavioralChecks[0].checkIds[0] = 'unit';
   assert.deepEqual(goal.project.behavioralChecks, [criterion]);
   assert.notEqual(digest(goal), digest(normalizeGoal(raw)));
-  assert.notEqual(digest(goal), digest(normalizeGoal(withMapping([{...criterion, description: 'Other behavior'}]))));
+  assert.notEqual(
+    digest(goal),
+    digest(normalizeGoal(withMapping([{...criterion, description: 'Other behavior'}]))),
+  );
 });
 
 test('mapping rejects unknown checks, duplicate criteria/IDs, extra fields, empty and excessive values', () => {
   const malformed = [
-    null, undefined, [], {}, Array(33).fill(criterion), Array(1),
-    [null], [criterion, criterion],
-    [{...criterion, criterionId: ''}], [{...criterion, criterionId: 'not a stable ID'}],
+    null,
+    undefined,
+    [],
+    {},
+    Array(33).fill(criterion),
+    Array(1),
+    [null],
+    [criterion, criterion],
+    [{...criterion, criterionId: ''}],
+    [{...criterion, criterionId: 'not a stable ID'}],
     [{...criterion, criterionId: 'x'.repeat(121)}],
-    [{...criterion, description: ' '}], [{...criterion, description: 'x'.repeat(513)}],
-    [{...criterion, checkIds: []}], [{...criterion, checkIds: Array(17).fill('export')}],
+    [{...criterion, description: ' '}],
+    [{...criterion, description: 'x'.repeat(513)}],
+    [{...criterion, checkIds: []}],
+    [{...criterion, checkIds: Array(17).fill('export')}],
     [{...criterion, checkIds: ['export', 'export']}],
     [{...criterion, checkIds: ['undeclared']}],
     [{...criterion, argv: ['node', 'unapproved.mjs']}],
@@ -85,7 +106,9 @@ test('non-staged coding cannot narrow away an approval-bound behavior check', ()
   assert.deepEqual(normalizeTask(task, normalizeGoal(manifest)).permissions.checks, ['unit']);
   const goal = normalizeGoal(withMapping([criterion]));
   assert.throws(() => normalizeTask(task, goal), /required behavioral check/i);
-  assert.doesNotThrow(() => normalizeTask({...task, permissions: {...task.permissions, checks: ['unit', 'export']}}, goal));
+  assert.doesNotThrow(() =>
+    normalizeTask({...task, permissions: {...task.permissions, checks: ['unit', 'export']}}, goal),
+  );
 });
 
 test('only fresh complete coordinator receipts for a snapshot establish a passing criterion', () => {
@@ -96,7 +119,15 @@ test('only fresh complete coordinator receipts for a snapshot establish a passin
   const passing = derive([receipt('unit'), receipt('export')]);
   assert.equal(passing.snapshotHash, digest(snapshot));
   assert.deepEqual(passing.criteria, [
-    {...criterion, checkIds: ['unit', 'export'], status: 'passed', checks: [{id: 'unit', status: 'passed'}, {id: 'export', status: 'passed'}]},
+    {
+      ...criterion,
+      checkIds: ['unit', 'export'],
+      status: 'passed',
+      checks: [
+        {id: 'unit', status: 'passed'},
+        {id: 'export', status: 'passed'},
+      ],
+    },
   ]);
   assert.doesNotThrow(() => validation.assertBehavioralChecks(passing));
 
@@ -125,13 +156,17 @@ test('only fresh complete coordinator receipts for a snapshot establish a passin
   assert.equal(unbound.snapshotHash, null);
   assert.equal(unbound.criteria[0].status, 'not_run');
   assert.throws(() => validation.assertBehavioralChecks(unbound), /unit/);
-  assert.notEqual(passing.snapshotHash, derive([receipt('unit'), receipt('export')], ['unit', 'export'], {}).snapshotHash);
+  assert.notEqual(
+    passing.snapshotHash,
+    derive([receipt('unit'), receipt('export')], ['unit', 'export'], {}).snapshotHash,
+  );
   const defaultScope = validation.deriveBehavioralEvidence(p, {snapshot});
   assert.throws(() => validation.assertBehavioralChecks(defaultScope), /unit/);
 });
 
 test('a declared artifact missing from the coordinator receipt cannot establish pass', () => {
-  const p = {...project,
+  const p = {
+    ...project,
     checks: [project.checks[0], {...project.checks[1], screenshots: ['.overnight-output/export.png']}],
     behavioralChecks: [criterion],
   };
@@ -154,29 +189,42 @@ async function legacyReviewFixture(t, {onCheck, onReview} = {}) {
   await git(repo, 'init');
   await git(repo, 'add', '.');
   await git(repo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@invalid', 'commit', '-m', 'Baseline');
-  const goal = c.prepareGoal({
-    ...withMapping([criterion]),
-    mode: 'overnight_review',
-    modeVersion: 1,
-    project: {...withMapping([criterion]).project, repo, baseCommit: await git(repo, 'rev-parse', 'HEAD')},
-  }, 'prepare');
+  const goal = c.prepareGoal(
+    {
+      ...withMapping([criterion]),
+      mode: 'overnight_review',
+      modeVersion: 1,
+      project: {...withMapping([criterion]).project, repo, baseCommit: await git(repo, 'rev-parse', 'HEAD')},
+    },
+    'prepare',
+  );
   c.activateGoal({goalId: goal.id, hash: goal.hash}, 'activate');
-  const task = c.submitTask({
-    goalId: goal.id, submissionId: 'candidate', kind: 'coding', objective: 'Review export',
-    acceptance: ['CSV contains the visible rows'],
-  }, 'submit');
+  const task = c.submitTask(
+    {
+      goalId: goal.id,
+      submissionId: 'candidate',
+      kind: 'coding',
+      objective: 'Review export',
+      acceptance: ['CSV contains the visible rows'],
+    },
+    'submit',
+  );
   let calls = 0;
   const worker = new Worker({
     c,
     config: {environment: 'fixture'},
-    provider: {complete: async () => ({
-      content: JSON.stringify({type: 'submit_changes', paths: [], edits: [], summary: 'Candidate ready'}),
-    })},
-    reviewer: {reviewCode: async packet => {
-      calls++;
-      await onReview?.(c.getTask(task.id), packet);
-      return {decision: 'accept', feedback: 'Fixture verdict', unverified: []};
-    }},
+    provider: {
+      complete: async () => ({
+        content: JSON.stringify({type: 'submit_changes', paths: [], edits: [], summary: 'Candidate ready'}),
+      }),
+    },
+    reviewer: {
+      reviewCode: async packet => {
+        calls++;
+        await onReview?.(c.getTask(task.id), packet);
+        return {decision: 'accept', feedback: 'Fixture verdict', unverified: []};
+      },
+    },
     checksFactory: workspace => ({
       verify: async () => ({verified: true}),
       run: async (declared, key) => {
@@ -195,7 +243,9 @@ async function legacyReviewFixture(t, {onCheck, onReview} = {}) {
 test('a completed legacy review can resume only for its bound behavioral snapshot and file modes', async t => {
   let packet;
   const {c, task, worker, calls} = await legacyReviewFixture(t, {
-    onReview: (_, input) => { packet = input; },
+    onReview: (_, input) => {
+      packet = input;
+    },
   });
   const accepted = await worker.legacyReview.tick();
   assert.equal(accepted.status, 'ready_to_integrate');
@@ -204,7 +254,10 @@ test('a completed legacy review can resume only for its bound behavioral snapsho
   assert.deepEqual(request.reviewBinding, accepted.legacyBehavioralReview);
   assert.equal(request.reviewBinding.snapshotHash, digest(accepted.result.snapshot));
   assert.equal(request.reviewBinding.executableModesHash, digest({'src/export.mjs': '100644'}));
-  assert.equal(packet.evidence.behavioralEvidence.executableModesHash, request.reviewBinding.executableModesHash);
+  assert.equal(
+    packet.evidence.behavioralEvidence.executableModesHash,
+    request.reviewBinding.executableModesHash,
+  );
 
   // Restore the crash boundary after the response was saved but before its verdict was applied.
   const restorePendingVerdict = () => {

@@ -67,7 +67,8 @@ test('the install compatibility read waits for transient WAL contention', {timeo
 test('the offline maintenance read waits and still detects a retained lease', {timeout: 5000}, async t => {
   const {paths, file} = await fixture(t);
   await withContendedDatabase(file, () =>
-    assert.rejects(stopForMaintenance(paths), /coordinator lease remains present/i));
+    assert.rejects(stopForMaintenance(paths), /coordinator lease remains present/i),
+  );
 });
 
 test('the maintenance mutex reports its separate owner immediately', {timeout: 5000}, async t => {
@@ -75,6 +76,9 @@ test('the maintenance mutex reports its separate owner immediately', {timeout: 5
   await withLock(paths, () => {});
   const file = path.join(paths.configDir, 'maintenance.sqlite3');
   await withContendedDatabase(file, () =>
-    assert.rejects(withLock(paths, () => assert.fail('Maintenance must reject contention')),
-      /another Mosaic Beta maintenance command is running/i));
+    assert.rejects(
+      withLock(paths, () => assert.fail('Maintenance must reject contention')),
+      /another Mosaic Beta maintenance command is running/i,
+    ),
+  );
 });

@@ -18,7 +18,7 @@ const sourceContext = 'The parser token handling in src/parser.mjs is changing.'
 async function fixture(t, {beta = false} = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'mosaic-project-guidance-'));
   const repo = path.join(root, 'repo');
-  const c = new Coordinator({root: path.join(root, 'state'), beta, ...(beta?{selectedHost:'codex'}:{})});
+  const c = new Coordinator({root: path.join(root, 'state'), beta, ...(beta ? {selectedHost: 'codex'} : {})});
   const config = {environment: 'fixture', beta};
   const provider = {complete: async () => assert.fail('Fixture must not call a model provider')};
   const dispatcher = new Dispatcher({c, worker: new Worker({c, config, provider}), config});
@@ -31,18 +31,28 @@ async function fixture(t, {beta = false} = {}) {
   await mkdir(path.join(repo, 'checks'));
   await writeFile(path.join(repo, relatedPath), 'export const parse = input => input;\n');
   await writeFile(path.join(repo, 'src/other.mjs'), 'export const other = true;\n');
-  await writeFile(path.join(repo, 'checks/unit.mjs'), `import assert from 'node:assert/strict';
+  await writeFile(
+    path.join(repo, 'checks/unit.mjs'),
+    `import assert from 'node:assert/strict';
 import {parse} from '../src/parser.mjs';
 assert.equal(parse(' parser '), 'parser');
-`);
-  await writeFile(path.join(repo, 'checks/regression.mjs'), `import assert from 'node:assert/strict';
+`,
+  );
+  await writeFile(
+    path.join(repo, 'checks/regression.mjs'),
+    `import assert from 'node:assert/strict';
 import {parse} from '../src/parser.mjs';
 assert.equal(parse('   '), '');
-`);
+`,
+  );
   for (const args of [
-    ['init', '-q'], ['config', 'user.email', 'fixture@example.invalid'],
-    ['config', 'user.name', 'Fixture'], ['add', '.'], ['commit', '-qm', 'base'],
-  ]) await git(repo, ...args);
+    ['init', '-q'],
+    ['config', 'user.email', 'fixture@example.invalid'],
+    ['config', 'user.name', 'Fixture'],
+    ['add', '.'],
+    ['commit', '-qm', 'base'],
+  ])
+    await git(repo, ...args);
 
   const project = {
     repo,
@@ -53,11 +63,13 @@ assert.equal(parse('   '), '');
       {id: 'parser-unit', argv: [process.execPath, 'checks/unit.mjs']},
       {id: 'parser-regression', argv: [process.execPath, 'checks/regression.mjs']},
     ],
-    behavioralChecks: [{
-      criterionId: 'empty-parser',
-      description: 'Whitespace-only parser input returns empty text',
-      checkIds: ['parser-regression'],
-    }],
+    behavioralChecks: [
+      {
+        criterionId: 'empty-parser',
+        description: 'Whitespace-only parser input returns empty text',
+        checkIds: ['parser-regression'],
+      },
+    ],
   };
 
   let sequence = 0;
@@ -72,30 +84,35 @@ assert.equal(parse('   '), '');
     return finished.result;
   }
   function prepareGoal(submissionId, overrides = {}) {
-    return mutate(beta ? 'goal_prepare' : 'legacy_goal_prepare', {manifest: {
-      submissionId,
-      mode: 'codex_only',
-      environment: 'fixture',
-      objective: 'Make a scoped parser change',
-      acceptance: ['Registered parser checks pass'],
-      project,
-      ...overrides,
-    }});
+    return mutate(beta ? 'goal_prepare' : 'legacy_goal_prepare', {
+      manifest: {
+        submissionId,
+        mode: 'codex_only',
+        environment: 'fixture',
+        objective: 'Make a scoped parser change',
+        acceptance: ['Registered parser checks pass'],
+        project,
+        ...overrides,
+      },
+    });
   }
   async function makeGoal(submissionId, overrides) {
     const prepared = await prepareGoal(submissionId, overrides);
     return mutate('goal_activate', {goalId: prepared.id, hash: prepared.hash});
   }
   async function makeTask(goalId, submissionId, overrides = {}) {
-    return mutate('task_submit', {goalId, task: {
-      submissionId,
-      kind: 'coding',
-      actor: 'codex',
-      objective: matchingQuery,
-      context: sourceContext,
-      acceptance: ['Retain passing project checks'],
-      ...overrides,
-    }});
+    return mutate('task_submit', {
+      goalId,
+      task: {
+        submissionId,
+        kind: 'coding',
+        actor: 'codex',
+        objective: matchingQuery,
+        context: sourceContext,
+        acceptance: ['Retain passing project checks'],
+        ...overrides,
+      },
+    });
   }
   async function maintenance(goalId) {
     const task = await makeTask(goalId, 'learning', {
@@ -108,34 +125,59 @@ assert.equal(parse('   '), '');
   async function acceptedSource(goalId, layout = 'candidate_v1') {
     const source = await makeTask(goalId, 'source');
     const started = await operation('native_start', {taskId: source.id, ...(layout && {layout})});
-    await writeFile(path.join(started.native.worktree, relatedPath), 'export const parse = input => input.trim();\n');
-    const finished = await operation('native_finish', {taskId: source.id, summary: 'Fixture trims parser input'});
-    const currentGoal=await read('goal_get',{goalId});
-    if(currentGoal.manifest.reviewPolicy){
-      const item=(await read('review_inbox',{goalId})).items.find(item=>item.taskId===source.id);
-      const ticket=await mutate('review_reserve',item.binding);
-      await mutate('review_submit',{ticketId:ticket.ticketId,...item.binding,verdict:{decision:'accept',feedback:'Fixture host assesses the exact checked parser candidate',findings:[]}});
+    await writeFile(
+      path.join(started.native.worktree, relatedPath),
+      'export const parse = input => input.trim();\n',
+    );
+    const finished = await operation('native_finish', {
+      taskId: source.id,
+      summary: 'Fixture trims parser input',
+    });
+    const currentGoal = await read('goal_get', {goalId});
+    if (currentGoal.manifest.reviewPolicy) {
+      const item = (await read('review_inbox', {goalId})).items.find(item => item.taskId === source.id);
+      const ticket = await mutate('review_reserve', item.binding);
+      await mutate('review_submit', {
+        ticketId: ticket.ticketId,
+        ...item.binding,
+        verdict: {
+          decision: 'accept',
+          feedback: 'Fixture host assesses the exact checked parser candidate',
+          findings: [],
+        },
+      });
     }
-    const action = beta && layout === 'candidate_v1' ? await read('owner_action_context', {goalId, taskId: source.id}) : null;
-    const accepted = layout === 'candidate_v1'
-      ? await operation('task_integrate', {taskId: source.id, feedback: 'Fixture review accepts checked parser change',
-        ...(action ? {expectedIntegrationBinding: action.candidate.binding} : {})})
-      : finished;
+    const action =
+      beta && layout === 'candidate_v1'
+        ? await read('owner_action_context', {goalId, taskId: source.id})
+        : null;
+    const accepted =
+      layout === 'candidate_v1'
+        ? await operation('task_integrate', {
+            taskId: source.id,
+            feedback: 'Fixture review accepts checked parser change',
+            ...(action ? {expectedIntegrationBinding: action.candidate.binding} : {}),
+          })
+        : finished;
     assert.equal(accepted.status, 'accepted');
     assert.match(accepted.integration.commit, /^[a-f0-9]{40}$/);
-    assert.deepEqual(accepted.integration.checks.map(({id, code, passed}) => ({id, code, passed})),
-      project.checks.map(({id}) => ({id, code: 0, passed: true})));
+    assert.deepEqual(
+      accepted.integration.checks.map(({id, code, passed}) => ({id, code, passed})),
+      project.checks.map(({id}) => ({id, code: 0, passed: true})),
+    );
     const combinedEvidence = accepted.integration.behavioralEvidence;
     const candidateEvidence = accepted.integration.candidateBehavioralEvidence;
     const evidence = layout === 'candidate_v1' ? [candidateEvidence, combinedEvidence] : [combinedEvidence];
     for (const receipt of evidence) {
       assert.match(receipt.snapshotHash, /^[a-f0-9]{64}$/);
       assert.match(receipt.executableModesHash, /^[a-f0-9]{64}$/);
-      assert.deepEqual(receipt.criteria, [{
-        ...project.behavioralChecks[0],
-        checks: [{id: 'parser-regression', status: 'passed'}],
-        status: 'passed',
-      }]);
+      assert.deepEqual(receipt.criteria, [
+        {
+          ...project.behavioralChecks[0],
+          checks: [{id: 'parser-regression', status: 'passed'}],
+          status: 'passed',
+        },
+      ]);
     }
     if (layout !== 'candidate_v1') assert.equal(candidateEvidence, undefined);
     const records = await read('learning_get', {goalId});
@@ -146,7 +188,19 @@ assert.equal(parse('   '), '');
   }
   const retrieve = (goalId, query = matchingQuery, capability = 'coding') =>
     read('memory_retrieve', {goalId, query, capability});
-  return {c, project, read, mutate, operation, prepareGoal, makeGoal, makeTask, maintenance, acceptedSource, retrieve};
+  return {
+    c,
+    project,
+    read,
+    mutate,
+    operation,
+    prepareGoal,
+    makeGoal,
+    makeTask,
+    maintenance,
+    acceptedSource,
+    retrieve,
+  };
 }
 
 function proposalFor(project, outcome, overrides = {}) {
@@ -166,15 +220,21 @@ function proposalFor(project, outcome, overrides = {}) {
 }
 
 function changedCheckProject(project) {
-  return {...project, checks: project.checks.map(check =>
-    check.id === 'parser-unit' ? {...check, argv: [...check.argv, 'changed']} : check)};
+  return {
+    ...project,
+    checks: project.checks.map(check =>
+      check.id === 'parser-unit' ? {...check, argv: [...check.argv, 'changed']} : check,
+    ),
+  };
 }
 
 test('project guidance public lifecycle demo', async t => {
   const f = await fixture(t);
   const goal = await f.makeGoal('source');
   const {accepted, outcome} = await f.acceptedSource(goal.id);
-  t.diagnostic(`Fixture review and real Git integration ${accepted.integration.commit.slice(0, 12)}. Local sandbox checks passed: ${accepted.integration.checks.map(c => c.id).join(', ')}. The mapped parser regression passed on the candidate and combined checkout.`);
+  t.diagnostic(
+    `Fixture review and real Git integration ${accepted.integration.commit.slice(0, 12)}. Local sandbox checks passed: ${accepted.integration.checks.map(c => c.id).join(', ')}. The mapped parser regression passed on the candidate and combined checkout.`,
+  );
   assert.deepEqual(await f.retrieve(goal.id), []);
 
   const task = await f.maintenance(goal.id);
@@ -185,7 +245,9 @@ test('project guidance public lifecycle demo', async t => {
   await assert.rejects(propose(adversarial, 'invalid'), /unknown field argv/i);
   assert.equal((await f.read('task_get', {taskId: task.id})).attempts, 1);
   await assert.rejects(propose(proposal, 'invalid'), /idempotency|conflict/i);
-  t.diagnostic('An injected argv field was rejected. The invalid proposal spent one attempt. Exact replay spent no additional attempt.');
+  t.diagnostic(
+    'An injected argv field was rejected. The invalid proposal spent one attempt. Exact replay spent no additional attempt.',
+  );
 
   const candidate = await propose(proposal, 'valid');
   assert.equal(candidate.status, 'candidate');
@@ -197,10 +259,13 @@ test('project guidance public lifecycle demo', async t => {
   assert.equal(counter.spent.model, 0);
   assert.equal(counter.deadline, task.deadline);
   await assert.rejects(f.mutate('learning_promote', {lessonId: candidate.id}), /evaluation/i);
-  await assert.rejects(f.mutate('learning_evaluate', {
-    lessonId: candidate.id,
-    protectedCases: [{expectedMatch: true}],
-  }), /unknown field protectedCases/i);
+  await assert.rejects(
+    f.mutate('learning_evaluate', {
+      lessonId: candidate.id,
+      protectedCases: [{expectedMatch: true}],
+    }),
+    /unknown field protectedCases/i,
+  );
   assert.deepEqual((await f.read('learning_get', {goalId: goal.id})).evaluation, []);
   t.diagnostic('Dispatcher rejected supplied evaluator cases before recording an evaluation.');
 
@@ -213,7 +278,9 @@ test('project guidance public lifecycle demo', async t => {
   assert.equal(active.evaluationId, evaluation.id);
   const inspected = await f.read('learning_get', {goalId: goal.id});
   assert.ok(inspected.evaluation.some(record => record.id === evaluation.id && record.passed));
-  t.diagnostic(`Native proposal evaluated with ${evaluation.evaluatorVersion} and promoted as lesson version ${active.version}.`);
+  t.diagnostic(
+    `Native proposal evaluated with ${evaluation.evaluatorVersion} and promoted as lesson version ${active.version}.`,
+  );
 
   const queryGoal = await f.makeGoal('same-project');
   const [packet, ...others] = await f.retrieve(queryGoal.id);
@@ -228,43 +295,55 @@ test('project guidance public lifecycle demo', async t => {
   assert.deepEqual(await f.retrieve(queryGoal.id, 'Update tokenizer in src/parser.mjs'), []);
   assert.deepEqual(await f.retrieve(queryGoal.id, matchingQuery, 'consult'), []);
 
-  const followUp = await f.makeTask(queryGoal.id, 'follow-up', {permissions: {
-    readPaths: f.project.readPaths,
-    writePaths: [relatedPath],
-    checks: f.project.checks.map(check => check.id),
-  }});
+  const followUp = await f.makeTask(queryGoal.id, 'follow-up', {
+    permissions: {
+      readPaths: f.project.readPaths,
+      writePaths: [relatedPath],
+      checks: f.project.checks.map(check => check.id),
+    },
+  });
   const started = await f.operation('native_start', {taskId: followUp.id, layout: 'candidate_v1'});
   assert.deepEqual(started.memory, [packet]);
   assert.deepEqual(started.spec.permissions, followUp.spec.permissions);
   const pinned = JSON.stringify(started.memory);
   const readPinned = async () => JSON.stringify((await f.read('task_get', {taskId: followUp.id})).memory);
-  t.diagnostic(`Pinned version ${packet.version} for path ${packet.explanation.matchedPaths.join(', ')} and term ${packet.explanation.matchedTerms.join(', ')}. Source outcome ${outcome.id}. Original check plan is unchanged.`);
+  t.diagnostic(
+    `Pinned version ${packet.version} for path ${packet.explanation.matchedPaths.join(', ')} and term ${packet.explanation.matchedTerms.join(', ')}. Source outcome ${outcome.id}. Original check plan is unchanged.`,
+  );
 
-  const restrictedTask = await f.makeTask(queryGoal.id, 'restricted-read-scope', {permissions: {
-    readPaths: ['src/other.mjs', 'checks/'],
-    writePaths: ['src/other.mjs'],
-    checks: followUp.spec.permissions.checks,
-  }});
+  const restrictedTask = await f.makeTask(queryGoal.id, 'restricted-read-scope', {
+    permissions: {
+      readPaths: ['src/other.mjs', 'checks/'],
+      writePaths: ['src/other.mjs'],
+      checks: followUp.spec.permissions.checks,
+    },
+  });
   const restricted = await f.operation('native_start', {taskId: restrictedTask.id, layout: 'candidate_v1'});
   assert.deepEqual(restricted.memory, []);
   assert.deepEqual(restricted.spec.permissions, restrictedTask.spec.permissions);
 
-  const other = await f.prepareGoal('renamed-project', {project: {...f.project, repo: f.project.repo + '-renamed'}});
+  const other = await f.prepareGoal('renamed-project', {
+    project: {...f.project, repo: f.project.repo + '-renamed'},
+  });
   const differentEnvironment = await f.prepareGoal('different-environment', {environment: 'live'});
   assert.deepEqual(await f.retrieve(other.id), []);
   assert.deepEqual(await f.retrieve(differentEnvironment.id), []);
   const stale = await f.makeGoal('changed-check', {project: changedCheckProject(f.project)});
   assert.deepEqual(await f.retrieve(stale.id), []);
-  const staleTask = await f.makeTask(stale.id, 'stale-new-task', {permissions: {
-    readPaths: f.project.readPaths,
-    writePaths: ['src/stale.mjs'],
-    checks: f.project.checks.map(check => check.id),
-  }});
+  const staleTask = await f.makeTask(stale.id, 'stale-new-task', {
+    permissions: {
+      readPaths: f.project.readPaths,
+      writePaths: ['src/stale.mjs'],
+      checks: f.project.checks.map(check => check.id),
+    },
+  });
   const staleStarted = await f.operation('native_start', {taskId: staleTask.id, layout: 'candidate_v1'});
   assert.deepEqual(staleStarted.memory, []);
   assert.deepEqual(staleStarted.spec.permissions.checks, followUp.spec.permissions.checks);
   assert.equal(await readPinned(), pinned);
-  t.diagnostic('The same parser-unit ID with changed argv produced empty recall for a new task. The running task kept its original memory bytes.');
+  t.diagnostic(
+    'The same parser-unit ID with changed argv produced empty recall for a new task. The running task kept its original memory bytes.',
+  );
 
   const correctionGoal = await f.makeGoal('correction');
   const correctionTask = await f.maintenance(correctionGoal.id);
@@ -290,24 +369,34 @@ test('project guidance public lifecycle demo', async t => {
   assert.equal((await f.retrieve(queryGoal.id))[0].id, active.id);
   assert.deepEqual(await f.retrieve(stale.id), []);
   assert.equal(await readPinned(), pinned);
-  t.diagnostic('A separately evaluated correction was promoted and rolled back. The restored version remained inapplicable under the changed check.');
+  t.diagnostic(
+    'A separately evaluated correction was promoted and rolled back. The restored version remained inapplicable under the changed check.',
+  );
 
   await f.mutate('learning_quarantine', {lessonId: active.id, reason: 'Fixture quarantine'});
   assert.deepEqual(await f.retrieve(queryGoal.id), []);
   await f.mutate('learning_archive', {lessonId: active.id, reason: 'Fixture archive'});
   assert.deepEqual(await f.retrieve(queryGoal.id), []);
   assert.equal(await readPinned(), pinned);
-  assert.equal((await f.read('learning_get', {goalId: goal.id})).lesson.find(record => record.id === active.id).status, 'archived');
+  assert.equal(
+    (await f.read('learning_get', {goalId: goal.id})).lesson.find(record => record.id === active.id).status,
+    'archived',
+  );
 
   for (const assignment of [task, correctionTask]) {
-    const finished = await f.mutate('native_text_finish', {taskId: assignment.id, content: 'Fixture protected evaluation complete'});
+    const finished = await f.mutate('native_text_finish', {
+      taskId: assignment.id,
+      content: 'Fixture protected evaluation complete',
+    });
     assert.equal(finished.status, 'accepted');
   }
   for (const taskId of [followUp.id, restrictedTask.id, staleTask.id]) {
     await f.mutate('work_control', {taskId, action: 'stop'});
     await f.operation('native_release', {taskId, reason: 'Fixture writer confirmed quiescent'});
   }
-  t.diagnostic('Quarantine and archive prevented future recall. The existing task retained its pinned version throughout.');
+  t.diagnostic(
+    'Quarantine and archive prevented future recall. The existing task retained its pinned version throughout.',
+  );
 });
 
 test('promotion requires unchanged candidate and source evidence under the original deadline', async t => {
@@ -331,22 +420,35 @@ test('promotion requires unchanged candidate and source evidence under the origi
 
   const maintenanceGoal = await f.makeGoal('native-maintenance');
   const maintenance = await f.maintenance(maintenanceGoal.id);
-  await assert.rejects(f.mutate('learning_propose', {
-    taskId: maintenance.id,
-    proposal: proposalFor(f.project, outcome, {scope: 'general'}),
-  }), /project-only/i);
+  await assert.rejects(
+    f.mutate('learning_propose', {
+      taskId: maintenance.id,
+      proposal: proposalFor(f.project, outcome, {scope: 'general'}),
+    }),
+    /project-only/i,
+  );
   assert.equal((await f.read('task_get', {taskId: maintenance.id})).attempts, 1);
-  const sourceTask=f.c.store.get('task',outcome.taskId),sourceTicket=f.c.store.get('review_ticket',sourceTask.reviewAcceptance.ticketId);
-  f.c.store.put('review_ticket',{...sourceTicket,verdictHash:'0'.repeat(64)});
-  assert.throws(()=>resolveGuidanceEvidence({c:f.c,maintenanceTaskId:maintenance.id,outcomeIds:[outcome.id]}),/review ticket/i);
-  f.c.store.put('review_ticket',sourceTicket);
-  const candidate = await f.mutate('learning_propose', {taskId: maintenance.id, proposal: proposalFor(f.project, outcome)});
+  const sourceTask = f.c.store.get('task', outcome.taskId),
+    sourceTicket = f.c.store.get('review_ticket', sourceTask.reviewAcceptance.ticketId);
+  f.c.store.put('review_ticket', {...sourceTicket, verdictHash: '0'.repeat(64)});
+  assert.throws(
+    () => resolveGuidanceEvidence({c: f.c, maintenanceTaskId: maintenance.id, outcomeIds: [outcome.id]}),
+    /review ticket/i,
+  );
+  f.c.store.put('review_ticket', sourceTicket);
+  const candidate = await f.mutate('learning_propose', {
+    taskId: maintenance.id,
+    proposal: proposalFor(f.project, outcome),
+  });
   assert.equal((await f.mutate('learning_evaluate', {lessonId: candidate.id})).passed, true);
 
   // Only the disposable store is altered. Both attempts exercise public promote.
   const savedLesson = f.c.store.get('lesson', candidate.id);
   f.c.store.put('lesson', {...savedLesson, content: 'Changed rendered guidance'});
-  await assert.rejects(f.mutate('learning_promote', {lessonId: candidate.id}), /evaluation|changed|integrity|binding/i);
+  await assert.rejects(
+    f.mutate('learning_promote', {lessonId: candidate.id}),
+    /evaluation|changed|integrity|binding/i,
+  );
   f.c.store.put('lesson', savedLesson);
 
   const savedOutcome = f.c.store.get('outcome', outcome.id);
@@ -369,7 +471,10 @@ test('public recall enforces a shared four-item and 8 KiB limit', async t => {
   const goal = await f.makeGoal('recall-budget');
   const {outcome} = await f.acceptedSource(goal.id);
   const task = await f.maintenance(goal.id);
-  const lesson = await f.mutate('learning_propose', {taskId: task.id, proposal: proposalFor(f.project, outcome)});
+  const lesson = await f.mutate('learning_propose', {
+    taskId: task.id,
+    proposal: proposalFor(f.project, outcome),
+  });
   assert.equal((await f.mutate('learning_evaluate', {lessonId: lesson.id})).passed, true);
   const active = await f.mutate('learning_promote', {lessonId: lesson.id});
 
@@ -423,14 +528,20 @@ test('public guidance rollback preserves disabled history and one active version
   async function promote() {
     const goal = await f.makeGoal(`rollback-version-${++sequence}`);
     const task = await f.maintenance(goal.id);
-    const candidate = await f.mutate('learning_propose', {taskId: task.id, proposal: proposalFor(f.project, outcome)});
+    const candidate = await f.mutate('learning_propose', {
+      taskId: task.id,
+      proposal: proposalFor(f.project, outcome),
+    });
     assert.equal((await f.mutate('learning_evaluate', {lessonId: candidate.id})).passed, true);
     const active = await f.mutate('learning_promote', {lessonId: candidate.id});
     await f.mutate('native_text_finish', {taskId: task.id, content: 'Fixture evaluation complete'});
     return active;
   }
 
-  for (const [tool, status] of [['learning_quarantine', 'quarantined'], ['learning_archive', 'archived']]) {
+  for (const [tool, status] of [
+    ['learning_quarantine', 'quarantined'],
+    ['learning_archive', 'archived'],
+  ]) {
     await t.test(`rollback cannot restore ${status} guidance`, async () => {
       const previous = await promote();
       const current = await promote();
@@ -449,11 +560,17 @@ test('public guidance rollback preserves disabled history and one active version
     const previous = await promote();
     const current = await promote();
     await assert.rejects(f.mutate('learning_rollback', {lessonId: previous.id}), /only active.*roll back/i);
-    assert.deepEqual((await f.retrieve(source.id)).map(packet => packet.id), [current.id]);
+    assert.deepEqual(
+      (await f.retrieve(source.id)).map(packet => packet.id),
+      [current.id],
+    );
 
     const input = {lessonId: current.id};
     const result = await f.mutate('learning_rollback', input, 'active-guidance-rollback');
-    assert.deepEqual((await f.retrieve(source.id)).map(packet => packet.id), [previous.id]);
+    assert.deepEqual(
+      (await f.retrieve(source.id)).map(packet => packet.id),
+      [previous.id],
+    );
     assert.deepEqual(await f.mutate('learning_rollback', input, 'active-guidance-rollback'), result);
     await assert.rejects(f.mutate('learning_rollback', input), /only active.*roll back/i);
   });

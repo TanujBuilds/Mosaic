@@ -31,15 +31,22 @@ async function endpoint(t, name) {
     let raw = '';
     for await (const chunk of req) raw += chunk;
     const body = raw ? JSON.parse(raw) : null;
-    calls.push({method: req.method, path: req.url, body, authenticated: req.headers.authorization === 'Bearer ' + key});
+    calls.push({
+      method: req.method,
+      path: req.url,
+      body,
+      authenticated: req.headers.authorization === 'Bearer ' + key,
+    });
     if (!calls.at(-1).authenticated) return res.writeHead(401).end(key);
     if (req.method === 'GET') {
       return res.end(JSON.stringify({data: [{id: 'alias-' + name}]}));
     }
-    res.end(JSON.stringify({
-      model: name + '-dated-model',
-      choices: [{message: {content: 'Answer from ' + name}, finish_reason: 'stop'}],
-    }));
+    res.end(
+      JSON.stringify({
+        model: name + '-dated-model',
+        choices: [{message: {content: 'Answer from ' + name}, finish_reason: 'stop'}],
+      }),
+    );
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -61,7 +68,13 @@ function state(t) {
   let coordinator;
   const open = profile => {
     coordinator?.close();
-    coordinator = new Coordinator({root, beta: true, selectedHost: 'codex', workerProfile: profile, now: () => 10000});
+    coordinator = new Coordinator({
+      root,
+      beta: true,
+      selectedHost: 'codex',
+      workerProfile: profile,
+      now: () => 10000,
+    });
     return coordinator;
   };
   t.after(() => {
@@ -73,7 +86,10 @@ function state(t) {
 
 function approve(c, spec) {
   const g = c.prepareGoal(spec, 'prepare-' + spec.submissionId);
-  assert.throws(() => c.activateGoal({goalId: g.id, hash: 'wrong-hash'}, 'wrong-' + spec.submissionId), /exact/i);
+  assert.throws(
+    () => c.activateGoal({goalId: g.id, hash: 'wrong-hash'}, 'wrong-' + spec.submissionId),
+    /exact/i,
+  );
   return c.activateGoal({goalId: g.id, hash: g.hash}, 'activate-' + spec.submissionId);
 }
 
@@ -107,9 +123,18 @@ test('only a newly approved goal can use the reconfigured worker', async t => {
   assert.equal(c.getGoal(original.id).deadline, original.deadline);
   assert.equal(a.calls.length, 1);
   assert.equal(b.calls.length, 0);
-  assert.throws(() => new Goals(c).prepareRevision({
-    goalId: original.id, expectedHash: original.hash, manifest: goalSpec,
-  }, 'redirect-existing'), /worker.*new goal/i);
+  assert.throws(
+    () =>
+      new Goals(c).prepareRevision(
+        {
+          goalId: original.id,
+          expectedHash: original.hash,
+          manifest: goalSpec,
+        },
+        'redirect-existing',
+      ),
+    /worker.*new goal/i,
+  );
 
   const next = approve(c, {...goalSpec, submissionId: 'approved-b'});
   assert.deepEqual(next.manifest.workerProfile, currentProfile);
@@ -121,30 +146,52 @@ test('only a newly approved goal can use the reconfigured worker', async t => {
   assert.equal(saved.result.requestedModel, b.profile.model);
   assert.equal(saved.spent.model, 1);
   assert.equal(a.calls.length, 1);
-  assert.deepEqual(b.calls.map(call => [call.method, call.path]), [
-    ['GET', '/v1/models'], ['POST', '/v1/chat/completions'],
-  ]);
+  assert.deepEqual(
+    b.calls.map(call => [call.method, call.path]),
+    [
+      ['GET', '/v1/models'],
+      ['POST', '/v1/chat/completions'],
+    ],
+  );
   assert.ok(b.calls.every(call => call.authenticated));
   const {body} = b.calls[1];
   assert.equal(body.model, b.profile.model);
   assert.equal(Object.hasOwn(body, 'chat_template_kwargs'), false);
-  assert.doesNotMatch(JSON.stringify({saved, request: c.store.request(saved.id, 'consult-1'), body}), new RegExp(b.key));
+  assert.doesNotMatch(
+    JSON.stringify({saved, request: c.store.request(saved.id, 'consult-1'), body}),
+    new RegExp(b.key),
+  );
 });
 
 test('an alternate worker revision prepared by older software cannot activate', t => {
   const open = state(t);
-  const originalProfile = {baseUrl: 'http://127.0.0.1:1/v1', model: 'alias', displayName: 'Fixture', revision: 'a', streaming: false};
+  const originalProfile = {
+    baseUrl: 'http://127.0.0.1:1/v1',
+    model: 'alias',
+    displayName: 'Fixture',
+    revision: 'a',
+    streaming: false,
+  };
   const changedProfile = {...originalProfile, revision: 'b'};
   let c = open(originalProfile);
   const original = approve(c, goalSpec);
   const manifest = {...original.manifest, workerProfile: changedProfile};
   const revision = {
-    id: 'previously-prepared', goalId: original.id, previousHash: original.hash,
-    version: 2, manifest, hash: digest(manifest), status: 'draft', createdAt: c.now(),
+    id: 'previously-prepared',
+    goalId: original.id,
+    previousHash: original.hash,
+    version: 2,
+    manifest,
+    hash: digest(manifest),
+    status: 'draft',
+    createdAt: c.now(),
   };
   c.store.put('goal_revision', revision);
   c = open(changedProfile);
-  assert.throws(() => new Goals(c).activateRevision({revisionId: revision.id, hash: revision.hash}, 'old-alternate'), /worker.*new goal/i);
+  assert.throws(
+    () => new Goals(c).activateRevision({revisionId: revision.id, hash: revision.hash}, 'old-alternate'),
+    /worker.*new goal/i,
+  );
   assert.equal(c.getGoal(original.id).hash, original.hash);
   assert.equal(c.store.get('goal_revision', revision.id).status, 'draft');
 });
@@ -170,7 +217,10 @@ test('a planner uses the approved model pin and saves the refused reservation', 
   const c = state(t)(backend.profile);
   const g = approve(c, {...goalSpec, mode: 'deepseek_only'});
   const provider = new LocalProvider({
-    baseUrl: backend.profile.baseUrl, model: 'wrong-model', apiKey: backend.key, openAICompatible: true,
+    baseUrl: backend.profile.baseUrl,
+    model: 'wrong-model',
+    apiKey: backend.key,
+    openAICompatible: true,
   });
   const worker = new Worker({c, provider, config: {environment: 'fixture'}});
   await worker.planner.tick();

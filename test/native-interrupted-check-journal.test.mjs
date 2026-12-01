@@ -16,12 +16,24 @@ test('a reopened same-byte retry publishes passing siblings only from its comple
   const spec = {objective: 'Resume the export fix', acceptance: ['Run both checks']};
   const checks = [{id: 'basic'}, {id: 'unicode'}];
   const native = {
-    layout: 'candidate_v1', worktree: path.join(root, 'checkout'), generationId: id,
-    generation: 1, round: 1, writerActive: true, manifest: {permissions: {checks}}
+    layout: 'candidate_v1',
+    worktree: path.join(root, 'checkout'),
+    generationId: id,
+    generation: 1,
+    round: 1,
+    writerActive: true,
+    manifest: {permissions: {checks}},
   };
   const task = {
-    id, goalId: randomUUID(), goalVersion: 1, hash: digest(spec), spec, native,
-    feedback: [], status: 'codex_active', executionActor: 'codex'
+    id,
+    goalId: randomUUID(),
+    goalVersion: 1,
+    hash: digest(spec),
+    spec,
+    native,
+    feedback: [],
+    status: 'codex_active',
+    executionActor: 'codex',
   };
   const coordinator = {liveTask: () => task, store: {root, get: () => ({manifest: spec})}};
   const handoff = async () => (await readNativeHandoff(coordinator, task)).correctionContext;
@@ -30,13 +42,23 @@ test('a reopened same-byte retry publishes passing siblings only from its comple
   const snapshot = {'src/export.mjs': digest('export const value = 1;')};
   const adopted = {taskId: id, snapshot, round: 1};
   const receipt = {
-    round: 1, attempt: 1, goalVersion: task.goalVersion, taskHash: task.hash, generation: 1,
+    round: 1,
+    attempt: 1,
+    goalVersion: task.goalVersion,
+    taskHash: task.hash,
+    generation: 1,
     binding: {snapshotHash: digest(snapshot), executableModesHash: digest({'src/export.mjs': '100644'})},
-    changedFiles: ['src/export.mjs']
+    changedFiles: ['src/export.mjs'],
   };
   const passed = {code: 0, passed: true, stopped: false};
   const timedOut = {id: 'basic', code: -1, passed: false, stopped: true, stderr: 'Basic check timed out'};
-  const mismatch = {id: 'unicode', code: 1, passed: false, stopped: false, stderr: 'Unicode boundary mismatch'};
+  const mismatch = {
+    id: 'unicode',
+    code: 1,
+    passed: false,
+    stopped: false,
+    stderr: 'Unicode boundary mismatch',
+  };
   const timeoutDiagnostic = {id: 'basic', code: -1, output: 'Basic check timed out'};
   let journal = await reopen();
   await journal.append('native.adopted', adopted);

@@ -32,8 +32,10 @@ test('offline demo persists a genuine targeted repair, fresh review, and unrepai
   assert.equal(transcript.fixture.reviewer, 'simulated_independent_reviewer');
   assert.equal(transcript.fixture.liveValidation, 'not_run');
   const [initial, revised, pending, accepted, partial] = transcript.stages;
-  assert.deepEqual(transcript.stages.map(row => row.status),
-    ['awaiting_review', 'revision_needed', 'awaiting_review', 'accepted', 'partial']);
+  assert.deepEqual(
+    transcript.stages.map(row => row.status),
+    ['awaiting_review', 'revision_needed', 'awaiting_review', 'accepted', 'partial'],
+  );
   assert.equal(initial.candidateHash, revised.candidateHash);
   assert.notEqual(revised.candidateHash, pending.candidateHash);
   assert.equal(pending.candidateHash, accepted.candidateHash);
@@ -47,7 +49,8 @@ test('offline demo persists a genuine targeted repair, fresh review, and unrepai
   const [negative, fresh, complete, declined] = await Promise.all(
     ['revision-needed', 'fresh-pending', 'accepted', 'partial'].map(async name => {
       const [view, markdown] = await Promise.all([
-        json(path.join(output, name + '.json')), readFile(path.join(output, name + '.md'), 'utf8'),
+        json(path.join(output, name + '.json')),
+        readFile(path.join(output, name + '.md'), 'utf8'),
       ]);
       assert.match(markdown, /simulated independent reviewer/i);
       if (name === 'partial') assert.match(markdown, /cannot repair/i);
@@ -58,7 +61,10 @@ test('offline demo persists a genuine targeted repair, fresh review, and unrepai
   assert.equal(negative.status, 'revision_needed');
   assert.equal(negative.claims.find(claim => claim.id === 'C1').support, 'disputed');
   assert.equal(fresh.status, 'awaiting_review');
-  assert.equal(fresh.claims.some(claim => claim.support === 'reviewed_supported'), false);
+  assert.equal(
+    fresh.claims.some(claim => claim.support === 'reviewed_supported'),
+    false,
+  );
   assert.equal(complete.status, 'accepted');
   assert.equal(complete.claims.find(claim => claim.id === 'C1').support, 'reviewed_supported');
   assert.equal(complete.asOf, null);
@@ -72,7 +78,10 @@ test('offline demo persists a genuine targeted repair, fresh review, and unrepai
   assert.notEqual(negative.reportHash, complete.reportHash);
   assert.equal(declined.status, 'partial');
   assert.match(declined.collectionReason, /cannot repair/i);
-  assert.equal(declined.claims.some(claim => claim.support === 'reviewed_supported'), false);
+  assert.equal(
+    declined.claims.some(claim => claim.support === 'reviewed_supported'),
+    false,
+  );
 
   const state = path.join(output, 'coordinator');
   const c = new Coordinator({root: state});
@@ -87,12 +96,20 @@ test('offline demo persists a genuine targeted repair, fresh review, and unrepai
     assert.equal(retained.deadline, Math.floor(initial.deadline / 1000));
     assert.equal(retained.targetedRepair.base.report, original.canonical.report);
     assert.equal(retained.quality.accepted_candidate_hash, pending.candidateHash);
-    assert.deepEqual(retained.targetedRepair.receipt.changed.map(row => row.unit), ['claims:C1']);
+    assert.deepEqual(
+      retained.targetedRepair.receipt.changed.map(row => row.unit),
+      ['claims:C1'],
+    );
     const before = JSON.parse(original.canonical.report);
     assert.notEqual(repaired.claims[0].text, before.claims[0].text);
-    assert.deepEqual({...repaired, claims: repaired.claims.slice(1)},
-      {...before, claims: before.claims.slice(1)});
-    assert.deepEqual(task.researchReviewTickets.map(row => row.submissionIntent.input.decision), ['revise', 'accept']);
+    assert.deepEqual(
+      {...repaired, claims: repaired.claims.slice(1)},
+      {...before, claims: before.claims.slice(1)},
+    );
+    assert.deepEqual(
+      task.researchReviewTickets.map(row => row.submissionIntent.input.decision),
+      ['revise', 'accept'],
+    );
     assert.deepEqual(task.researchReviewAcceptance.input.coverage, task.checkpoint.reviewCandidate.units);
     assert.deepEqual(task.remoteSpent, {model: 2, search: 1, download: 0});
     assert.equal(task.reviews, 2);
@@ -114,9 +131,13 @@ test('offline demo persists a genuine targeted repair, fresh review, and unrepai
     api = await startApi({dispatcher: new Dispatcher({c}), token, headless: true});
     await writeFile(path.join(state, 'connection.json'), JSON.stringify({token, url: api.url}));
     const readArgs = ['--root', state, '--task', task.id];
-    const history = JSON.parse((await invoke('inspect', ...readArgs, '--candidate', initial.candidateHash)).stdout);
+    const history = JSON.parse(
+      (await invoke('inspect', ...readArgs, '--candidate', initial.candidateHash)).stdout,
+    );
     assert.equal(history.status, 'revision_needed');
-    const page = JSON.parse((await invoke('export', ...readArgs, '--format', 'json', '--offset', '0', '--limit', '1')).stdout);
+    const page = JSON.parse(
+      (await invoke('export', ...readArgs, '--format', 'json', '--offset', '0', '--limit', '1')).stdout,
+    );
     assert.equal(page.status, 'accepted');
     assert.equal(page.pagination.limit, 1);
     const markdown = (await invoke('export', ...readArgs, '--format', 'markdown')).stdout;
@@ -147,10 +168,13 @@ test('offline demo claims a fresh temp output directory and rejects symlink ance
 test('offline demo isolates every Python subprocess from inherited Python startup hooks', async t => {
   const root = await temporary(t);
   const marker = path.join(root, 'unexpected-python-startup');
-  await writeFile(path.join(root, 'sitecustomize.py'),
-    'from pathlib import Path\nPath(' + JSON.stringify(marker) + ').touch()\n');
+  await writeFile(
+    path.join(root, 'sitecustomize.py'),
+    'from pathlib import Path\nPath(' + JSON.stringify(marker) + ').touch()\n',
+  );
   await exec(process.execPath, [script, 'demo', '--output', path.join(root, 'mission')], {
-    env: {...process.env, PYTHONPATH: root}, timeout: 45_000,
+    env: {...process.env, PYTHONPATH: root},
+    timeout: 45_000,
   });
   await assert.rejects(readFile(marker), {code: 'ENOENT'});
 });

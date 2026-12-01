@@ -5,7 +5,11 @@ import {normalizeVerdict} from '../src/harness/review/contracts.mjs';
 const file = 'src/invoice.mjs';
 const scope = {readPaths: ['src/'], writePaths: [file]};
 function finding(path, extra = {}, permissions = scope) {
-  const verdict = {decision: 'revise', feedback: 'Check the total.', findings: [{path, message: 'Wrong total', ...extra}]};
+  const verdict = {
+    decision: 'revise',
+    feedback: 'Check the total.',
+    findings: [{path, message: 'Wrong total', ...extra}],
+  };
   return normalizeVerdict(verdict, permissions).findings[0];
 }
 
@@ -14,7 +18,11 @@ test('a citation leaves a filename before its line and column', () => {
   const permissions = {readPaths: ['src/']};
   assert.deepEqual(finding(path, {line: 2}, permissions), {path, line: 2, message: 'Wrong total'});
   assert.deepEqual(finding(path + ':2', {}, permissions), {path, line: 2, message: 'Wrong total'});
-  assert.deepEqual(finding(path + ':2:3', {}, permissions), {path, line: 2, message: 'Column 3: Wrong total'});
+  assert.deepEqual(finding(path + ':2:3', {}, permissions), {
+    path,
+    line: 2,
+    message: 'Column 3: Wrong total',
+  });
   assert.throws(() => finding(path + ':2', {}, {readPaths: ['other/']}), /scope/);
 });
 
@@ -29,7 +37,11 @@ test('preserves previously valid numeric suffix decisions and exact literal appr
   const path = file + ':12';
   const permissions = {readPaths: [file, path]};
   assert.deepEqual(finding(path, {line: 7}, permissions), {path, line: 7, message: 'Wrong total'});
-  assert.deepEqual(finding(path + ':7', {}, permissions), {path: file, line: 12, message: 'Column 7: Wrong total'});
+  assert.deepEqual(finding(path + ':7', {}, permissions), {
+    path: file,
+    line: 12,
+    message: 'Column 7: Wrong total',
+  });
 });
 
 test('a numeric filename can have a line when it is the approved file', () => {
@@ -38,7 +50,10 @@ test('a numeric filename can have a line when it is the approved file', () => {
   for (const permissions of [{readPaths: [path]}, {writePaths: [path]}]) {
     assert.deepEqual(finding(path + ':12', {}, permissions), expected);
     assert.deepEqual(finding(path + ':12', {line: 12}, permissions), expected);
-    assert.deepEqual(finding(path + ':12:3', {}, permissions), {...expected, message: 'Column 3: Wrong total'});
+    assert.deepEqual(finding(path + ':12:3', {}, permissions), {
+      ...expected,
+      message: 'Column 3: Wrong total',
+    });
     assert.deepEqual(finding(path, {line: 12}, permissions), expected);
     assert.throws(() => finding(path + ':12', {line: 3}, permissions), /line/i);
     assert.throws(() => finding(path + ':9007199254740992', {}, permissions), /line/i);
@@ -46,7 +61,9 @@ test('a numeric filename can have a line when it is the approved file', () => {
   assert.throws(() => finding(path + ':12', {}, {readPaths: ['src/unrelated']}), /scope/);
   for (const readPaths of [['src/'], ['src/', path], ['src/invoice', path]]) {
     assert.deepEqual(finding(path + ':12', {}, {readPaths}), {
-      path: 'src/invoice', line: 2024, message: 'Column 12: Wrong total',
+      path: 'src/invoice',
+      line: 2024,
+      message: 'Column 12: Wrong total',
     });
   }
 });
@@ -55,10 +72,14 @@ test('a structured line can disambiguate two approved filename interpretations',
   const path = 'src/invoice:2024';
   const permissions = {readPaths: ['src/'], writePaths: [path]};
   assert.deepEqual(finding(path + ':12', {line: 12}, permissions), {
-    path, line: 12, message: 'Wrong total',
+    path,
+    line: 12,
+    message: 'Wrong total',
   });
   assert.deepEqual(finding(path + ':12', {line: 2024}, permissions), {
-    path: 'src/invoice', line: 2024, message: 'Column 12: Wrong total',
+    path: 'src/invoice',
+    line: 2024,
+    message: 'Column 12: Wrong total',
   });
   assert.throws(() => finding(path + ':12', {line: 9}, permissions), /line/i);
   assert.throws(() => finding(path + ':12', {line: 12}, {readPaths: ['src/']}), /line/i);
@@ -90,7 +111,11 @@ test('retains colon filenames under directory scopes with overlapping path prefi
   const permissions = {readPaths: ['src/', 'src/invoice']};
   for (const path of ['src/invoice:old.mjs', 'src/:invoice.mjs']) {
     assert.deepEqual(finding(path, {line: 2}, permissions), {path, line: 2, message: 'Wrong total'});
-    assert.deepEqual(finding(path + ':2:3', {}, permissions), {path, line: 2, message: 'Column 3: Wrong total'});
+    assert.deepEqual(finding(path + ':2:3', {}, permissions), {
+      path,
+      line: 2,
+      message: 'Column 3: Wrong total',
+    });
   }
 });
 
@@ -109,7 +134,11 @@ test('a citation only removes suffixes that leave a possible filename', () => {
       assert.deepEqual(finding(path, extra, permissions), {path, ...extra, message: 'Wrong total'});
       assert.deepEqual(finding(path + ':12', extra, permissions), {path, line: 12, message: 'Wrong total'});
     }
-    assert.deepEqual(finding(path + ':12:3', {}, permissions), {path, line: 12, message: 'Column 3: Wrong total'});
+    assert.deepEqual(finding(path + ':12:3', {}, permissions), {
+      path,
+      line: 12,
+      message: 'Column 3: Wrong total',
+    });
     assert.throws(() => finding(path + ':12', {line: 7}, permissions), /line/);
     assert.throws(() => finding(path + ':12', {}, {readPaths: ['elsewhere/']}), /scope/);
   }

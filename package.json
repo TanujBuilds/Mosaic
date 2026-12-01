@@ -14,13 +14,16 @@
     "queue": "node src/task-queue-cli.mjs",
     "test:observer": "node checks/observer-ui.mjs",
     "test:source": "node scripts/test-source.mjs portable",
-    "test:darwin": "node scripts/test-source.mjs darwin-required"
+    "test:darwin": "node scripts/test-source.mjs darwin-required",
+    "format": "prettier --write --log-level warn 'src/**/*.{mjs,js}' 'scripts/**/*.mjs' 'test/**/*.mjs' '.github/scripts/*.mjs' 'distribution/**/*.mjs' 'checks/**/*.mjs' 'test-support/**/*.mjs'",
+    "format:check": "prettier --check --log-level warn 'src/**/*.{mjs,js}' 'scripts/**/*.mjs' 'test/**/*.mjs' '.github/scripts/*.mjs' 'distribution/**/*.mjs' 'checks/**/*.mjs' 'test-support/**/*.mjs'"
   },
   "engines": {
     "node": ">=24.22.0 <25"
   },
   "devDependencies": {
-    "playwright": "1.64.1"
+    "playwright": "1.64.1",
+    "prettier": "3.3.3"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2"

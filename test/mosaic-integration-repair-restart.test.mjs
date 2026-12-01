@@ -4,12 +4,21 @@ import {readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {Worker} from '../src/harness/worker.mjs';
 import {Journal} from '../src/project/journal.mjs';
-import {adapters, calls, fileContents, files, fixture, open, startTime} from './fixtures/mosaic-recovery/fixture.mjs';
+import {
+  adapters,
+  calls,
+  fileContents,
+  files,
+  fixture,
+  open,
+  startTime,
+} from './fixtures/mosaic-recovery/fixture.mjs';
 
 async function failedGate(t, {alwaysBroken = false} = {}) {
   const cleanup = [];
   const f = await fixture({after: callback => cleanup.push(callback)});
-  let c = open(f, startTime + 1000), owner = 'repair-original';
+  let c = open(f, startTime + 1000),
+    owner = 'repair-original';
   c.acquireWorker(owner);
   t.after(async () => {
     const lease = c.store.maybe('lease', 'coordinator');
@@ -52,9 +61,16 @@ async function failedGate(t, {alwaysBroken = false} = {}) {
   assert.match(receipt.value.find(check => check.id === 'schema').stderr, /AssertionError/);
   assert.deepEqual(await calls(f.root, 'review'), []);
   return {
-    f, id, before, journal,
-    get c() { return c; },
-    get worker() { return worker; },
+    f,
+    id,
+    before,
+    journal,
+    get c() {
+      return c;
+    },
+    get worker() {
+      return worker;
+    },
     restart() {
       c.releaseWorker(owner);
       c.close();
@@ -91,14 +107,30 @@ test('combined repair survives ownership restart after a durable failed gate and
   assert.equal(accepted.hash, f.before.hash);
   assert.equal(accepted.goalVersion, f.before.goalVersion);
   assert.ok(accepted.integration.checks.every(check => check.passed));
-  assert.equal(await readFile(path.join(accepted.integration.worktree, files.schema), 'utf8'), fileContents('schema'));
-  assert.deepEqual((await calls(f.f.root, 'model')).map(({attempt, exchange}) => ({attempt, exchange})), [
-    {attempt: 1, exchange: 0}, {attempt: 1, exchange: 1},
-    {attempt: 2, exchange: 0}, {attempt: 2, exchange: 1},
-  ]);
+  assert.equal(
+    await readFile(path.join(accepted.integration.worktree, files.schema), 'utf8'),
+    fileContents('schema'),
+  );
+  assert.deepEqual(
+    (await calls(f.f.root, 'model')).map(({attempt, exchange}) => ({attempt, exchange})),
+    [
+      {attempt: 1, exchange: 0},
+      {attempt: 1, exchange: 1},
+      {attempt: 2, exchange: 0},
+      {attempt: 2, exchange: 1},
+    ],
+  );
   const latest = await new Journal(path.join(f.f.stateRoot, 'coding'), f.id).load();
-  assert.deepEqual(latest.completed('harness-attempt-1/checks'), f.journal.completed('harness-attempt-1/checks'));
-  assert.equal(latest.events.filter(event => event.type === 'operation.started' && event.data.key === 'harness-attempt-1/checks').length, 1);
+  assert.deepEqual(
+    latest.completed('harness-attempt-1/checks'),
+    f.journal.completed('harness-attempt-1/checks'),
+  );
+  assert.equal(
+    latest.events.filter(
+      event => event.type === 'operation.started' && event.data.key === 'harness-attempt-1/checks',
+    ).length,
+    1,
+  );
 });
 
 for (const damage of ['missing receipt', 'changed receipt', 'unapplied intent']) {
@@ -107,12 +139,15 @@ for (const damage of ['missing receipt', 'changed receipt', 'unapplied intent'])
     const beforeBytes = await readFile(path.join(f.journal.last('workspace.created').root, files.schema));
     if (damage === 'unapplied intent') {
       await f.journal.append('edits.intent', {
-        key: 'interrupted-fixture-edit', snapshotBefore: f.journal.events.findLast(event => event.data.snapshot).data.snapshot,
+        key: 'interrupted-fixture-edit',
+        snapshotBefore: f.journal.events.findLast(event => event.data.snapshot).data.snapshot,
         changes: [],
       });
     } else {
       const events = structuredClone(f.journal.events);
-      const event = events.find(event => event.type === 'operation.completed' && event.data.key === 'harness-attempt-1/checks');
+      const event = events.find(
+        event => event.type === 'operation.completed' && event.data.key === 'harness-attempt-1/checks',
+      );
       if (damage === 'missing receipt') event.type = 'fixture.missing_receipt';
       else event.data.value.find(check => check.id === 'schema').stderr = 'A different failed assertion';
       await writeFile(f.journal.file, events.map(event => JSON.stringify(event)).join('\n') + '\n');
@@ -124,7 +159,10 @@ for (const damage of ['missing receipt', 'changed receipt', 'unapplied intent'])
     assert.deepEqual(held.checkpoint, f.before.checkpoint);
     assert.deepEqual(held.spent, f.before.spent);
     assert.equal(held.deadline, f.before.deadline);
-    assert.deepEqual(await readFile(path.join(f.journal.last('workspace.created').root, files.schema)), beforeBytes);
+    assert.deepEqual(
+      await readFile(path.join(f.journal.last('workspace.created').root, files.schema)),
+      beforeBytes,
+    );
     assert.deepEqual(await calls(f.f.root, 'review'), []);
   });
 }
