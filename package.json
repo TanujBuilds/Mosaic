@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Frontier-led delegation to a local coding model",
+  "description": "Mosaic: take a coding request from your project chat to one checked, independently reviewed Git commit",
   "scripts": {
     "demo": "node src/demo.mjs",
     "live": "node src/live.mjs",

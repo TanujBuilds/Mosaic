@@ -25,17 +25,16 @@ To pick up after an interruption, run the same install command again. [Read the 
 
 ## Try the source
 
-Use Git and Node.js **24.22.0**. Confirm that `node --version` reports `v24.22.0`. The demo and the focused test use Node.js built-ins and can run before dependency installation.
+Use Git and Node.js **24.22.x** (`node --version`). Install the locked dependencies, then run the portable test suite. It takes several minutes and makes no model calls.
 
 ```sh
 git clone https://github.com/TanujBuilds/Mosaic.git
 cd Mosaic
-node --version
-node src/demo.mjs "Describe a simple note-taking workflow"
-node --test test/coordinator.test.mjs
+npm ci --ignore-scripts --no-audit --no-fund
+npm test
 ```
 
-The demo prints **FAKE MODEL DEMO**, automatically approves a scripted plan, and simulates an answer, review and revision with zero provider calls. The `accepted` result applies to that simulated handoff. The demo writes one Git-ignored JSONL event log under `.data/jobs/` and prints its path. The focused test exercises coordinator behavior in memory.
+On a Mac, `npm run test:darwin` adds the sandbox, installer and packaging tests. The [development guide](docs/DEVELOPMENT.md) covers prerequisites and test selection. `node src/demo.mjs` still runs the original text-handoff demo with fake models. It predates the coding workflow and is not how Mosaic works today.
 
 ## Choose a setup path
 
@@ -61,17 +60,13 @@ The installed coding core and Mosaic Beta each keep their own settings, goals an
 
 For package development, read [installation and recovery](docs/PORTABLE_BETA_INSTALL.md), [native check artifact requirements](docs/NATIVE_CHECK_ARTIFACT.md), and [release evidence](docs/PORTABLE_BETA_RELEASE.md). The [archive download prototype](distribution/README.md) requires an explicit URL and independently trusted digest. The [read-only candidate verifier](docs/PORTABLE_RELEASE_EVIDENCE.md) checks supplied bytes and bindings; it cannot authenticate a publisher or establish live readiness. Those guides also document the earlier local candidates and their verification limits.
 
-## What is established?
+## Current status
 
-The latest accepted checkpoint documented here is [the November 17 owner-workflow foundation](CHANGELOG.md#source-checkpoint--november-17-2026-owner-workflow-foundation), source `202338e0a143fef4150d1cca3ccdb49661778890`. It adds bounded provider recovery, manual-model retry eligibility without discovery requests, strict UTF-8 request intake, current-state backup consistency fixtures and preservation of primary SQLite errors when rollback cleanup fails. Its required Mac suite passed **2,555/2,555 tests**; separate portable source CI passed **2,156/2,156**. Acceptance covers source, owned native/browser fixtures and disposable installed-package composition.
+Mosaic is a public beta for Apple Silicon Macs. Each [release](https://github.com/TanujBuilds/Mosaic/releases) is pinned by the installer and checked by two CI workflows. One installs the published archive on a clean macOS runner and lands a first reviewed commit through a scripted app connection. The other runs the portable source suite. Release trials used a signed-in Codex app in Codex-only mode. Other coding apps can register Mosaic's MCP connection, but their signed-in journeys are not yet qualified.
 
-Local archives `0.1.0-beta.192` and `.193` passed staging and byte/mode verification and supplied the fresh pair for the required installed-package fixtures. The [earlier November 17 checkpoint](CHANGELOG.md#source-checkpoint--november-17-2026), source `ddd922c`, retains the separate beta188/189 wrapper install → installed support → update → installed support proof. The [November 16 checkpoint](CHANGELOG.md#source-checkpoint--november-16-2026) and beta184/185 also retain their original scope. These labels identify **local artifacts, not public releases**. The dated records concern their named revisions; later source commits require their own qualification.
+Mosaic's value is recoverable, reviewed delivery. Matched benchmarks against plain Codex vary by task and have not shown a general cost or speed advantage. Independent review adds model usage. Historical checkpoints and their evidence limits are in the [changelog](CHANGELOG.md).
 
-Read the contracts for [redacted support bundles](docs/SUPPORT_BUNDLE.md), [reviewed candidate staging](docs/REVIEWED_CANDIDATE_STAGING.md), [package verification limits](docs/PACKAGE_VERIFICATION_LIMITS.md) and [terminal qualification](docs/TERMINAL_QUALIFICATION.md). Notice inclusion preserves the dated audit and its unresolved legal/provenance questions; it does not establish distribution clearance or publisher authenticity.
-
-Selecting an app, listing models, or passing a small inference probe does not establish an actual host connection, coding quality or usable context capacity. Actual host discovery/calls (M003), useful ordinary owner projects (M079), three independently addressable qualified workers (M063), clean-Mac use and authenticated distribution remain separate gates. M063 remains unproven. The protected native network/Postgres proof (M001) remains blocked: the accepted boundary denies TCP/Unix access and the required Postgres demonstration is absent.
-
-Review through an app is pull-based. An inactive or disconnected app leaves a durable review wait; Mosaic does not promise to wake its chat or silently switch to an API reviewer. Explicit API review can run automatically in collaborative or overnight mode when the approved policy permits it and the reviewer is available. Legacy detached overnight review has its own configured reviewer.
+Review through an app is pull-based. An inactive or disconnected app leaves a durable review wait; Mosaic does not wake the chat or silently switch to an API reviewer. Explicit API review can run automatically in collaborative or overnight mode when the approved policy permits it and the reviewer is available.
 
 ## Context and authority
 
