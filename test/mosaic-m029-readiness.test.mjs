@@ -71,9 +71,9 @@ async function serve(t, paths) {
   assert.fail('Fixture coordinator did not start: ' + stderr);
 }
 function assertUnverified(text) {
-  assert.match(text, /UNVERIFIED\s+Host tools discovered/i);
-  assert.match(text, /UNVERIFIED\s+Host tool call/i);
-  assert.doesNotMatch(text, /OK\s+Host(?: capability| connection| tools| tool call|\s*·)/i);
+  // Saved settings never count as a connection; only a call from the app does.
+  assert.match(text, /CHECK\s+Connection · .+ has not called Mosaic yet/i);
+  assert.doesNotMatch(text, /OK\s+Connection/i);
   assert.match(text, /Next action:/);
   assert.equal((text.match(/Next action:/g) ?? []).length, 1);
 }
@@ -85,7 +85,7 @@ for (const host of ['codex', 'cursor', 'claude-code', 'antigravity'])
     const out = output();
     assert.equal(await doctor(paths, out), false);
     assertUnverified(out.text());
-    assert.match(out.text(), /Host registration.*unverified/i);
+    assert.match(out.text(), /Coding app · .*not registered with .* yet/i);
     assert.doesNotMatch(out.text(), /signed in|version.*verified/i);
   });
 
@@ -104,9 +104,9 @@ test('healthy fixture viewer and saved registration retain doctor true without a
   assert.equal(await doctor(paths, out), true);
   assertUnverified(out.text());
   assert.match(out.text(), /Coordinator.*Authenticated viewer/);
-  assert.match(out.text(), /viewer.*does not prove|viewer.*not.*host/i);
-  assert.match(out.text(), /Host registration.*fixture.*actual.*unverified/i);
-  assert.match(out.text(), /Next action:.*actual.*Cursor.*discover/i);
+  assert.match(out.text(), /CHECK\s+Connection · .+ has not called Mosaic yet/i);
+  assert.match(out.text(), /Coding app · .*registered in a test home only/i);
+  assert.match(out.text(), /Next action: In Cursor, ask it to run Mosaic's registry_list tool/i);
   assert.deepEqual(await Promise.all(files.map(file => readFile(file))), before);
 });
 
@@ -133,13 +133,13 @@ test('manual-host boundary fixture records instructions without inspecting or ch
     true,
   );
   assertUnverified(saved.text());
-  assert.match(saved.text(), /Host registration instructions.*saved locally/i);
-  assert.match(saved.text(), /Host registration.*unverified/i);
+  assert.match(saved.text(), /setup instructions saved locally/i);
+  assert.match(saved.text(), /Coding app · .*not registered with .* yet/i);
   assert.deepEqual(await readFile(hostFile), before);
   const out = output();
   await doctor(paths, out);
   assertUnverified(out.text());
-  assert.match(out.text(), /Host registration instructions.*saved locally/i);
+  assert.match(out.text(), /setup instructions saved locally/i);
   assert.doesNotMatch(out.text(), /fixture registration.*saved/i);
   assert.deepEqual(await readFile(hostFile), before);
 });
@@ -177,8 +177,8 @@ test('resumed manual setup retains one connection next action and unverified dis
   );
   assert.match(out.text(), /Resumed interrupted setup/);
   assertUnverified(out.text());
-  assert.match(out.text(), /Host registration instructions.*saved locally/i);
-  assert.match(out.text(), /Next action:.*mosaic host-preview --host cursor/i);
+  assert.match(out.text(), /setup instructions saved locally/i);
+  assert.match(out.text(), /Next action: Run mosaic connect to connect Cursor/i);
 });
 
 test('a changed fixture binding stays a setup issue with actionable error, not actual-host discovery failure', async t => {
@@ -193,5 +193,5 @@ test('a changed fixture binding stays a setup issue with actionable error, not a
   assert.match(out.text(), /CHECK\s+Setup/);
   assertUnverified(out.text());
   assert.match(out.text(), /Next action:.*mosaic setup/i);
-  assert.doesNotMatch(out.text(), /CHECK\s+Host tools discovered|CHECK\s+Host tool call/i);
+  assert.doesNotMatch(out.text(), /Next action:.*registry_list/i);
 });

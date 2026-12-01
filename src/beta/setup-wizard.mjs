@@ -227,7 +227,7 @@ export async function collectPortableSetup(
 ) {
   if (!choose)
     output.write(
-      "Mosaic coordinates work. Your coding app is the conversation and default review surface; a worker is an existing compatible local or API model server.\nApproved task context goes to the supplied worker endpoint. Remote and hosted endpoints send it off this Mac. Even a local worker does not make app review local: review may use the app's cloud service. Separate reviewer APIs are an advanced choice.\nNo automatic server discovery, model installation or inference. Choosing an app does not prove it is connected.\n",
+      "Mosaic runs coding tasks from your coding app's chat. Most people use the coding app only. A worker is an optional model server you already run; approved task context is sent to it. Remote and hosted endpoints send it off this Mac. Review in your coding app may use its cloud service, even with a local worker.\n",
     );
   if (existingSettings)
     output.write(
@@ -276,8 +276,8 @@ export async function collectPortableSetup(
       ? 5
       : integer(
           (await ask(
-            'Worker setup\n  1. Model on this Mac\n  2. Model on another computer (for example a Spark)\n  3. Hosted API\n  4. No worker yet / use the coding app only\n  5. Advanced setup\n  6. Guided setup for two or three workers\nChoose worker setup [1]: ',
-          )) || '1',
+            'Worker setup\n  1. Model on this Mac\n  2. Model on another computer (for example a Spark)\n  3. Hosted API\n  4. Use the coding app only (recommended)\n  5. Advanced setup\n  6. Guided setup for two or three workers\nChoose worker setup [4]: ',
+          )) || '4',
           1,
           6,
           'worker setup choice',

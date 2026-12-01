@@ -133,35 +133,44 @@ export function formatHostReadiness(
   hostId,
   {
     configuration = 'selected',
-    instructions = 'not recorded for this configuration',
+    instructions = null,
     registration = 'unverified',
     connection = null,
     nextAction,
   } = {},
 ) {
   const host = getHost(hostId),
-    fixture = registration === 'fixture',
-    saved = registration === 'saved';
-  const registrationDetail = fixture
-    ? 'saved in a disposable fixture; actual host registration is unverified.'
-    : saved
-      ? 'saved registration verified; actual tool discovery and calls remain unverified.'
-      : 'unverified; saving local settings or instructions does not register the coding app.';
+    name = host.displayName;
   const {registryAt, projectAt} = hostCallTimes(hostId, connection);
+  const registered =
+    registration === 'saved'
+      ? `registered with ${name}`
+      : registration === 'fixture'
+        ? 'registered in a test home only'
+        : `not registered with ${name} yet` +
+          (instructions && instructions !== 'not recorded for this configuration'
+            ? ` (setup instructions ${instructions})`
+            : '');
+  const legacy =
+    connection?.hostId === hostId && connection.kind === 'legacy_call'
+      ? `An earlier ${name} call was recorded at ${new Date(connection.at).toISOString()}.`
+      : null;
+  // A call from the app is the only proof of a working connection; saving settings is not.
+  const call = projectAt
+    ? `OK  Connection · ${name} used Mosaic in a project at ${new Date(projectAt).toISOString()}` +
+      (registryAt ? `; last connection check at ${new Date(registryAt).toISOString()}.` : '.')
+    : registryAt
+      ? `OK  Connection · ${name} reached Mosaic at ${new Date(registryAt).toISOString()}.`
+      : `CHECK  Connection · ${name} has not called Mosaic yet.${legacy ? ' ' + legacy : ''}`;
   const next =
     nextAction ??
-    (registryAt
-      ? `Open your project in ${host.displayName} to use Mosaic.`
-      : projectAt
-        ? `In ${host.displayName}, call mosaic-beta registry_list with {} to verify the installer connection.`
-        : fixture || saved
-          ? `In an actual ${host.displayName} profile, discover the mosaic-beta tools, then call registry_list with {} to verify the installer connection.`
-          : `Run mosaic connect for ${host.displayName} or use mosaic host-preview --host ${hostId} for the JSON preview.`);
-  const observations = hostEvidenceLines(hostId, connection).map(
-    line => `${line.startsWith('Installer') ? 'UNVERIFIED' : 'INFO'}  ${line}`,
+    (registryAt || projectAt
+      ? `Open your project in ${name} to use Mosaic.`
+      : registration === 'unverified'
+        ? `Run mosaic connect to connect ${name}.`
+        : `In ${name}, ask it to run Mosaic's registry_list tool once to confirm the connection.`);
+  return (
+    `${registration === 'unverified' ? 'CHECK' : 'OK'}  Coding app · ${name} ${configuration}, ${registered}.\n` +
+    `${call}\nNext action: ${next}\n`
   );
-  if (!registryAt && !projectAt)
-    observations.unshift('UNVERIFIED  Host tool call · no successful call observed for these settings.');
-  const toolCall = observations.join('\n');
-  return `INFO  Coding app · ${host.displayName} ${configuration}; selection does not prove a connection.\nINFO  Host registration instructions · ${instructions}.\n${fixture || saved ? 'INFO' : 'UNVERIFIED'}  Host registration · ${registrationDetail}\nUNVERIFIED  Host tools discovered · no discovery observed from the selected coding app.\n${toolCall}\nINFO  Host evidence · fixture adapters, provider checks and coordinator viewer tools_list do not prove coding-app discovery or a successful call; these stages make no sign-in, host-version, coding-quality or live-provider qualification claim.\nNext action: ${next}\n`;
 }

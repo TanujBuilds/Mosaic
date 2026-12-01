@@ -605,7 +605,7 @@ test(
     const legacyFile = path.join(paths.configDir, 'last-host-connection.json');
     await ok(codexBridge.call('connection_status'));
     await ok(codexBridge.call('project_discover'));
-    await ok(codexBridge.call('workflow_recipe_list'));
+    await ok(codexBridge.call('queue_get'));
     const otherApp = await openBridge(t, paths, 'cursor');
     await ok(otherApp.call('goal_get', projectArgs));
     await ok(otherApp.call('registry_list'));
@@ -685,8 +685,8 @@ test(
     assert.ok((await diagnostic()).projectCallAt);
     const connect = run(paths, ['connect'], '');
     assert.equal(connect.status, 0, connect.stderr);
-    assert.match(connect.stdout, /project use observed/i);
-    assert.match(connect.stdout, /bridge registry call · installer verification/i);
+    assert.match(connect.stdout, /OK\s+Connection · Codex used Mosaic in a project at /);
+    assert.match(connect.stdout, /last connection check at /);
   },
 );
 
@@ -764,7 +764,8 @@ test(
       ['Choose a worker', '\r'],
       ['Finish setup', '\x1b'],
       ['Choose a worker', '\r'],
-      ['Finish setup', '\x1b[A\x1b[A\r'],
+      // Enter alone saves: Save setup is the default final choice.
+      ['Finish setup', '\r'],
     ]);
     assert.match(transcript, /\x1b\[1;94m▛▀▖     ▗▀▜/u);
     const plain = stripVTControlCharacters(transcript);
@@ -839,7 +840,7 @@ for (const policy of [{plain: true}, {terminal: 'dumb'}])
       const {transcript, result} = terminalSetup(
         [
           ['Choose host [1]: ', '3\r'],
-          ['Choose worker setup [1]: ', '4\r'],
+          ['Choose worker setup [4]: ', '4\r'],
           ['Show technical settings details? [y/N] ', 'n\r'],
           ['Run optional model discovery check? [y/N] ', 'n\r'],
           ['Run optional inference connectivity test with that fixed setup-only message? [y/N] ', 'n\r'],
@@ -960,7 +961,7 @@ test(
     const {transcript, result} = terminalSetup(
       [
         ['Choose host [1]: ', '1\r'],
-        ['Choose worker setup [1]: ', '3\r'],
+        ['Choose worker setup [4]: ', '3\r'],
         ['API base URL: ', wrong + '\r'],
         ['The key prompt comes later.\r\nAPI base URL: ', 'https://api.example/v1\r'],
         ['Model ID: ', 'example-model\r'],
