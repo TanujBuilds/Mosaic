@@ -1,0 +1,47 @@
+name: Apple Silicon qualification
+
+# The full darwin-required suite: Darwin sandbox, native check runtime,
+# headless browser, packaging and extracted installed lifecycles. Inputs come
+# only from the pinned public archive, this checkout and the lockfile.
+'on':
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darwin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  darwin-required:
+    name: Darwin qualification (macOS 26 / arm64)
+    runs-on: macos-26
+    timeout-minutes: 150
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Use the tested development runtime
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.0'
+          package-manager-cache: false
+      - name: Install exact locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Give fixture repositories a normal per-user Git identity
+        run: |
+          git config --global user.name 'Mosaic qualification'
+          git config --global user.email 'qualification@example.invalid'
+          git config --global init.defaultBranch main
+      - name: Provision qualification inputs from public bytes
+        run: node scripts/prepare-darwin-tests.mjs --dir /private/tmp/mosaic-darwin
+      - name: Run the darwin-required suite
+        run: |
+          . /private/tmp/mosaic-darwin/env.sh
+          npm run test:darwin
