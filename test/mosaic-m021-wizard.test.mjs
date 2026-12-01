@@ -14,7 +14,7 @@ const fingerprint = 'a'.repeat(64),
   };
 function simple({
   host = '',
-  location = '',
+  location = '1',
   url = 'http://127.0.0.1:11434/v1',
   model = 'fixture-model',
   key = null,
@@ -134,9 +134,9 @@ for (const [choice, location, url] of [
     assert.equal(result.settings.providers[0].transport, 'openai-chat');
     assert.equal(result.settings.workerLocation, undefined);
     assert.equal(result.settings.providers[0].location, undefined);
-    assert.match(io.text(), /Approved task context goes to the supplied worker endpoint/);
+    assert.match(io.text(), /task context you approve is sent to it/);
     assert.match(io.text(), /Remote and hosted endpoints send it off this Mac/);
-    assert.match(io.text(), /local worker does not make app review local/);
+    assert.match(io.text(), /may use its cloud service, even with a local worker/);
     assert.match(io.text(), /cloud service/);
     assert.match(io.text(), /will not contact the endpoint until/);
     if (location === 'remote') assert.match(io.text(), /localhost means the computer running Mosaic/);

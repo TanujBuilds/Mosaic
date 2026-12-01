@@ -95,33 +95,37 @@ export function observedProjectWork(name, input, result) {
   }
 }
 
-const help = `Mosaic Beta
+const help = `Mosaic
 
-mosaic                   Open setup or the read-only terminal observer
-mosaic setup             Configure the selected host, worker profiles and review
-mosaic first-task [REPO] Prepare a guided first assignment or try --demo
-mosaic act               Open Needs You and review saved decisions
+mosaic                   Open setup, or watch your tasks once set up
+mosaic first-task [REPO] Try a guided first task in a project
+mosaic act               See what needs your decision
+mosaic connect           Connect your coding app
+mosaic doctor            Check that everything is working
+mosaic --version         Show the installed version
+
+More: mosaic help advanced
+`;
+const advancedHelp = `Mosaic: advanced commands
+
+mosaic setup             Change the coding app, workers or review settings
 mosaic repair            Diagnose a connection, or repair with --worker ID
 mosaic queue [GOAL_ID]   Inspect an approved workload and its dependencies
 mosaic morning-report [GOAL_ID]  Inspect saved results and recorded usage
 mosaic preset            Show, save or clear project suggestions
-mosaic doctor [--providers]  Check setup; optionally GET worker model lists (no inference)
-mosaic migrate           Preview lossless schema1 migration; ask before applying
-mosaic off               Stop new dispatch; retain running owners and saved work
-mosaic on                Allow dispatch with the same approved configuration
-mosaic rollback VERSION  Switch to a compatible retained version
-mosaic recover           Resume an interrupted installation
+mosaic doctor --providers  Also ask each worker for its model list (no inference)
 mosaic status --once     Print saved status and recent handoffs once
+mosaic off               Stop starting new work; running work and saved results stay
+mosaic on                Allow new work again with the same settings
+mosaic rollback VERSION  Switch to a compatible installed version
+mosaic recover           Resume an interrupted installation
+mosaic migrate           Preview a settings migration; ask before applying
 mosaic support-bundle --home ABS [--output ABS]  Preview or save redacted diagnostics
-mosaic --source core     Watch the existing frontier-harness installation
-mosaic --source beta     Watch only the separate beta installation
-mosaic connect [--host ID]  Show how to connect your coding app
-mosaic host-preview --host ID  Preview a manual host registration; writes nothing
-mosaic mcp               Start the authenticated host MCP stdio bridge
-mosaic serve             Run the coordinator in the foreground (fixture or troubleshooting)
-mosaic uninstall         Remove owned beta bindings and retain evidence
-mosaic --version         Show the package this launcher runs
-mosaic --help            Show these commands
+mosaic uninstall         Remove the launcher and app bindings; keep your work
+mosaic host-preview --host ID  Preview a manual app registration; writes nothing
+mosaic --source core|beta  Watch only the personal core or this installation
+mosaic serve             Run the coordinator in the foreground (troubleshooting)
+mosaic mcp               Start the app connection bridge (your coding app runs this)
 `;
 
 export async function main(args = process.argv.slice(2)) {
@@ -132,7 +136,7 @@ export async function main(args = process.argv.slice(2)) {
     if (!home) throw Error('Provide an absolute fixture home');
   }
   if (args.includes('--help') || args[0] === 'help') {
-    process.stdout.write(help);
+    process.stdout.write(args[0] === 'help' && args[1] === 'advanced' ? advancedHelp : help);
     return;
   }
   if (args[0] === 'support-bundle') {

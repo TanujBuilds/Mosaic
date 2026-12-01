@@ -643,7 +643,7 @@ export async function setupPortable(
       ];
       let choice;
       do {
-        choice = await guardedChoose('Finish setup', options, {value: 'n', back: true, stage: 3});
+        choice = await guardedChoose('Finish setup', options, {value: 'y', back: true, stage: 3});
         if (choice === 'd') await showPreview(true);
       } while (choice === 'd');
       return choice;
@@ -849,8 +849,7 @@ export async function setupPortable(
       );
     } else {
       output.write(
-        (manualHost ? 'Local setup saved. ' : 'Setup saved. ') +
-          'Review delivery is pull; closed hosts wait durably.\n' +
+        (manualHost ? 'Local setup saved.\n' : 'Setup saved.\n') +
           formatHostReadiness(settings.host.id, {
             configuration: 'saved',
             instructions: manualHost
