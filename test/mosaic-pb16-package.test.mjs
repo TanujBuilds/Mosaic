@@ -140,7 +140,7 @@ test(
       [path.join(runtime, 'src/beta/cli.mjs'), '--help'],
       {cwd: root, env: {PATH: '/usr/bin:/bin', HOME: root}},
     );
-    assert.match(help.stdout, /Mosaic Beta/);
+    assert.match(help.stdout, /^Mosaic\n[\s\S]*More: mosaic help advanced/);
     for (const name of [
       'runtime/src/project/check-backends/native-supervisor.c',
       'runtime/src/harness/workflow-recipes/definitions/feature.v1.json',

@@ -95,7 +95,7 @@ test('standalone installer verifies integrity, is idempotent and refuses a forei
   assert.equal(again.status, 0, again.stderr);
   const help = run(launcher, ['--help']);
   assert.equal(help.status, 0, help.stderr);
-  assert.match(help.stdout, /Mosaic Beta/);
+  assert.match(help.stdout, /^Mosaic\n[\s\S]*More: mosaic help advanced/);
   const setup = run(launcher, ['setup']);
   assert.match(setup.stdout + setup.stderr, /Codex CLI|codex login/i);
   assert.match(
