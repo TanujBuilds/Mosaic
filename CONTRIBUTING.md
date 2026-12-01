@@ -8,10 +8,9 @@ Use Node.js **24.22.0**, Git, Python 3 and a POSIX environment (Linux or macOS).
 npm ci --ignore-scripts --no-audit --no-fund
 npm run test:source -- --list
 npm test
-npm run demo -- "Explain a small change"
 ```
 
-The demo uses fake adapters and needs no model service, host login or API key. The portable tests use disposable repositories, injected adapters and owned loopback fixtures. They need no Playwright browser download. Development requirements differ from an installed Mac bundle, which includes its coordinator runtime and dependencies.
+The portable tests need no model service, host login or API key. They use disposable repositories, injected adapters and owned loopback fixtures. They need no Playwright browser download. Development requirements differ from an installed Mac bundle, which includes its coordinator runtime and dependencies.
 
 Keep changes focused and describe the behavior before and after the change. Add a regression that demonstrates a concrete bug or new behavior, run the affected entry files, then run `npm test`. Include the command, runtime, platform, result and any excluded or unverified gates in your review request. Never replace a strict required check with a skip or claim a fixture proves live model or host readiness.
 

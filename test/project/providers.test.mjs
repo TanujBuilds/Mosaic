@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ProjectLocal, ProjectFrontier} from '../../src/project/providers.mjs';
-import {templatePlanner} from '../../src/project/service.mjs';
 import {validateReply, AttemptError} from '../../src/project/contracts.mjs';
 
 test('coding adapter preserves exact HTTP handoff, model, usage and malformed answer', async () => {
@@ -104,15 +103,4 @@ test('DeepSeek plans with the disabled-thinking structured call and no Codex inv
   assert.equal(request.max_tokens, 6000);
   assert.deepEqual(request.chat_template_kwargs, {enable_thinking: false});
   assert.match(request.messages[0].content, /writePaths/);
-});
-
-test('template planner makes no model call', async () => {
-  const plan = await templatePlanner.planProject({
-    permissions: {writePaths: ['src/'], checks: [{id: 'ui', argv: ['node', 'x.mjs']}]},
-  });
-  assert.deepEqual(
-    plan.stages.map(stage => stage.kind),
-    ['implementation', 'verification'],
-  );
-  assert.deepEqual(plan.stages[1].checks, ['ui']);
 });

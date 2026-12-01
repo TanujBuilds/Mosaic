@@ -2,17 +2,14 @@
 
 Use a Git checkout and Node.js **24.22.0**. The package engine expression is `>=24.22.0 <25`; this declares the supported development line, while 24.22.0 is the verified baseline and the version pinned in source CI. It does not claim every later patch was tested. Node 20 is insufficient: the coordinator directly imports `DatabaseSync` from `node:sqlite`, and deployment checkpoint code imports SQLite `backup`. Do not substitute the bundled fork-only native check runtime for the development Node executable.
 
-## Run the source demo and focused test
+## Run a focused test
 
-From the repository root, you can run the demo and focused test before installing npm dependencies:
+A focused coordinator test runs before installing npm dependencies, using Node.js built-ins only:
 
 ```sh
 node --version
-node src/demo.mjs "Describe a simple note-taking workflow"
-node --test test/coordinator.test.mjs
+node --test test/harness-goals.test.mjs
 ```
-
-The demo prints **FAKE MODEL DEMO** and writes an ignored JSONL event log under `.data/jobs/`. Its `accepted` result reflects the scripted handoff. The focused test uses an in-memory event log. Both commands use Node.js built-ins.
 
 ## Prepare locked dependencies
 
@@ -48,12 +45,6 @@ node src/beta/cli.mjs --help
 ```
 
 `npm test` runs the portable source profile. Use `npm run test:source -- --list` to see its entries and separate qualification gates. See [test selection](TESTING.md) for the required Darwin profile.
-
-To try the original terminal handoff with interactive plan approval and fake adapters:
-
-```sh
-npm run live -- --brief examples/design-brief.md --fake
-```
 
 For live work, use your existing Codex connection through `frontier-harness` or follow the installation guide for a separately supplied, verified Apple Silicon Beta archive. Each path has its own configuration and approval flow. [Mosaic in Codex](MOSAIC_CODING_CORE.md) · [Assignment handoff](MOSAIC_ASSIGNMENT_HANDOFF.md) · [Beta installation and recovery](PORTABLE_BETA_INSTALL.md)
 

@@ -5,13 +5,7 @@
   "type": "module",
   "description": "Mosaic: take a coding request from your project chat to one checked, independently reviewed Git commit",
   "scripts": {
-    "demo": "node src/demo.mjs",
-    "live": "node src/live.mjs",
-    "project": "node src/project-cli.mjs",
-    "dashboard": "node src/dashboard.mjs",
     "test": "node scripts/test-source.mjs portable",
-    "pilot": "node src/pilot.mjs",
-    "queue": "node src/task-queue-cli.mjs",
     "test:observer": "node checks/observer-ui.mjs",
     "test:source": "node scripts/test-source.mjs portable",
     "test:darwin": "node scripts/test-source.mjs darwin-required",

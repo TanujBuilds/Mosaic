@@ -1,5 +1,7 @@
 # Task queue
 
+> **Historical.** The code this page describes (the text-handoff demo, staged overnight runner and task queue) was removed on November 30, 2026. Git history before that date keeps it. The current coordinator's overnight mode is documented in [the coding core](MOSAIC_CODING_CORE.md).
+
 The `task-queue` skill runs a persistent priority backlog of already approved coding jobs. It reuses the overnight coordinator for DeepSeek implementation, sandboxed checks, checkpoints and independent Codex review. There are no queue planning or rescue calls.
 
 ## Use

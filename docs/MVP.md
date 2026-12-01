@@ -1,5 +1,7 @@
 # Milestones: current coding scope and original handoff
 
+> **Historical.** The code this page describes (the text-handoff demo, staged overnight runner and task queue) was removed on November 30, 2026. Git history before that date keeps it. The current coordinator's overnight mode is documented in [the coding core](MOSAIC_CODING_CORE.md).
+
 Current orientation: November 17, 2026. For the usable source entry point, start with the [README](../README.md); for implementation structure, read the [architecture](ARCHITECTURE.md). The [six-stage roadmap](ROADMAP.md) gives current exit criteria and prerequisites. This page preserves the original milestone without treating its October build order as the current backlog.
 
 ## Current milestone boundary

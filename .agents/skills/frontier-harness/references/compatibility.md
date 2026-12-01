@@ -7,8 +7,8 @@ resubmit them as new harness goals or run a competing scheduler for the same wor
 
 | Existing entry | Historical records | New unified goal |
 | --- | --- | --- |
-| overnight-build | Existing project CLI/coordinator and saved stage approvals | Explicit `overnight_review` via installed MCP |
-| task-queue | Existing queue CLI and job approvals; no research | Harness `task_submit`/priorities/dependencies |
+| overnight-build (removed 2026-11-30) | Saved JSONL jobs stay as history; their CLI is no longer shipped | Explicit `overnight_review` via installed MCP |
+| task-queue (removed 2026-11-30) | Saved queue entries stay as history; their CLI is no longer shipped | Harness `task_submit`/priorities/dependencies |
 | deep-research | Its configured research CLI/remote submission and collection | Harness research task through same MCP |
 | deepseek-delegate | Existing personal configuration and documented record backend | `frontier-collaborate` |
 
