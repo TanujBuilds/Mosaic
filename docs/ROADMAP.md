@@ -1,41 +1,165 @@
-# Public roadmap
+# Mosaic roadmap
 
-**Mac terminal beta.** Apple Silicon Macs on macOS 26 or later can follow the one-line installer and start a task in a connected Codex project chat. The sections below preserve the November 17 source checkpoint. [Install Mosaic](../README.md#install-mosaic-on-an-apple-silicon-mac) · [Mac beta releases](https://github.com/TanujBuilds/Mosaic/releases)
+Last updated: December 1, 2026. Current public release: **0.1.0-beta.297**.
 
-Latest accepted checkpoint documented here: **November 17, 2026**, source [`202338e0a143fef4150d1cca3ccdb49661778890`](https://github.com/TanujBuilds/Mosaic/commit/202338e0a143fef4150d1cca3ccdb49661778890), tree `017013b441fe62ed2e2744d2050731069ac74964`. Later source commits require their own qualification. Mosaic is a public experimental MIT source preview. Qualified binary downloads and beta launch remain pending. See the [checkpoint history](../CHANGELOG.md), [source quick start](../README.md#try-the-source) and [Node.js/JavaScript ESM architecture map](ARCHITECTURE.md).
+This is the single list of planned work. Every item has an ID (R1, R2, …) so it can be picked up by name ("work on R12"). When an item ships, its status changes here in the same pull request. `npm run roadmap:board` turns this file into a kanban board page.
 
-## Read the evidence at its stated level
+## Where Mosaic is going
 
-Public source availability, locally byte-verified archives, disposable installed fixtures, actual owner/host/provider use and authenticated public downloads are separate facts. The latest documented acceptance covers source, owned native/browser fixtures and disposable installed composition: 2,555 required Mac tests and 2,156 portable CI tests passed at the named revision. Local beta192/193 passed exact staging and byte/mode verification and supplied the fresh installed-fixture pair. Intentional uncertain-owner negative fixtures retain their state and roots.
+- **Who it's for:** solo developers who use Claude Code, Codex, Cursor, Antigravity or similar coding apps and keep hitting their usage limits.
+- **The problem:** frontier models are the best, but their usage windows run out fast. Plenty of the work could be done by cheaper models, yet juggling them by hand is painful and their output is hard to trust.
+- **The idea:** your frontier model (for example Opus in Claude Code) becomes **the manager**. It splits a big job and hands pieces to **a team of cheaper models** (a local DeepSeek, Kimi, GLM and so on) working at the same time. Mosaic runs the team.
+- **What makes it different:** other tools can call other models or give each agent a model. Mosaic adds the safety around it: each worker gets its own copy of the code, checks the workers can't touch, review when it's needed, one clean commit at the end, and a meter showing **how much of your usage limit you saved**.
+- **You stay in control:** the manager proposes who does what and you approve once. You choose per task whether to use Mosaic at all, and Mosaic can tell you when a task is or isn't a good fit.
+- **When a cheap worker gets stuck,** the manager steps in automatically within a limit you set, and you see what it cost.
+- **Review happens when it's needed:** automatic in overnight mode, and in other modes Mosaic asks whether you want another review.
+- **Workers are bring-your-own:** cheap hosted APIs (OpenRouter and similar) and local models.
+- **Setup is easy:** one simple way to configure Mosaic, not a pile of wizards.
+- **Mac only for now,** working in every major coding app, each one tested for real.
+- **Free and open source (MIT).** Success means daily personal use, real outside users, and a strong portfolio piece.
 
-The [earlier November 17 checkpoint](../CHANGELOG.md#source-checkpoint--november-17-2026), source `ddd922c`, retains the distinct beta188/189 wrapper install → installed support → update → installed support proof. The [November 16 checkpoint](../CHANGELOG.md#source-checkpoint--november-16-2026) and beta184/185 also remain historical at their original revision. All these archives are local artifacts; no public release or authenticated download is established.
+## How version numbers work
 
-The source development line is Node.js `>=24.22.0 <25`, with **24.22.0** the verified baseline and CI pin. The portable package target is **Apple Silicon macOS (`darwin-arm64`)**. Ubuntu portable source CI is separate from Mac package/native qualification; no broader platform or macOS-version matrix is established. See [development setup](DEVELOPMENT.md) and [native artifact requirements](NATIVE_CHECK_ARTIFACT.md). This roadmap reports accepted evidence; its documentation checks do not rerun product suites or builds.
+Mosaic uses `MAJOR.MINOR.PATCH`:
 
-## Six stages and their exit evidence
+- **Each release below bumps the middle number:** 0.2.0, 0.3.0, 0.4.0 and so on.
+- **Bug-fix-only releases bump the last number:** 0.2.1, 0.2.2.
+- **Test builds before a release** are `0.2.0-rc.1`, `0.2.0-rc.2` ("release candidate"). This replaces the old `beta.297` counter, which went up with every build and stopped meaning anything to users.
+- **1.0.0 is a promise:** the vision is proven (manager plus team, with a usage meter that holds up), the main coding apps pass every release, and updates never break your settings or history without a migration. Until then, `0.x` means "usable, still changing."
 
-Stages may have parallel preparation. Their numbering describes dependencies and evidence needs, not equal effort or a strictly serial schedule. “Accepted locally” applies only to the declared scope; no stage count or test total gives a completion percentage.
+## Status key
 
-| Stage | Current accepted evidence | Exit evidence | Remaining proof and next prerequisite |
-| --- | --- | --- | --- |
-| **1. Local foundation** | Accepted source, owned fixtures and disposable package composition: versioned coordination; exact scope/approvals; explicit routing/shared capacity; protected checks; review, integration and durable recovery. Bounded support/private-file reads, provider recovery/manual eligibility, strict UTF-8 intake, backup consistency, primary storage-error preservation, staging with notices, finite package verification and scoped terminal/PTY checks are included. | Independent acceptance of the exact source and relevant owned-fixture/disposable-package proof for the declared foundation, with original limits, uncertain ownership and external gates preserved. The November 17 checkpoint establishes this local scope. | Maintain exact revision/runtime/evidence bindings as changes are integrated. Advance to actual-use qualification with a selected host, owner project and authorized worker; local acceptance makes no real-user/platform claim. |
-| **2. Real owner workflow** | Setup, manual host previews, routing and bounded diagnostics exist in source/fixtures. Actual host discovery/calls **M003**, useful ordinary owner projects **M079** and three independent qualified endpoints **M063** remain unproven. | The selected actual coding host discovers and calls the intended tools. Useful bounded owner-project changes are checked, independently reviewed and returned under original approvals/limits; record friction, failures and unknown usage. M079 needs representative useful outcomes, not one small task. M063 separately needs three independently addressable qualified endpoints in useful routed work. | Select the actual host/version, supported auth/isolation route, owner repository/outcome, worker/profile, review policy and explicit context/spending/check limits. A supported one-worker trial does **not** require three workers. Two machines serving one distributed API count as one endpoint, not three workers. |
-| **3. Open source and download readiness** | The public source/contributor path exists. Local beta192/193 staging, byte/mode verification, notice inclusion and required installed fixtures are accepted. The earlier beta188/189 wrapper/install/update/support record retains its dated scope. This is local distribution preparation. | Review the current public source/contributor path and exact staged bytes/notice provenance; separately select a trusted publisher/download channel and verify its install journey before claiming authenticated download readiness. | Resolve the [dated provenance findings](DISTRIBUTION_PROVENANCE.md#findings-requiring-disposition-before-a-qualified-distribution), including remaining legal/notice applicability and upstream authenticity questions. Choose signing/notarization and channel authentication as required, then bind and qualify final bytes. A digest or public repository URL does not authenticate a download. No publisher/channel decision is made here. |
-| **4. Networked app proof** | **M001 remains blocked**: the protected boundary denies TCP/Unix access and the actual Postgres proof is missing. Owned native/browser fixtures are narrower evidence. | An actual migration/query, running API and browser correction journey under a reviewed supported network boundary, with checked/reviewed application results. | A separately reviewed and authorized native capability/runtime design plus actual Postgres prerequisites must precede the run. Retain the blocker until separately accepted evidence changes it; do not grant capability or silently narrow the advertised scope to clear this row. |
-| **5. Clean Mac reliability** | Disposable installed-package composition and selected recovery fixtures exist. They do not establish a fresh Mac/account, browser quarantine/Gatekeeper journey or real interruption reliability. | A fresh supported Mac/account follows the documented download/install-to-use journey without the development checkout. Selected interruption, control and maintenance cases preserve exact state, original deadlines/accounting and uncertain ownership. | Declare the supported OS/account/platform matrix and reversible test scope; satisfy applicable actual-host, install, maintenance and download prerequisites. Observe the real selected interruption cases. Synthetic time jumps and disposable homes do not prove clean-Mac or sleep/reboot behavior. |
-| **6. Beta and launch** | Public source is available; a qualified public beta is not declared. Local acceptance leaves real use, network, clean-Mac, distribution and publication gates open. | The reviewed exact distributable passes the declared real download/quarantine/install-to-task journey. Assess a small consented tester round and blocking fixes; complete claim/legal/authenticity decisions and obtain explicit publication approval. | Close the applicable earlier evidence gates against final bytes, select the audience/support/channel and consented tester scope, then review the concrete release. Source-public status is a separate accomplishment and supplies no binary release approval or launch date. |
+- **Done:** merged into `main`. Items merged after beta.297 ship in the next release.
+- **In progress:** being worked on now, usually with an open pull request.
+- **Next:** in the next release, not started.
+- **Later:** planned, but not in the next release.
 
-## Contracts behind the accepted checkpoint
+---
 
-- [Support bundle](SUPPORT_BUNDLE.md): bounded, inspectable, redacted local export with an explicit home; no provider call, service startup or upload. Native usage remains unknown where accounting is unavailable.
-- [Reviewed candidate staging](REVIEWED_CANDIDATE_STAGING.md): exact source/runtime/evidence pins, notice inclusion and retained process ownership. Inclusion preserves the dated notices; it does not settle remaining legal or binary applicability questions or retrofit beta184/185.
-- [Package verification limits](PACKAGE_VERIFICATION_LIMITS.md): finite bytes, inventory and paths for read-only integrity checks. Checksums bind supplied bytes; they do not authenticate the publisher or provide a hostile-writer filesystem sandbox.
-- [Terminal qualification](TERMINAL_QUALIFICATION.md): a declared Node/ICU/Unicode measurement model and owned PTY specimens, with explicit limits for other terminals and platforms.
+## 0.1 · Beta foundation · Done
 
-## Work batches and review availability
+**Goal:** prove reviewed, crash-safe delivery on a Mac with one coding app.
 
-Estimated **3–4 hour batches** describe coherent work and review units within stages. They are not launch deadlines, minimum run times, forced durations or guaranteed unattended completion. Success is useful checked work and accepted exit evidence; elapsed time, tokens and prompt count are not product outcomes.
+| ID | Item | Status |
+| --- | --- | --- |
+| R1 | Reviewed delivery core: approved scope, isolated copy of the repo, protected checks, independent review, one commit that survives restarts | Done |
+| R2 | One-line Mac installer with verified downloads and published releases (through beta.297) | Done |
+| R3 | Codex qualified end to end with a signed-in account (release gate) | Done |
+| R4 | Claude Code qualified end to end (passed on beta.297, Dec 1) | Done |
+| R5 | Halved the tool list coding apps load every chat (75 → 55 tools, about 8k fewer tokens per turn) | Done |
+| R6 | Automatic code formatting, checked in CI | Done |
+| R7 | Faster task lookups (busiest reads 8–10× faster) | Done |
+| R8 | Removed the October demo, old overnight runner and old dashboard (about 7,300 lines) | Done |
+| R9 | Clearer first run: Enter saves setup, coding-app-only default, two-line status, six-command help, dependency security fix, real release checklist | Done |
 
-App review is pulled by an **active native coding conversation**. An inactive or disconnected app can leave a durable review wait; it cannot be promised to wake its own chat or silently switch to API review. Only an explicitly authorized API-review policy has its documented automatic behavior, within its mode and original limits. See [host review compatibility](HOST_COMPATIBILITY.md#review-and-lifecycle) and [workflow roles](PRODUCT_CONTEXT.md#roles-and-modes).
+**Done when:** a stranger can install from the README and land a reviewed commit in Codex or Claude Code. ✔
 
-This static roadmap is a dated snapshot, not a background supervisor. Selecting a stage, reading a guide or choosing a workflow grants no new execution scope, provider consent, spending, native permissions or publication authority. Approved context sent to remote workers or app reviewers may leave the Mac; keep credentials, endpoints, personal paths and raw task evidence private. Changes still require exact approval and preserve deadlines, spending and uncertain ownership.
+---
+
+## 0.2.0 · Public release · Next
+
+**Goal:** a polished, non-beta GitHub release that sets up easily and works in Claude Code, Codex and Cursor (or Grok Build).
+
+| ID | Item | Status |
+| --- | --- | --- |
+| R10 | Release script plus Mac tests running in CI, so a release is one command instead of loose local scripts | In progress |
+| R11 | New version numbers: switch from `beta.N` to `0.2.0` / `0.2.0-rc.N` in the installer, package and release checks | Next |
+| R12 | Easy configuration: one `mosaic config` command and one settings file a person can read, replacing the separate setup flows. Adding a worker is one step (for example `mosaic worker add kimi`) | Next |
+| R13 | Cursor qualified end to end, with its own release-gate journey | Next |
+| R14 | Grok Build: check whether it can connect to Mosaic; if yes, qualify it like R13 | Next |
+| R15 | Antigravity qualified end to end (best effort; can slip to 0.2.x) | Next |
+| R16 | Provider API keys stored in the macOS Keychain instead of a plain file | Next |
+| R17 | Ask you directly before a reviewed change lands, instead of trusting the coding app to ask | Next |
+| R18 | Small security hardening: clean up old browser logins, limit login attempts, keep local paths out of error messages | Next |
+| R19 | Remove the easy parked features: backlogs, and the deep-research skill moved to its own repo | Next |
+| R20 | Docs for the new direction: rewrite the README and product page around the vision above, keep a short user guide and architecture page, move internal plans out of the public repo | Next |
+
+**Done when:**
+- `v0.2.0` is published as a normal (not pre-release) GitHub release, built by the release script.
+- A fresh install lands a reviewed commit in Claude Code, Codex and Cursor (or Grok Build), each passing its journey test.
+- Setup takes one command and the settings file makes sense to someone who has never seen Mosaic.
+- No API key is stored in a plain file.
+
+---
+
+## 0.3.0 · Lean and solid · Later
+
+**Goal:** a smaller download, storage that stays small, and code that's easier to change safely.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| R21 | One Node runtime instead of two (about 40% smaller download). Needs a provenance review, because the coordinator would then run on the self-built runtime | Later |
+| R22 | Slimmer storage: keep one copy of each task instead of up to four, and move run history into its own table, with a migration and replay tests | Later |
+| R23 | Prune old data: cached results for finished goals, and installed versions nothing uses any more | Later |
+| R24 | Stop the two remaining views from reading every past task (capacity check and full queue) | Later |
+| R25 | Remove the remaining parked features carefully (research missions, workflow recipes, learning) and shrink outcomes reporting to one summary. These are wired into tests and release evidence, so this is real work | Later |
+| R26 | Let a second or test install run next to the real one (unique background service name) | Later |
+
+**Done when:** the download is clearly smaller, the database stops growing for finished work, and the parked features are gone without any release check failing.
+
+---
+
+## 0.4.0 · Usage meter and advisor · Later
+
+**Goal:** show, with honest numbers, how much of your frontier usage Mosaic saves, and help you decide when to use it.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| R27 | Usage meter: measure how much frontier usage each job used, compared with doing it in the plain coding app, and show it in chat, the terminal and the Mac app | Later |
+| R28 | Big-task benchmark: rerun the comparison on large multi-file jobs, measuring usage-window share rather than dollars. Past benchmarks used tiny tasks, where plain Codex wins | Later |
+| R29 | "Should I use Mosaic for this?" advisor: recommends Mosaic or the plain app for a task, based on its size and past results | Later |
+| R30 | Review on request: outside overnight mode, Mosaic asks "want another review on this?" instead of always or never reviewing | Later |
+| R31 | Capped rescue: when a cheap worker is stuck, the frontier model steps in automatically up to a limit you set, and the report says what it spent | Later |
+| R32 | Chat-first experience: status, approvals, usage saved and "where's my commit" all answerable inside the chat | Later |
+
+**Done when:** on a real large task the meter shows a saving that someone else can reproduce, and the advisor's advice matches the measured results.
+
+---
+
+## 0.5.0 · Team mode · Later
+
+**Goal:** your frontier model manages several cheap workers at once, safely.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| R33 | The manager proposes a split: which pieces, and which worker takes each one. You approve once | Later |
+| R34 | Two or three workers run at the same time, each in its own copy of the repo, combined into one reviewed commit | Later |
+| R35 | Ready-made worker profiles: local DeepSeek, Kimi, GLM, OpenRouter, Ollama. Set up through R12 | Later |
+| R36 | Prove three real, separate workers live (the old M063 gate) | Later |
+| R37 | Team view: who is doing what, live, in the terminal and the Mac app | Later |
+
+**Done when:** one real job runs with a manager plus three different cheap workers in parallel and lands one reviewed commit, with the usage meter showing the result.
+
+---
+
+## 1.0.0 · Proven · Later
+
+**Goal:** the vision holds up in public, and Mosaic is stable enough to promise not to break.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| R38 | Public write-up of a real large job: manager plus team, usage saved, what went wrong | Later |
+| R39 | Every supported coding app passes its journey test on every release | Later |
+| R40 | One monitoring view, shared by the terminal and the Mac menu-bar app; retire the duplicate observers | Later |
+| R41 | Mac app signed and notarized so it opens without warnings (needs a paid Apple Developer account) | Later |
+| R42 | Launch: README story, video and posts | Later |
+
+**Done when:** all of 0.2–0.5 are done, and an outside user has reproduced a usage saving on their own project.
+
+---
+
+## Someday · Not scheduled
+
+| ID | Item | Status |
+| --- | --- | --- |
+| R43 | Type checking across the codebase, file by file (TypeScript-level safety without a rewrite) | Later |
+| R44 | Support repos that use Git LFS | Later |
+| R45 | Support macOS 15 | Later |
+| R46 | Replace the MCP library with a small in-house layer (smaller, fewer dependencies) | Later |
+| R47 | Windows and Linux | Later |
+
+## Housekeeping (owner's Mac, not product work)
+
+| ID | Item | Status |
+| --- | --- | --- |
+| R48 | Archive or delete the 124 GB of old test evidence in `.data`, 8 GB of old Codex worktrees, and stale branches in the old private repo | Later |
