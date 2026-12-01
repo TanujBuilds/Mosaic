@@ -229,7 +229,8 @@ export async function main(args=process.argv.slice(2)){
   const invoke=client(paths);
   const currentIdentity=async()=>bridgeConnectionIdentity(await readSettings(paths).catch(()=>null));
   const identity=await currentIdentity();
-  const tools=await invoke('tools_list').then(all=>all.filter(tool=>tool.name!=='service_stop')).catch(()=>null);
+  const {hostTools}=await import('./host-tools.mjs');
+  const tools=await invoke('tools_list').then(hostTools).catch(()=>null);
   const runningVersion=runningPackageVersion(import.meta.url,paths.versions);
   const {chooseWorkflow,pickerInstructions,pickerTool}=await import('./workflow-picker.mjs');
   return startMcp({name:'mosaic-beta',instructions:pickerInstructions,tools:tools?[pickerTool,...tools,connectionTool]:[connectionTool],invoke:async(name,input,request)=>{
