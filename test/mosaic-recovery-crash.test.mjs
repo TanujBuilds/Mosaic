@@ -10,7 +10,18 @@ import {Worker} from '../src/harness/worker.mjs';
 import {Journal} from '../src/project/journal.mjs';
 import {git} from '../src/project/process.mjs';
 import {
-  adapters, advance, calls, fileContents, files, fixture, fixtureEnvironment, hour, open, owner, stages, startTime,
+  adapters,
+  advance,
+  calls,
+  fileContents,
+  files,
+  fixture,
+  fixtureEnvironment,
+  hour,
+  open,
+  owner,
+  stages,
+  startTime,
 } from './fixtures/mosaic-recovery/fixture.mjs';
 
 const childScript = fileURLToPath(new URL('./fixtures/mosaic-recovery/child.mjs', import.meta.url));
@@ -30,26 +41,47 @@ function binding(c, f) {
   assert.equal(goal.planning.spent, 1);
   const plan = c.store.get('overnight_plan', goal.id);
   assert.equal(plan.approvalHash, goal.hash);
-  assert.deepEqual(plan.tasks, f.goal.tasks.map(task => task.id));
-  assert.deepEqual(plan.specHashes, f.goal.tasks.map(task => task.hash));
-  assert.deepEqual(goal.tasks.map(({id, hash, goalId, goalVersion, spec}) =>
-    ({id, hash, goalId, goalVersion, spec})), f.goal.tasks.map(({id, hash, goalId, goalVersion, spec}) =>
-    ({id, hash, goalId, goalVersion, spec})));
+  assert.deepEqual(
+    plan.tasks,
+    f.goal.tasks.map(task => task.id),
+  );
+  assert.deepEqual(
+    plan.specHashes,
+    f.goal.tasks.map(task => task.hash),
+  );
+  assert.deepEqual(
+    goal.tasks.map(({id, hash, goalId, goalVersion, spec}) => ({id, hash, goalId, goalVersion, spec})),
+    f.goal.tasks.map(({id, hash, goalId, goalVersion, spec}) => ({id, hash, goalId, goalVersion, spec})),
+  );
   return goal;
 }
 
 async function crash(f, point, {index = 0, now = startTime, whileLive} = {}) {
   const taskId = f.goal.tasks[index].id;
   const token = 'fixture-crash-' + point;
-  const child = spawn(process.execPath, [childScript, JSON.stringify({
-    root: f.root, stateRoot: f.stateRoot, point, taskId, now, token,
-  })], {
-    cwd: f.root,
-    env: fixtureEnvironment(f.root),
-    stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
-  });
+  const child = spawn(
+    process.execPath,
+    [
+      childScript,
+      JSON.stringify({
+        root: f.root,
+        stateRoot: f.stateRoot,
+        point,
+        taskId,
+        now,
+        token,
+      }),
+    ],
+    {
+      cwd: f.root,
+      env: fixtureEnvironment(f.root),
+      stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
+    },
+  );
   let stderr = '';
-  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+  child.stderr.setEncoding('utf8').on('data', chunk => {
+    stderr += chunk;
+  });
   const exited = once(child, 'close');
   let timer;
   const marker = new Promise((resolve, reject) => {
@@ -58,10 +90,16 @@ async function crash(f, point, {index = 0, now = startTime, whileLive} = {}) {
       output += chunk;
       const newline = output.indexOf('\n');
       if (newline < 0) return;
-      try { resolve(JSON.parse(output.slice(0, newline))); }
-      catch (error) { reject(error); }
+      try {
+        resolve(JSON.parse(output.slice(0, newline)));
+      } catch (error) {
+        reject(error);
+      }
     });
-    exited.then(([code, signal]) => reject(Error(`Child exited before ${point} (${code}, ${signal}): ${stderr}`)), reject);
+    exited.then(
+      ([code, signal]) => reject(Error(`Child exited before ${point} (${code}, ${signal}): ${stderr}`)),
+      reject,
+    );
     timer = setTimeout(() => reject(Error(`Child stalled before ${point}: ${stderr}`)), 15000);
   });
   let value;
@@ -104,11 +142,16 @@ async function verifyCandidate(f, task, stage = 'schema') {
 
 test('SIGKILL before the first model reservation keeps scope and resumes without spending a phantom call', async t => {
   const f = await fixture(t);
-  const interrupted = await crash(f, 'before-reserve', {whileLive: () => {
-    const observer = open(f, startTime + 25 * hour);
-    try { assert.throws(() => observer.acquireWorker('other-live-token'), /owns|ownership/); }
-    finally { observer.close(); }
-  }});
+  const interrupted = await crash(f, 'before-reserve', {
+    whileLive: () => {
+      const observer = open(f, startTime + 25 * hour);
+      try {
+        assert.throws(() => observer.acquireWorker('other-live-token'), /owns|ownership/);
+      } finally {
+        observer.close();
+      }
+    },
+  });
   assert.deepEqual(await calls(f.root, 'model'), []);
   await restart(f, startTime + 1000, async (c, worker) => {
     const saved = c.getTask(interrupted.taskId);
@@ -216,7 +259,10 @@ test('SIGKILL after durable edit application reuses the receipt without rewritin
     assert.equal(await readFile(file, 'utf8'), fileContents('schema'));
     const after = await stat(file, {bigint: true});
     assert.deepEqual([after.ino, after.mtimeNs], [metadata.ino, metadata.mtimeNs]);
-    assert.deepEqual((await journalOf(f, saved.id)).events.filter(event => event.type === 'edits.applied'), applied);
+    assert.deepEqual(
+      (await journalOf(f, saved.id)).events.filter(event => event.type === 'edits.applied'),
+      applied,
+    );
   });
 });
 
@@ -412,23 +458,42 @@ test('accelerated 23-hour run preserves three stages, acceptance evidence and ac
     const goal = binding(c, f);
     assert.equal(goal.status, 'completed');
     assert.ok(goal.receiptHash);
-    assert.deepEqual(goal.tasks.map(task => task.integration.commit), commits);
-    assert.deepEqual(goal.tasks.at(-1).integration.checks.map(check => check.id), ['preflight', ...stages]);
+    assert.deepEqual(
+      goal.tasks.map(task => task.integration.commit),
+      commits,
+    );
+    assert.deepEqual(
+      goal.tasks.at(-1).integration.checks.map(check => check.id),
+      ['preflight', ...stages],
+    );
     for (const stage of stages) {
-      assert.equal(await readFile(path.join(goal.integration.worktree, files[stage]), 'utf8'), fileContents(stage));
+      assert.equal(
+        await readFile(path.join(goal.integration.worktree, files[stage]), 'utf8'),
+        fileContents(stage),
+      );
     }
     const report = JSON.parse(await readFile(goal.overnightRun.reportPath, 'utf8'));
     assert.equal(report.goalId, goal.id);
     assert.equal(report.result, 'completed');
     assert.equal(report.approvalHash, goal.hash);
     assert.equal(report.receiptHash, goal.receiptHash);
-    assert.deepEqual(report.tasks.map(task => task.id), f.goal.tasks.map(task => task.id));
+    assert.deepEqual(
+      report.tasks.map(task => task.id),
+      f.goal.tasks.map(task => task.id),
+    );
     assert.deepEqual(await calls(f.root, 'planning'), [{kind: 'planning'}]);
-    assert.deepEqual(await calls(f.root, 'model'), stages.flatMap(stage =>
-      [0, 1].map(exchange => ({kind: 'model', stage, attempt: 1, exchange}))));
-    assert.deepEqual(await calls(f.root, 'review'), stages.map(stage => ({kind: 'review', stage})));
+    assert.deepEqual(
+      await calls(f.root, 'model'),
+      stages.flatMap(stage => [0, 1].map(exchange => ({kind: 'model', stage, attempt: 1, exchange}))),
+    );
+    assert.deepEqual(
+      await calls(f.root, 'review'),
+      stages.map(stage => ({kind: 'review', stage})),
+    );
   });
-  t.diagnostic(`23 simulated hours and three owned process interruptions in ${Math.round(performance.now() - measuredAt)} ms`);
+  t.diagnostic(
+    `23 simulated hours and three owned process interruptions in ${Math.round(performance.now() - measuredAt)} ms`,
+  );
 });
 
 test('restart at the original one-day deadline retains partial files without resuming a saved reply', async t => {
@@ -455,9 +520,16 @@ test('restart at the original one-day deadline retains partial files without res
     assert.deepEqual(expired.spent, spending(1));
     assert.equal(c.store.request(taskId, request.key).id, id);
     assert.deepEqual(c.store.request(taskId, request.key).result, request.result);
-    assert.equal(await readFile(path.join(worktree, 'src/base.mjs'), 'utf8'), 'export const fixture = true;\n');
+    assert.equal(
+      await readFile(path.join(worktree, 'src/base.mjs'), 'utf8'),
+      'export const fixture = true;\n',
+    );
     await assert.rejects(readFile(path.join(worktree, files.schema)), {code: 'ENOENT'});
-    assert.ok(goalOf(c, f).tasks.slice(1).every(task => task.status === 'partial' && task.spent.model === 0));
+    assert.ok(
+      goalOf(c, f)
+        .tasks.slice(1)
+        .every(task => task.status === 'partial' && task.spent.model === 0),
+    );
     assert.equal((await calls(f.root, 'model')).length, 1);
     assert.deepEqual(await calls(f.root, 'review'), []);
   });

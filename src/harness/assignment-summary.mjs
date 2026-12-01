@@ -1,18 +1,27 @@
-import { isOvernightV2 } from './overnight.mjs';
+import {isOvernightV2} from './overnight.mjs';
 
 const roleDescriptions = {
-  collaborative: 'Main Codex plans and supervises. Codex and DeepSeek may implement, and Main Codex reviews the evidence before integration.',
+  collaborative:
+    'Main Codex plans and supervises. Codex and DeepSeek may implement, and Main Codex reviews the evidence before integration.',
   deepseek_only: 'DeepSeek plans and implements. Protected checks govern acceptance.',
-  codex_only: 'Codex plans and implements. Main Codex reviews the protected check evidence before integration.',
-  overnight_review: 'DeepSeek plans and implements. The coordinator calls Codex for bounded independent review after the protected checks pass.',
+  codex_only:
+    'Codex plans and implements. Main Codex reviews the protected check evidence before integration.',
+  overnight_review:
+    'DeepSeek plans and implements. The coordinator calls Codex for bounded independent review after the protected checks pass.',
 };
 
 function display(value, limit) {
   const safe = value
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*/gi, '[redacted]')
     .replace(/\b(https?:\/\/)[^\s/@]+@/gi, '$1[redacted]@')
-    .replace(/\b(?:bearer\s+|(?:password|passphrase|secret|token|api[_-]?key)["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '[redacted]')
-    .replace(/\b(?:gh[pousr]_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,}|sk-[a-z0-9_-]{20,}|AKIA[A-Z0-9]{16})\b/gi, '[redacted]')
+    .replace(
+      /\b(?:bearer\s+|(?:password|passphrase|secret|token|api[_-]?key)["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,
+      '[redacted]',
+    )
+    .replace(
+      /\b(?:gh[pousr]_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,}|sk-[a-z0-9_-]{20,}|AKIA[A-Z0-9]{16})\b/gi,
+      '[redacted]',
+    )
     .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, ' ')
     .trim();
   return safe.length > limit ? `${safe.slice(0, limit - 1)}…` : safe;
@@ -20,7 +29,7 @@ function display(value, limit) {
 
 const list = values => values.slice(0, 8).map(value => display(value, 140));
 
-function reviewRoles({ mode, reviewPolicy }) {
+function reviewRoles({mode, reviewPolicy}) {
   if (!reviewPolicy || mode.review === 'checks') {
     return {
       reviewer: mode.review === 'checks' ? null : 'codex',
@@ -28,10 +37,12 @@ function reviewRoles({ mode, reviewPolicy }) {
     };
   }
   const api = reviewPolicy.source === 'api';
-  const reviewerReference = api ? {
-    id: display(reviewPolicy.reviewer.id, 120),
-    revision: display(reviewPolicy.reviewer.revision, 80),
-  } : undefined;
+  const reviewerReference = api
+    ? {
+        id: display(reviewPolicy.reviewer.id, 120),
+        revision: display(reviewPolicy.reviewer.revision, 80),
+      }
+    : undefined;
   const reviewer = api ? 'api' : reviewPolicy.hostId;
   const label = api
     ? `API reviewer ${reviewerReference.id} (revision ${reviewerReference.revision})`
@@ -44,13 +55,13 @@ function reviewRoles({ mode, reviewPolicy }) {
   return {
     reviewer,
     reviewSource: reviewPolicy.source,
-    ...(api ? { reviewerReference } : {}),
+    ...(api ? {reviewerReference} : {}),
     description: `${planning[mode.id]} After the protected checks pass, ${label} provides bounded independent review before integration. The approved fallback is to wait. Preparation does not verify the reviewer's model, inference or usage.`,
   };
 }
 
 export function assignmentSummary(manifest) {
-  const { mode, project, limits, overnightPolicy } = manifest;
+  const {mode, project, limits, overnightPolicy} = manifest;
   const overnight = isOvernightV2(manifest);
   const codingDefaults = manifest.capabilities.find(capability => capability.id === 'coding').limits;
   const next = overnight
@@ -58,8 +69,12 @@ export function assignmentSummary(manifest) {
     : 'Review the exact draft. Activate the saved approval hash only with explicit authorization.';
   return {
     objective: display(manifest.objective, 400),
-    project: { repo: display(project.repo, 500), baseCommit: project.baseCommit, ...(project.originRepo?{originRepo:display(project.originRepo,500)}:{}) },
-    mode: { id: mode.id, version: mode.version },
+    project: {
+      repo: display(project.repo, 500),
+      baseCommit: project.baseCommit,
+      ...(project.originRepo ? {originRepo: display(project.originRepo, 500)} : {}),
+    },
+    mode: {id: mode.id, version: mode.version},
     roles: {
       planner: mode.planner,
       workers: mode.actors,
@@ -74,13 +89,17 @@ export function assignmentSummary(manifest) {
       hours: limits.hours,
       maxTasks: limits.maxTasks,
       reviewAgentRuns: limits.reviewAgentRuns,
-      coding: { ...codingDefaults, ...limits.taskLimits?.coding },
-      ...(overnight ? { overnight: {
-        maxBatches: overnightPolicy.maxBatches,
-        maxExchanges: overnightPolicy.maxExchanges,
-        maxCorrections: overnightPolicy.maxCorrections,
-        reconnectMs: overnightPolicy.reconnectMs,
-      } } : {}),
+      coding: {...codingDefaults, ...limits.taskLimits?.coding},
+      ...(overnight
+        ? {
+            overnight: {
+              maxBatches: overnightPolicy.maxBatches,
+              maxExchanges: overnightPolicy.maxExchanges,
+              maxCorrections: overnightPolicy.maxCorrections,
+              reconnectMs: overnightPolicy.reconnectMs,
+            },
+          }
+        : {}),
     },
     providerVerification: 'unverified',
     next,

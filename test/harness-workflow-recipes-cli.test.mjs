@@ -26,9 +26,15 @@ test('recipe list and inspect read built-ins through the authenticated coordinat
   const root = await temp(t);
   const c = new Coordinator({root});
   const config = {environment: 'fixture'};
-  const worker = new Worker({c, config, provider: {
-    complete() { throw Error('A read-only command must never call a provider'); }
-  }});
+  const worker = new Worker({
+    c,
+    config,
+    provider: {
+      complete() {
+        throw Error('A read-only command must never call a provider');
+      },
+    },
+  });
   const dispatcher = new Dispatcher({c, worker, config});
   const token = 'fixture-token-'.repeat(4);
   const api = await startApi({dispatcher, token, headless: true});
@@ -39,7 +45,10 @@ test('recipe list and inspect read built-ins through the authenticated coordinat
     assert.deepEqual(recipes.map(recipe => recipe.id).sort(), ['bugfix', 'feature', 'research-comparison']);
     const inspect = json(await run('inspect', '--root', root, '--id', 'bugfix', '--version', '1'));
     assert.equal(inspect.definitionDigest, recipes.find(recipe => recipe.id === 'bugfix').definitionDigest);
-    assert.deepEqual(inspect.definition.tasks.map(task => task.kind), ['coding']);
+    assert.deepEqual(
+      inspect.definition.tasks.map(task => task.kind),
+      ['coding'],
+    );
     await writeFile(connectionFile, JSON.stringify({url: api.url, token: 'wrong-token-'.repeat(4)}));
     const denied = await run('list', '--root', root);
     assert.equal(denied.code, 1);
@@ -66,7 +75,7 @@ test('recipe CLI rejects an existing demo directory and preserves its contents',
 test('recipe demo refuses Git environment overrides that can redirect fixture writes', async t => {
   const root = await temp(t);
   const result = await command([process.execPath, cli, 'demo', '--output', path.join(root, 'evidence')], {
-    env: {...process.env, GIT_DIR: path.join(root, 'redirected.git')}
+    env: {...process.env, GIT_DIR: path.join(root, 'redirected.git')},
   });
   assert.equal(result.code, 1);
   assert.match(result.stderr, /Git repository override.*GIT_DIR/);
@@ -103,7 +112,7 @@ test('public recipe demo saves exact preview, checked integration, stale rejecti
   assert.deepEqual(evidence.coding.task.spec.permissions, {
     readPaths: ['src/answer.mjs', 'checks/verify.mjs'],
     writePaths: ['src/answer.mjs'],
-    checks: ['verify']
+    checks: ['verify'],
   });
   assert.equal(evidence.coding.task.status, 'accepted');
   assert.deepEqual(evidence.coding.task.checks, [{id: 'verify', passed: true}]);
@@ -114,6 +123,9 @@ test('public recipe demo saves exact preview, checked integration, stale rejecti
   assert.match(evidence.stale.error, /parameter|preview/i);
   assert.equal(evidence.research.validTemplate, true);
   assert.equal(evidence.research.launchable, false);
-  assert.deepEqual(evidence.research.resolvedDefinition.tasks.map(task => task.kind), ['research']);
+  assert.deepEqual(
+    evidence.research.resolvedDefinition.tasks.map(task => task.kind),
+    ['research'],
+  );
   assert.match(JSON.stringify(evidence.research.diagnostics), /parked|gate/i);
 });

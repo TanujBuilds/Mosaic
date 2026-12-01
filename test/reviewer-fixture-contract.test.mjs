@@ -10,13 +10,15 @@ test('shared completion fixture is accepted by the real API review transport', {
   const {credentialRef, ...reviewProfile} = profile('reviewer', api.baseUrl);
   const reviewer = OpenAIChatReviewer({
     profile: {...reviewProfile, roles: ['worker', 'reviewer']},
-    apiKey: 'dummy-fixture-bearer'
+    apiKey: 'dummy-fixture-bearer',
   });
   let dispatched = 0;
   const result = await reviewer.review({
     evidence: {fixtureOnly: true, summary: 'A disposable review contract'},
     signal: AbortSignal.timeout(5000),
-    beforeDispatch: () => {dispatched++;}
+    beforeDispatch: () => {
+      dispatched++;
+    },
   });
   assert.deepEqual(JSON.parse(result.content), verdict);
   assert.equal(result.requestedModel, 'alias-reviewer');

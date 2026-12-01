@@ -13,7 +13,9 @@ function node(tag, className, value) {
 
 function displayTime(iso) {
   if (!iso) return '—';
-  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(new Date(iso));
+  return new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit', second: '2-digit'}).format(
+    new Date(iso),
+  );
 }
 
 function setWatch(message, error = false) {
@@ -35,7 +37,9 @@ function renderJobs(jobs) {
     button.append(node('strong', '', job.title));
     const meta = node('small');
     meta.append(node('span', '', job.type === 'coding' ? 'Coding' : 'Text handoff'));
-    meta.append(node('span', '', job.mode !== 'live' ? job.mode.toUpperCase() : job.status.replaceAll('_', ' ')));
+    meta.append(
+      node('span', '', job.mode !== 'live' ? job.mode.toUpperCase() : job.status.replaceAll('_', ' ')),
+    );
     button.append(meta);
     button.addEventListener('click', () => {
       selected = job.id;
@@ -74,12 +78,16 @@ function renderDetails(job) {
     panel.append(detailRow('Starting commit', job.baseCommit?.slice(0, 12), true));
     panel.append(detailRow('Source shared with Codex', job.permissions?.readPaths ?? [], true));
     panel.append(detailRow('Worker may edit', job.permissions?.writePaths ?? [], true));
-    panel.append(detailRow('Approved checks', job.permissions?.checks?.map(check => check.argv.join(' ')) ?? [], true));
-    panel.append(detailRow('Limits', [
-      String(job.limits?.attempts) + ' DeepSeek attempts per stage',
-      String(job.limits?.reviewRounds ?? 2) + ' Codex reviews per stage',
-      String(job.limits?.hours) + ' hours',
-    ]));
+    panel.append(
+      detailRow('Approved checks', job.permissions?.checks?.map(check => check.argv.join(' ')) ?? [], true),
+    );
+    panel.append(
+      detailRow('Limits', [
+        String(job.limits?.attempts) + ' DeepSeek attempts per stage',
+        String(job.limits?.reviewRounds ?? 2) + ' Codex reviews per stage',
+        String(job.limits?.hours) + ' hours',
+      ]),
+    );
     panel.append(detailRow('Local branch', 'orchestrator/' + job.id, true));
   } else panel.append(detailRow('Plan version', job.planVersion ?? '—'));
 }
@@ -87,7 +95,8 @@ function renderDetails(job) {
 function renderStages(job) {
   const list = byId('stageList');
   list.replaceChildren();
-  byId('stageCount').textContent = String(job.stages.length) + (job.stages.length === 1 ? ' assignment' : ' ordered stages');
+  byId('stageCount').textContent =
+    String(job.stages.length) + (job.stages.length === 1 ? ' assignment' : ' ordered stages');
   if (!job.stages.length) {
     list.append(node('div', 'empty', 'Waiting for DeepSeek to propose the plan.'));
     return;
@@ -106,7 +115,14 @@ function renderStages(job) {
       details.append(list);
       body.append(details);
     }
-    if (stage.localAttempts !== undefined) body.append(node('p', '', stage.localAttempts + ' DeepSeek attempts · ' + (stage.codexReviews ?? 0) + ' Codex reviews'));
+    if (stage.localAttempts !== undefined)
+      body.append(
+        node(
+          'p',
+          '',
+          stage.localAttempts + ' DeepSeek attempts · ' + (stage.codexReviews ?? 0) + ' Codex reviews',
+        ),
+      );
     card.append(body);
     card.append(node('span', 'stage-state', stage.status.replaceAll('_', ' ')));
     list.append(card);
@@ -129,10 +145,15 @@ function renderTimeline(job, events) {
   for (const event of [...events].reverse()) {
     const card = node('article', 'event-card ' + event.kind);
     const head = node('div', 'event-head');
-    const role = {
-      codex: 'Codex CLI', deepseek: 'DeepSeek', check: 'Mac check',
-      workspace: 'Mac worktree', warning: 'Attention', system: 'Coordinator',
-    }[event.kind] ?? 'Coordinator';
+    const role =
+      {
+        codex: 'Codex CLI',
+        deepseek: 'DeepSeek',
+        check: 'Mac check',
+        workspace: 'Mac worktree',
+        warning: 'Attention',
+        system: 'Coordinator',
+      }[event.kind] ?? 'Coordinator';
     head.append(node('strong', '', role + ' · #' + event.sequence));
     const time = node('time', '', displayTime(event.at));
     time.dateTime = event.at;
@@ -161,10 +182,23 @@ function renderTimeline(job, events) {
     details.append(node('summary', '', 'Recorded data'));
     details.addEventListener('toggle', () => {
       if (details.open && !details.querySelector('pre')) {
-        details.append(node('pre', '', JSON.stringify({
-          jobId: event.jobId, sequence: event.sequence, at: event.at,
-          type: event.type, data: event.data,
-        }, null, 2)));
+        details.append(
+          node(
+            'pre',
+            '',
+            JSON.stringify(
+              {
+                jobId: event.jobId,
+                sequence: event.sequence,
+                at: event.at,
+                type: event.type,
+                data: event.data,
+              },
+              null,
+              2,
+            ),
+          ),
+        );
       }
     });
     card.append(details);
@@ -173,15 +207,22 @@ function renderTimeline(job, events) {
 }
 
 function render(result) {
-  const { job, events } = result;
+  const {job, events} = result;
   byId('jobTitle').textContent = job.title;
-  byId('statusBadge').textContent = job.mode !== 'live' ? job.mode.toUpperCase() + ' · ' + job.status.replaceAll('_', ' ') : job.status.replaceAll('_', ' ');
+  byId('statusBadge').textContent =
+    job.mode !== 'live'
+      ? job.mode.toUpperCase() + ' · ' + job.status.replaceAll('_', ' ')
+      : job.status.replaceAll('_', ' ');
   byId('statusBadge').dataset.state = job.status;
-  byId('jobReason').textContent = job.reason ?? (job.status === 'approved'
-    ? 'Plan approved. The runner has not started.'
-    : job.status === 'awaiting_approval' ? 'Waiting for approval before any local work begins.'
-      : job.status === 'running' ? 'The coordinator is working through the saved plan.'
-        : 'This view comes from the coordinator’s saved job log.');
+  byId('jobReason').textContent =
+    job.reason ??
+    (job.status === 'approved'
+      ? 'Plan approved. The runner has not started.'
+      : job.status === 'awaiting_approval'
+        ? 'Waiting for approval before any local work begins.'
+        : job.status === 'running'
+          ? 'The coordinator is working through the saved plan.'
+          : 'This view comes from the coordinator’s saved job log.');
   const meta = byId('jobMeta');
   meta.replaceChildren();
   meta.append(node('span', '', job.type === 'coding' ? 'CODING JOB' : 'TEXT HANDOFF'));
@@ -194,7 +235,7 @@ function render(result) {
 }
 
 async function fetchJson(url) {
-  const response = await fetch(url, { cache: 'no-store' });
+  const response = await fetch(url, {cache: 'no-store'});
   if (!response.ok) throw new Error('Local viewer returned HTTP ' + response.status);
   return response.json();
 }
@@ -203,7 +244,7 @@ async function refresh() {
   if (busy) return;
   busy = true;
   try {
-    const { jobs } = await fetchJson('/api/jobs');
+    const {jobs} = await fetchJson('/api/jobs');
     if (!selected || !jobs.some(job => job.id === selected)) selected = jobs[0]?.id ?? null;
     renderJobs(jobs);
     if (!selected) {

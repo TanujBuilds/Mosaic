@@ -11,11 +11,15 @@ if (root && clock && scenario) {
   const owner = 'backlog-child';
   const calls = [];
   const worker = new Worker({
-    c, owner, config: {environment: 'fixture'},
-    provider: {async complete(messages) {
-      calls.push(JSON.parse(messages.at(-1).content).task.objective);
-      return {model: 'fixture', content: 'Durable fixture response'};
-    }},
+    c,
+    owner,
+    config: {environment: 'fixture'},
+    provider: {
+      async complete(messages) {
+        calls.push(JSON.parse(messages.at(-1).content).task.objective);
+        return {model: 'fixture', content: 'Durable fixture response'};
+      },
+    },
   });
 
   const send = value => writeSync(1, JSON.stringify(value) + '\n');

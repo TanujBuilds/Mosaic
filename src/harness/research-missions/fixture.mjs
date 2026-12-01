@@ -19,15 +19,26 @@ const fixture = {
 };
 const brief = {
   question: 'How do a fictional lease queue and journal queue recover entries after process restart?',
-  scope: 'Invented lease and journal specifications and one invented staging note. Compare restart recovery and limits.',
-  outputShape: 'Conditional comparison, cited claims, unresolved source disagreement and remaining questions.',
+  scope:
+    'Invented lease and journal specifications and one invented staging note. Compare restart recovery and limits.',
+  outputShape:
+    'Conditional comparison, cited claims, unresolved source disagreement and remaining questions.',
   asOf: '2026-11-10',
 };
 const policy = {
-  version: 3, finish: 'selectors_only', discovery: 'search_required',
-  repairContextVersion: 1, correctionStrategy: 'targeted_v1',
-  review: {version: 1, role: 'independent_operator', maxRounds: 2, maxRevisions: 1,
-    maxCorrectionModelCalls: 2, rubricSha256: 'b'.repeat(64)},
+  version: 3,
+  finish: 'selectors_only',
+  discovery: 'search_required',
+  repairContextVersion: 1,
+  correctionStrategy: 'targeted_v1',
+  review: {
+    version: 1,
+    role: 'independent_operator',
+    maxRounds: 2,
+    maxRevisions: 1,
+    maxCorrectionModelCalls: 2,
+    rubricSha256: 'b'.repeat(64),
+  },
 };
 const json = value => JSON.stringify(value, null, 2) + '\n';
 
@@ -40,7 +51,8 @@ async function claimOutput(output) {
   // macOS provides OS aliases for the roots themselves. Reject symlinks
   // beneath the real temp root, including an aliased output parent.
   const prefixes = [path.resolve(os.tmpdir()), temp];
-  const relative = prefixes.map(root => path.relative(root, normalized))
+  const relative = prefixes
+    .map(root => path.relative(root, normalized))
     .find(value => value && value !== '..' && !value.startsWith('..' + path.sep) && !path.isAbsolute(value));
   if (!relative) throw Error('Use a fresh path under the system temp directory');
   const parts = relative.split(path.sep);
@@ -74,8 +86,10 @@ export async function runFixtureMission(output) {
   let c, dispatcher, adapter, owner;
 
   async function runPython(args, packet) {
-    const child = exec(python, ['-ISB', driver, root, ...args],
-      {timeout: 15_000, maxBuffer: 2 * 1024 * 1024});
+    const child = exec(python, ['-ISB', driver, root, ...args], {
+      timeout: 15_000,
+      maxBuffer: 2 * 1024 * 1024,
+    });
     child.child.stdin.on('error', () => {});
     child.child.stdin.end(packet === undefined ? undefined : JSON.stringify(packet));
     try {
@@ -107,8 +121,11 @@ export async function runFixtureMission(output) {
     if (!c) return;
     const current = c;
     c = undefined;
-    try { current.releaseWorker(owner); }
-    finally { current.close(); }
+    try {
+      current.releaseWorker(owner);
+    } finally {
+      current.close();
+    }
   };
   const call = (name, input) => dispatcher.invoke(name, input);
   const step = taskId => {
@@ -142,14 +159,22 @@ export async function runFixtureMission(output) {
     const input = {taskId, limit: 20};
     const view = await call('research_mission_inspect', input);
     if (view.status !== status) {
-      throw Error(`Fixture expected ${status}, got ${view.status}: ${JSON.stringify(view.diagnostics ?? [])}`);
+      throw Error(
+        `Fixture expected ${status}, got ${view.status}: ${JSON.stringify(view.diagnostics ?? [])}`,
+      );
     }
     stages.push({
-      name, status, sourceStatus: task.status, goalId: task.goalId, taskId,
+      name,
+      status,
+      sourceStatus: task.status,
+      goalId: task.goalId,
+      taskId,
       candidateHash: view.review?.candidateHash ?? null,
       remoteJobId: task.checkpoint.remoteJobId,
-      goalDeadline: c.getGoal(task.goalId).deadline, deadline: task.deadline,
-      reviews: task.reviews, remoteSpent: task.remoteSpent,
+      goalDeadline: c.getGoal(task.goalId).deadline,
+      deadline: task.deadline,
+      reviews: task.reviews,
+      remoteSpent: task.remoteSpent,
     });
     if (name === 'initial-pending') return;
     const [exported, markdown] = await Promise.all([
@@ -166,18 +191,33 @@ export async function runFixtureMission(output) {
   async function submitFixture(scenario) {
     const acceptance = ['Preserve source conditions and cite exact passages'];
     const goal = await call('legacy_goal_prepare', {
-      manifest: {submissionId: scenario, objective: brief.question, acceptance, environment: 'fixture',
-        mode: 'collaborative', scope: {includeDomains: ['fixture.invalid']}, researchPolicy: policy},
+      manifest: {
+        submissionId: scenario,
+        objective: brief.question,
+        acceptance,
+        environment: 'fixture',
+        mode: 'collaborative',
+        scope: {includeDomains: ['fixture.invalid']},
+        researchPolicy: policy,
+      },
       idempotencyKey: scenario + '-goal',
     });
     await call('research_mission_prepare', {
-      goalId: goal.id, expectedGoalHash: goal.hash, brief, idempotencyKey: scenario + '-brief',
+      goalId: goal.id,
+      expectedGoalHash: goal.hash,
+      brief,
+      idempotencyKey: scenario + '-brief',
     });
     await call('goal_activate', {goalId: goal.id, hash: goal.hash, idempotencyKey: scenario + '-activate'});
     const task = await call('task_submit', {
       goalId: goal.id,
-      task: {submissionId: scenario, kind: 'research', objective: brief.question,
-        acceptance, limits: {questions: 0, seconds: 120, modelCalls: 4, searches: 1, downloads: 1, reviews: 2}},
+      task: {
+        submissionId: scenario,
+        kind: 'research',
+        objective: brief.question,
+        acceptance,
+        limits: {questions: 0, seconds: 120, modelCalls: 4, searches: 1, downloads: 1, reviews: 2},
+      },
       idempotencyKey: scenario + '-task',
     });
     await step(task.id);
@@ -186,7 +226,8 @@ export async function runFixtureMission(output) {
     if (!jobId) throw Error(linked.reason ?? 'Fixture failed to save the approved research job identity');
     await drive(jobId, 'initial');
     const pending = await step(task.id);
-    if (pending.status !== 'awaiting_review') throw Error(pending.reason ?? 'Fixture did not stage a candidate');
+    if (pending.status !== 'awaiting_review')
+      throw Error(pending.reason ?? 'Fixture did not stage a candidate');
     return {taskId: task.id, jobId, descriptor: pending.checkpoint.reviewCandidate};
   }
 
@@ -204,66 +245,134 @@ export async function runFixtureMission(output) {
     open();
     const replay = await review(reserve);
     checks.reservationReplay = replay.id === ticket.id && c.getTask(taskId).reviews === 1;
-    if (!checks.reservationReplay) throw Error('Research reservation replay changed its identity or spending');
+    if (!checks.reservationReplay)
+      throw Error('Research reservation replay changed its identity or spending');
 
-    await review({...binding, action: 'submit', decision: 'revise', ticketId: ticket.id,
-      findings: [{unit: 'claims:C1', code: 'lost_condition',
-        message: 'The cited lease passage permits recovery only while the lease is valid.', evidence: []}],
-      coverage: initial.units, idempotencyKey: 'revise-original'});
+    await review({
+      ...binding,
+      action: 'submit',
+      decision: 'revise',
+      ticketId: ticket.id,
+      findings: [
+        {
+          unit: 'claims:C1',
+          code: 'lost_condition',
+          message: 'The cited lease passage permits recovery only while the lease is valid.',
+          evidence: [],
+        },
+      ],
+      coverage: initial.units,
+      idempotencyKey: 'revise-original',
+    });
     await record(taskId, 'revision_needed', 'revision-needed');
 
     close();
     open();
     await drive(jobId, 'correct');
     const revised = await step(taskId);
-    if (revised.status !== 'awaiting_review') throw Error(revised.reason ?? 'Fixture did not stage the repair');
+    if (revised.status !== 'awaiting_review')
+      throw Error(revised.reason ?? 'Fixture did not stage the repair');
     const fresh = revised.checkpoint.reviewCandidate;
-    if (fresh.version !== 2 || fresh.assembly.baseCandidateHash !== initial.candidateHash ||
-        fresh.sourcesSha256 !== initial.sourcesSha256 || fresh.reportSha256 === initial.reportSha256) {
+    if (
+      fresh.version !== 2 ||
+      fresh.assembly.baseCandidateHash !== initial.candidateHash ||
+      fresh.sourcesSha256 !== initial.sourcesSha256 ||
+      fresh.reportSha256 === initial.reportSha256
+    ) {
       throw Error('Offline targeted repair lost its base report or source binding');
     }
     await record(taskId, 'awaiting_review', 'fresh-pending');
     checks.staleCandidateRejected = await expectReviewFailure(
-      {...binding, action: 'reserve', idempotencyKey: 'reserve-stale'}, /stale/i);
+      {...binding, action: 'reserve', idempotencyKey: 'reserve-stale'},
+      /stale/i,
+    );
     const freshBinding = {...binding, candidateHash: fresh.candidateHash};
     const freshTicket = await review({...freshBinding, action: 'reserve', idempotencyKey: 'reserve-fresh'});
-    const accept = {...freshBinding, action: 'submit', ticketId: freshTicket.id, decision: 'accept',
-      findings: [], coverage: fresh.units, idempotencyKey: 'accept-fresh'};
+    const accept = {
+      ...freshBinding,
+      action: 'submit',
+      ticketId: freshTicket.id,
+      decision: 'accept',
+      findings: [],
+      coverage: fresh.units,
+      idempotencyKey: 'accept-fresh',
+    };
     checks.incompleteCoverageRejected = await expectReviewFailure(
-      {...accept, coverage: fresh.units.slice(1), idempotencyKey: 'accept-incomplete'}, /full unique coverage/i);
+      {...accept, coverage: fresh.units.slice(1), idempotencyKey: 'accept-incomplete'},
+      /full unique coverage/i,
+    );
     const verdict = await review(accept);
     close();
     open();
     const replayedVerdict = await review(accept);
-    checks.fullReviewReplay = replayedVerdict.ticketId === verdict.ticketId && c.getTask(taskId).reviews === 2;
+    checks.fullReviewReplay =
+      replayedVerdict.ticketId === verdict.ticketId && c.getTask(taskId).reviews === 2;
     if (!checks.fullReviewReplay) throw Error('Research acceptance replay changed its identity or spending');
-    checks.changedReplayRejected = await expectReviewFailure({...accept, coverage: fresh.units.slice(1)}, /conflict/i);
+    checks.changedReplayRejected = await expectReviewFailure(
+      {...accept, coverage: fresh.units.slice(1)},
+      /conflict/i,
+    );
     await drive(jobId, 'finalize');
     const done = await step(taskId);
     if (done.status !== 'accepted') throw Error(done.reason ?? 'Fixture receipt was not accepted');
     await record(taskId, 'accepted', 'accepted');
 
     const partial = await submitFixture('cannot-repair');
-    const partialBinding = {taskId: partial.taskId, candidateHash: partial.descriptor.candidateHash,
-      rubricHash: partial.descriptor.rubricSha256};
-    const partialTicket = await review({...partialBinding, action: 'reserve', idempotencyKey: 'reserve-partial'});
-    await review({...partialBinding, action: 'submit', decision: 'revise', ticketId: partialTicket.id,
-      findings: [{unit: 'claims:C1', code: 'material_omission',
-        message: 'Determine whether the previous release differs. Its versioned documentation is outside the retained source catalog.',
-        evidence: []}], coverage: partial.descriptor.units, idempotencyKey: 'revise-partial'});
+    const partialBinding = {
+      taskId: partial.taskId,
+      candidateHash: partial.descriptor.candidateHash,
+      rubricHash: partial.descriptor.rubricSha256,
+    };
+    const partialTicket = await review({
+      ...partialBinding,
+      action: 'reserve',
+      idempotencyKey: 'reserve-partial',
+    });
+    await review({
+      ...partialBinding,
+      action: 'submit',
+      decision: 'revise',
+      ticketId: partialTicket.id,
+      findings: [
+        {
+          unit: 'claims:C1',
+          code: 'material_omission',
+          message:
+            'Determine whether the previous release differs. Its versioned documentation is outside the retained source catalog.',
+          evidence: [],
+        },
+      ],
+      coverage: partial.descriptor.units,
+      idempotencyKey: 'revise-partial',
+    });
     await drive(partial.jobId, 'decline');
     const incomplete = await step(partial.taskId);
-    if (incomplete.status !== 'partial') throw Error(incomplete.reason ?? 'Fixture did not finalize a partial report');
+    if (incomplete.status !== 'partial')
+      throw Error(incomplete.reason ?? 'Fixture did not finalize a partial report');
     await record(partial.taskId, 'partial', 'partial');
   } finally {
     close();
   }
 
-  await writeFile(path.join(root, 'transcript.json'), json({
-    schemaVersion: 1, generatedAt: new Date().toISOString(), fixture, sourceRevision: null,
-    sourceRevisionReason: 'The fixture goals have no approved source checkout.',
-    explanation: 'Fixture stage snapshots come from the same approved job and durable review operations. Search and model counters represent scripted local responses.',
-    stages, checks,
-  }), {flag: 'wx', mode: 0o600});
-  return {fixture: true, output: root, transcript: 'transcript.json', statuses: stages.map(row => row.status)};
+  await writeFile(
+    path.join(root, 'transcript.json'),
+    json({
+      schemaVersion: 1,
+      generatedAt: new Date().toISOString(),
+      fixture,
+      sourceRevision: null,
+      sourceRevisionReason: 'The fixture goals have no approved source checkout.',
+      explanation:
+        'Fixture stage snapshots come from the same approved job and durable review operations. Search and model counters represent scripted local responses.',
+      stages,
+      checks,
+    }),
+    {flag: 'wx', mode: 0o600},
+  );
+  return {
+    fixture: true,
+    output: root,
+    transcript: 'transcript.json',
+    statuses: stages.map(row => row.status),
+  };
 }

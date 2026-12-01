@@ -1,8 +1,8 @@
-import { lstatSync, realpathSync } from 'node:fs';
+import {lstatSync, realpathSync} from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import { pathToFileURL } from 'node:url';
-import { digest, identifier, integer, keys } from '../contracts.mjs';
+import {DatabaseSync} from 'node:sqlite';
+import {pathToFileURL} from 'node:url';
+import {digest, identifier, integer, keys} from '../contracts.mjs';
 
 const FILTERS = ['goalId', 'projectKey', 'from', 'to', 'limit', 'cursor'];
 const ROW_BYTES = 2 * 1024 * 1024;
@@ -21,23 +21,27 @@ function utc(value, label) {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) {
     const ms = Date.parse(value);
     const [, wall, fraction] = /^(.*?)(?:\.(\d{1,3}))?Z$/.exec(value);
-    if (Number.isFinite(ms) && new Date(ms).toISOString() === `${wall}.${(fraction ?? '').padEnd(3, '0')}Z`) return ms;
+    if (Number.isFinite(ms) && new Date(ms).toISOString() === `${wall}.${(fraction ?? '').padEnd(3, '0')}Z`)
+      return ms;
   }
   throw Error(`Invalid ${label}: expected a UTC ISO timestamp`);
 }
 
 function parseScope(filters) {
   keys(filters, FILTERS, 'outcome snapshot');
-  const { goalId, projectKey, from, to, limit = 100, cursor } = filters;
+  const {goalId, projectKey, from, to, limit = 100, cursor} = filters;
   if (goalId !== undefined) identifier(goalId, 'goalId');
   if (projectKey !== undefined && (typeof projectKey !== 'string' || !HASH.test(projectKey))) {
     throw Error('Invalid projectKey: expected the persisted project identity digest');
   }
   integer(limit, 'limit', 1, 500);
-  const start = utc(from, 'from'), end = utc(to, 'to');
-  if (start !== null && end !== null && start >= end) throw Error('Outcome time window requires from earlier than to');
+  const start = utc(from, 'from'),
+    end = utc(to, 'to');
+  if (start !== null && end !== null && start >= end)
+    throw Error('Outcome time window requires from earlier than to');
   const scope = {
-    goalId: goalId ?? null, projectKey: projectKey ?? null,
+    goalId: goalId ?? null,
+    projectKey: projectKey ?? null,
     from: start === null ? null : new Date(start).toISOString(),
     to: end === null ? null : new Date(end).toISOString(),
     windowField: 'task.createdAt',
@@ -51,41 +55,61 @@ function parseScope(filters) {
     }
     after = Number(match[2]);
   }
-  return { scope: { ...scope, limit, cursor: cursor ?? null }, start, end, cursorScope, after };
+  return {scope: {...scope, limit, cursor: cursor ?? null}, start, end, cursorScope, after};
 }
 
 function ensureSchema(db) {
   if (db.prepare('PRAGMA user_version').get().user_version !== 1) {
     throw Error('Unsupported outcome state schema: expected harness version 1');
   }
-  const tables = db.prepare(`SELECT name, sql FROM sqlite_schema
-    WHERE type='table' AND name IN ('records','events','requests')`).all();
+  const tables = db
+    .prepare(
+      `SELECT name, sql FROM sqlite_schema
+    WHERE type='table' AND name IN ('records','events','requests')`,
+    )
+    .all();
   if (tables.length !== 3 || tables.some(row => !/^CREATE TABLE\s/i.test(row.sql ?? ''))) {
     throw Error('Unsupported outcome state schema: missing harness records, events, or requests table');
   }
   // Historical v1 stores can lack these indexes. LIMIT alone would still
   // permit a full task sort or one full event scan per selected task.
   const index = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='index' AND tbl_name=? AND name=?");
-  if (!index.get('records', 'records_kind') &&
-      db.prepare('SELECT max(rowid) AS highWater FROM records').get().highWater > TASK_SCAN) {
-    throw Error('Large historical outcome state lacks the records_kind index; use the report on a current coordinator');
+  if (
+    !index.get('records', 'records_kind') &&
+    db.prepare('SELECT max(rowid) AS highWater FROM records').get().highWater > TASK_SCAN
+  ) {
+    throw Error(
+      'Large historical outcome state lacks the records_kind index; use the report on a current coordinator',
+    );
   }
-  if (!index.get('events', 'events_task_activity') &&
-      db.prepare('SELECT max(seq) AS highWater FROM events').get().highWater > TASK_SCAN) {
-    throw Error('Large historical outcome state lacks the events_task_activity index; use the report on a current coordinator');
+  if (
+    !index.get('events', 'events_task_activity') &&
+    db.prepare('SELECT max(seq) AS highWater FROM events').get().highWater > TASK_SCAN
+  ) {
+    throw Error(
+      'Large historical outcome state lacks the events_task_activity index; use the report on a current coordinator',
+    );
   }
 }
 
-function readSnapshot(db, { scope, start, end, cursorScope, after }) {
+function readSnapshot(db, {scope, start, end, cursorScope, after}) {
   ensureSchema(db);
   const generatedAt = new Date().toISOString();
-  const tasks = [], events = [], requests = [], evidence = [], diagnostics = [];
-  const goalCache = new Map(), selectedGoals = new Map(), evidenceKeys = new Map();
-  let bytes = 0, diagnosticCount = 0, resumeAfter = null;
+  const tasks = [],
+    events = [],
+    requests = [],
+    evidence = [],
+    diagnostics = [];
+  const goalCache = new Map(),
+    selectedGoals = new Map(),
+    evidenceKeys = new Map();
+  let bytes = 0,
+    diagnosticCount = 0,
+    resumeAfter = null;
 
   const note = (code, source, id = null) => {
     diagnosticCount++;
-    if (diagnostics.length < 100) diagnostics.push({ code, source, id });
+    if (diagnostics.length < 100) diagnostics.push({code, source, id});
   };
   const decode = (row, source, id) => {
     if (!Number.isSafeInteger(row.bytes) || row.bytes > ROW_BYTES || row.data === null) {
@@ -137,7 +161,8 @@ function readSnapshot(db, { scope, start, end, cursorScope, after }) {
   };
 
   if (scope.goalId) {
-    if (!db.prepare("SELECT 1 FROM records WHERE kind='goal' AND id=?").get(scope.goalId)) throw Error(`Unknown outcome goal ${scope.goalId}`);
+    if (!db.prepare("SELECT 1 FROM records WHERE kind='goal' AND id=?").get(scope.goalId))
+      throw Error(`Unknown outcome goal ${scope.goalId}`);
     const goal = goalFor(scope.goalId);
     if (goal && matchesProject(goal)) selectedGoals.set(goal.id, goal);
   }
@@ -147,7 +172,8 @@ function readSnapshot(db, { scope, start, end, cursorScope, after }) {
   let lastRow = after;
   let scanned = 0;
   for (const row of taskRows.iterate(after, TASK_SCAN + 1)) {
-    const exceedsBytes = bytes > SNAPSHOT_BYTES || row.bytes <= ROW_BYTES && bytes + row.bytes > SNAPSHOT_BYTES;
+    const exceedsBytes =
+      bytes > SNAPSHOT_BYTES || (row.bytes <= ROW_BYTES && bytes + row.bytes > SNAPSHOT_BYTES);
     if (++scanned > TASK_SCAN || exceedsBytes) {
       note(scanned > TASK_SCAN ? 'task_scan_limit' : 'snapshot_byte_limit', 'task');
       resumeAfter = lastRow;
@@ -155,7 +181,13 @@ function readSnapshot(db, { scope, start, end, cursorScope, after }) {
     }
     const task = decode(row, 'task', row.id);
     if (task) {
-      if (typeof task.id !== 'string' || task.id !== row.id || !RECORD_ID.test(task.id) || typeof task.goalId !== 'string' || !RECORD_ID.test(task.goalId)) {
+      if (
+        typeof task.id !== 'string' ||
+        task.id !== row.id ||
+        !RECORD_ID.test(task.id) ||
+        typeof task.goalId !== 'string' ||
+        !RECORD_ID.test(task.goalId)
+      ) {
         note('record_identity_mismatch', 'task', row.id);
       } else if (!scope.goalId || task.goalId === scope.goalId) {
         if ((start !== null || end !== null) && !Number.isSafeInteger(task.createdAt)) {
@@ -176,7 +208,13 @@ function readSnapshot(db, { scope, start, end, cursorScope, after }) {
     lastRow = row.rowid;
   }
 
-  const includePlanning = selectedGoals.has(scope.goalId) && start === null && end === null && !after && resumeAfter === null && !diagnosticCount;
+  const includePlanning =
+    selectedGoals.has(scope.goalId) &&
+    start === null &&
+    end === null &&
+    !after &&
+    resumeAfter === null &&
+    !diagnosticCount;
   const goals = [...selectedGoals.values()];
   const addEvidence = (kind, id) => {
     if (typeof id !== 'string' || !RECORD_ID.test(id)) return null;
@@ -184,7 +222,7 @@ function readSnapshot(db, { scope, start, end, cursorScope, after }) {
     if (!evidenceKeys.has(key)) {
       const data = load(kind, id);
       evidenceKeys.set(key, data);
-      if (data) evidence.push({ kind, id, data });
+      if (data) evidence.push({kind, id, data});
     }
     return evidenceKeys.get(key);
   };
@@ -201,13 +239,18 @@ function readSnapshot(db, { scope, start, end, cursorScope, after }) {
       commits.add(null);
     } else if (version < goal.version) {
       const history = addEvidence('goal_history', `${task.goalId}-${version}`);
-      commits.add(history?.goalId === task.goalId && history.version === version ? history.manifest?.project?.baseCommit : null);
+      commits.add(
+        history?.goalId === task.goalId && history.version === version
+          ? history.manifest?.project?.baseCommit
+          : null,
+      );
     }
     if (task.spec?.kind === 'research') {
       if (version > 1) addEvidence('goal_history', `${task.goalId}-${version - 1}`);
       addEvidence('reviewer', task.researchReviewAcceptance?.nativeReservationId);
       if (Array.isArray(task.researchReviewTickets)) {
-        for (const ticket of task.researchReviewTickets.slice(0, 2)) addEvidence('reviewer', ticket?.nativeReservationId);
+        for (const ticket of task.researchReviewTickets.slice(0, 2))
+          addEvidence('reviewer', ticket?.nativeReservationId);
       }
     }
   }
@@ -218,34 +261,44 @@ function readSnapshot(db, { scope, start, end, cursorScope, after }) {
     WHERE task_id=? AND type!='model.output' ORDER BY seq DESC LIMIT ?`);
   const requestRows = db.prepare(`SELECT id,task_id,key,kind,status,${boundedData} FROM requests
     WHERE task_id=? ORDER BY key LIMIT ?`);
-  let eventCount = 0, requestCount = 0;
+  let eventCount = 0,
+    requestCount = 0;
   const addEvent = (row, goalId) => {
     if (++eventCount > ACTIVITY_ROWS || bytes > SNAPSHOT_BYTES) return false;
     if (row.goal_id !== goalId) {
       note('event_goal_mismatch', 'events', row.seq);
       return true;
     }
-    const { bytes: _bytes, ...event } = row;
+    const {bytes: _bytes, ...event} = row;
     const data = decode(row, 'events', row.seq);
     // An unreadable latest receipt supersedes older evidence of the same kind.
-    events.push({ ...event, data });
+    events.push({...event, data});
     return true;
   };
   const addRequests = id => {
     for (const row of requestRows.iterate(id, ACTIVITY_ROWS - requestCount + 1)) {
       if (++requestCount > ACTIVITY_ROWS || bytes > SNAPSHOT_BYTES) return false;
-      const { bytes: _bytes, ...request } = row;
+      const {bytes: _bytes, ...request} = row;
       const data = decode(row, 'requests', row.id);
-      requests.push({ ...request, data: data && {
-        reservedAt: data.reservedAt, savedAt: data.savedAt,
-        startedAt: data.startedAt, requestOutcome: data.requestOutcome,
-        ...(data.providerBinding ? {providerBinding: data.providerBinding} : {}),
-        ...(data.routeHash ? {routeHash: data.routeHash} : {}),
-        error: typeof data.error === 'string' ? data.error.slice(0, 1000) : undefined,
-        result: data.result && { model: data.result.model, usage: data.result.usage,
-          ...(row.kind === 'apiReview' ? {requestedModel: data.result.requestedModel,
-            reportedModel: data.result.reportedModel} : {}) },
-      } });
+      requests.push({
+        ...request,
+        data: data && {
+          reservedAt: data.reservedAt,
+          savedAt: data.savedAt,
+          startedAt: data.startedAt,
+          requestOutcome: data.requestOutcome,
+          ...(data.providerBinding ? {providerBinding: data.providerBinding} : {}),
+          ...(data.routeHash ? {routeHash: data.routeHash} : {}),
+          error: typeof data.error === 'string' ? data.error.slice(0, 1000) : undefined,
+          result: data.result && {
+            model: data.result.model,
+            usage: data.result.usage,
+            ...(row.kind === 'apiReview'
+              ? {requestedModel: data.result.requestedModel, reportedModel: data.result.reportedModel}
+              : {}),
+          },
+        },
+      });
     }
     return true;
   };
@@ -263,9 +316,13 @@ function readSnapshot(db, { scope, start, end, cursorScope, after }) {
     const earliest = Math.max(0, latest - GOAL_EVENT_SCAN);
     if (earliest > 0) note('goal_event_scan_limit', 'events');
     const placeholders = goals.map(() => '?').join(',');
-    const rows = db.prepare(`SELECT seq,at,goal_id,task_id,type,${boundedData} FROM events
+    const rows = db
+      .prepare(
+        `SELECT seq,at,goal_id,task_id,type,${boundedData} FROM events
       WHERE seq>? AND task_id IS NULL AND goal_id IN (${placeholders}) AND type!='model.output'
-      ORDER BY seq LIMIT ?`).iterate(earliest, ...goals.map(goal => goal.id), ACTIVITY_ROWS - eventCount + 1);
+      ORDER BY seq LIMIT ?`,
+      )
+      .iterate(earliest, ...goals.map(goal => goal.id), ACTIVITY_ROWS - eventCount + 1);
     for (const row of rows) {
       if (!addEvent(row, row.goal_id)) {
         note('event_coverage_limit', 'events');
@@ -287,8 +344,11 @@ function readSnapshot(db, { scope, start, end, cursorScope, after }) {
   return {
     schemaVersion: 1,
     generatedAt,
-    sourceRevision: bytes <= SNAPSHOT_BYTES && commits.size === 1 && typeof commit === 'string' && COMMIT.test(commit) ? commit : null,
-    scope: { ...scope, planningRequestsIncluded: includePlanning },
+    sourceRevision:
+      bytes <= SNAPSHOT_BYTES && commits.size === 1 && typeof commit === 'string' && COMMIT.test(commit)
+        ? commit
+        : null,
+    scope: {...scope, planningRequestsIncluded: includePlanning},
     coverage: {
       complete: !after && resumeAfter === null && diagnosticCount === 0,
       nextCursor,
@@ -307,14 +367,16 @@ function readSnapshot(db, { scope, start, end, cursorScope, after }) {
 /** The Coordinator owns this connection. Use a deferred read transaction only. */
 export function readOutcomeSnapshotFromDatabase(db, filters = {}) {
   const options = parseScope(filters);
-  if (db.isTransaction) throw Error('Outcome database is busy with an existing transaction; retry the report');
+  if (db.isTransaction)
+    throw Error('Outcome database is busy with an existing transaction; retry the report');
   let begun = false;
   try {
     db.exec('BEGIN DEFERRED');
     begun = true;
     return readSnapshot(db, options);
   } catch (error) {
-    if ([5, 6].includes(error.errcode & 255)) throw Error('Outcome database is busy or locked; retry the report');
+    if ([5, 6].includes(error.errcode & 255))
+      throw Error('Outcome database is busy or locked; retry the report');
     throw error;
   } finally {
     if (begun) db.exec('ROLLBACK');
@@ -323,21 +385,28 @@ export function readOutcomeSnapshotFromDatabase(db, filters = {}) {
 
 function quiescentDatabase(root) {
   const database = path.join(root, 'harness.sqlite3');
-  const stat = lstatSync(database, { bigint: true, throwIfNoEntry: false });
+  const stat = lstatSync(database, {bigint: true, throwIfNoEntry: false});
   if (!stat) throw Error('Missing outcome database harness.sqlite3 at the selected state root');
   if (!stat.isFile()) throw Error('Unsafe outcome database: harness.sqlite3 must be a regular file');
   for (const suffix of ['-wal', '-shm', '-journal']) {
-    if (lstatSync(database + suffix, { throwIfNoEntry: false })) {
-      throw Error('Outcome database has active or retained WAL/journal sidecars; use the coordinator report or a checkpointed state root');
+    if (lstatSync(database + suffix, {throwIfNoEntry: false})) {
+      throw Error(
+        'Outcome database has active or retained WAL/journal sidecars; use the coordinator report or a checkpointed state root',
+      );
     }
   }
-  return { database, stamp: [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':') };
+  return {database, stamp: [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':')};
 }
 
 export function readOutcomeSnapshot(input) {
   keys(input, ['stateRoot', ...FILTERS], 'outcome snapshot');
-  const { stateRoot, ...filters } = input;
-  if (typeof stateRoot !== 'string' || !path.isAbsolute(stateRoot) || stateRoot.length > 4096 || /[\x00-\x1f\x7f]/.test(stateRoot)) {
+  const {stateRoot, ...filters} = input;
+  if (
+    typeof stateRoot !== 'string' ||
+    !path.isAbsolute(stateRoot) ||
+    stateRoot.length > 4096 ||
+    /[\x00-\x1f\x7f]/.test(stateRoot)
+  ) {
     throw Error('Outcome state root must be an explicit absolute directory path');
   }
   let root;
@@ -348,19 +417,20 @@ export function readOutcomeSnapshot(input) {
     throw error;
   }
   if (!lstatSync(root).isDirectory()) throw Error('Outcome state root must be a directory');
-  const { database, stamp } = quiescentDatabase(root);
+  const {database, stamp} = quiescentDatabase(root);
   // A regular read-only SQLite connection can create WAL/SHM files or update
   // reader marks. Immutable mode leaves the original files untouched. Accept
   // it only for checkpointed data, and reject observed concurrent changes.
   const url = pathToFileURL(database);
   url.searchParams.set('immutable', '1');
-  const db = new DatabaseSync(url, { readOnly: true });
+  const db = new DatabaseSync(url, {readOnly: true});
   let snapshot;
   try {
     snapshot = readOutcomeSnapshotFromDatabase(db, filters);
   } finally {
     db.close();
   }
-  if (quiescentDatabase(root).stamp !== stamp) throw Error('Outcome database changed during the report; retry against a checkpointed state root');
+  if (quiescentDatabase(root).stamp !== stamp)
+    throw Error('Outcome database changed during the report; retry against a checkpointed state root');
   return snapshot;
 }

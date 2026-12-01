@@ -10,10 +10,11 @@ import {Dispatcher} from '../src/harness/tools.mjs';
 import {createOutcomeDemo} from '../src/harness/outcomes/demo.mjs';
 
 const script = fileURLToPath(new URL('../scripts/mosaic-outcomes.mjs', import.meta.url));
-const run = (...args) => execFileSync(process.execPath, [script, ...args], {
-  encoding: 'utf8',
-  env: {...process.env, NODE_NO_WARNINGS: '1'},
-});
+const run = (...args) =>
+  execFileSync(process.execPath, [script, ...args], {
+    encoding: 'utf8',
+    env: {...process.env, NODE_NO_WARNINGS: '1'},
+  });
 
 function temp(t) {
   const root = mkdtempSync(path.join(tmpdir(), 'mosaic-outcomes-public-'));
@@ -23,7 +24,9 @@ function temp(t) {
 
 test('CLI requires explicit state and leaves a missing state root absent', t => {
   const root = temp(t);
-  const missing = spawnSync(process.execPath, [script, 'report', '--state-root', path.join(root, 'absent')], {encoding: 'utf8'});
+  const missing = spawnSync(process.execPath, [script, 'report', '--state-root', path.join(root, 'absent')], {
+    encoding: 'utf8',
+  });
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /state|database/i);
   assert.deepEqual(readdirSync(root), []);
@@ -73,7 +76,11 @@ test('CLI report reads a closed fixture and the Dispatcher agrees over its live 
   assert.equal(page.counts.tasks, 1);
   assert.equal(page.coverage.complete, false);
   assert.ok(page.coverage.nextCursor);
-  const continuation = await dispatcher.invoke('outcomes_report', {goalId, limit: 2, cursor: page.coverage.nextCursor});
+  const continuation = await dispatcher.invoke('outcomes_report', {
+    goalId,
+    limit: 2,
+    cursor: page.coverage.nextCursor,
+  });
   assert.equal(continuation.counts.tasks, 2);
   assert.equal(continuation.coverage.complete, false);
   assert.equal(continuation.coverage.nextCursor, null);
@@ -84,7 +91,8 @@ test('a later unreadable integration event prevents acceptance by an older recei
   const c = new Coordinator({root: stateRoot});
   try {
     const integrated = c.store.all('task').find(task => task.status === 'accepted');
-    c.store.db.prepare("INSERT INTO events(at,goal_id,task_id,type,data) VALUES(?,?,?,'task.integrated',?)")
+    c.store.db
+      .prepare("INSERT INTO events(at,goal_id,task_id,type,data) VALUES(?,?,?,'task.integrated',?)")
       .run(Date.now(), goalId, integrated.id, '{');
   } finally {
     c.close();
@@ -100,15 +108,27 @@ test('a later unreadable integration event prevents acceptance by an older recei
 test('an interrupted live fixture reports uncertainty for a reservation with no saved request link', async t => {
   const c = new Coordinator({root: temp(t)});
   t.after(() => c.close());
-  const goal = c.prepareGoal({
-    submissionId: 'interrupt-goal', objective: 'Observe interruption', acceptance: ['Track the reservation'],
-    mode: 'collaborative', environment: 'fixture',
-  }, 'prepare');
+  const goal = c.prepareGoal(
+    {
+      submissionId: 'interrupt-goal',
+      objective: 'Observe interruption',
+      acceptance: ['Track the reservation'],
+      mode: 'collaborative',
+      environment: 'fixture',
+    },
+    'prepare',
+  );
   c.activateGoal({goalId: goal.id, hash: goal.hash}, 'activate');
-  const task = c.submitTask({
-    goalId: goal.id, submissionId: 'interrupted', kind: 'consult',
-    objective: 'Answer a fixture question', acceptance: ['Give a short answer'],
-  }, 'submit');
+  const task = c.submitTask(
+    {
+      goalId: goal.id,
+      submissionId: 'interrupted',
+      kind: 'consult',
+      objective: 'Answer a fixture question',
+      acceptance: ['Give a short answer'],
+    },
+    'submit',
+  );
   assert.equal(c.claimNext('worker').id, task.id);
   const request = c.reserve(task.id, {key: 'consult-1', kind: 'model'}, 'worker');
   c.interruptWorker();

@@ -32,20 +32,30 @@ function hasDuplicateMembers(source, value) {
 function deliveryRecords(db) {
   const byId = db.prepare('SELECT id,data,rowid AS position FROM records WHERE kind=? AND id=?');
 
-
   function decode(row, kind, matches) {
     if (typeof row?.data !== 'string') return null;
     let value;
-    try { value = JSON.parse(row.data); }
-    catch (error) { if (error instanceof SyntaxError) return null; throw error; }
+    try {
+      value = JSON.parse(row.data);
+    } catch (error) {
+      if (error instanceof SyntaxError) return null;
+      throw error;
+    }
     if (value?.id !== row.id) return null;
-    if (kind === 'goal' && (!value.manifest || typeof value.manifest !== 'object' || Array.isArray(value.manifest))) return null;
-    if (kind === 'task' && (typeof value.goalId !== 'string' || typeof value.spec?.kind !== 'string')) return null;
+    if (
+      kind === 'goal' &&
+      (!value.manifest || typeof value.manifest !== 'object' || Array.isArray(value.manifest))
+    )
+      return null;
+    if (kind === 'task' && (typeof value.goalId !== 'string' || typeof value.spec?.kind !== 'string'))
+      return null;
     if (!matches(value)) return null;
     try {
       identifier(value.id);
       if (kind === 'task') identifier(value.goalId);
-    } catch { return null; }
+    } catch {
+      return null;
+    }
     if (hasDuplicateMembers(row.data, value)) return null;
     return value;
   }
@@ -53,7 +63,7 @@ function deliveryRecords(db) {
   function entry(kind, id, matches = () => true) {
     const row = byId.get(kind, id);
     const value = decode(row, kind, matches);
-    return value ? {position:row.position, value} : null;
+    return value ? {position: row.position, value} : null;
   }
 
   function one(kind, id) {
@@ -63,17 +73,22 @@ function deliveryRecords(db) {
   }
 
   function* matching(kind, matches, {before, newest = false, positioned = false} = {}) {
-    const statement = db.prepare('SELECT id,data,rowid AS position FROM records WHERE kind=?' +
-      (before === undefined ? '' : ' AND rowid<?') + ' ORDER BY rowid ' + (newest ? 'DESC' : 'ASC'));
+    const statement = db.prepare(
+      'SELECT id,data,rowid AS position FROM records WHERE kind=?' +
+        (before === undefined ? '' : ' AND rowid<?') +
+        ' ORDER BY rowid ' +
+        (newest ? 'DESC' : 'ASC'),
+    );
     for (const row of statement.iterate(kind, ...(before === undefined ? [] : [before]))) {
       const value = decode(row, kind, matches);
-      if (value) yield positioned ? {position:row.position, value} : value;
+      if (value) yield positioned ? {position: row.position, value} : value;
     }
   }
 
   function cursor(id, matches) {
     const row = byId.get('task', id);
-    if (!decode(row, 'task', matches)) throw Error('The result cursor does not identify a delivery in this project.');
+    if (!decode(row, 'task', matches))
+      throw Error('The result cursor does not identify a delivery in this project.');
     return row.position;
   }
 
@@ -84,71 +99,127 @@ export function withDeliveryRecords(db, read) {
   // Keep project, task, and cursor identities in one read snapshot, including across external writers.
   const ownsSnapshot = !db.isTransaction;
   if (ownsSnapshot) db.exec('BEGIN DEFERRED');
-  try { return read(deliveryRecords(db)); }
-  finally { if (ownsSnapshot) db.exec('ROLLBACK'); }
+  try {
+    return read(deliveryRecords(db));
+  } finally {
+    if (ownsSnapshot) db.exec('ROLLBACK');
+  }
 }
 
 export function currentSavedTask(goal, task) {
-  return goal?.status === 'active' && Number.isSafeInteger(goal.version) && goal.version > 0 &&
-    task.goalId === goal.id && task.goalVersion === goal.version;
+  return (
+    goal?.status === 'active' &&
+    Number.isSafeInteger(goal.version) &&
+    goal.version > 0 &&
+    task.goalId === goal.id &&
+    task.goalVersion === goal.version
+  );
 }
 
 export function currentSavedReview(goal, task) {
-  return currentSavedTask(goal, task) &&
-    (task.status === 'awaiting_review' || task.status === 'awaiting_legacy_review');
+  return (
+    currentSavedTask(goal, task) &&
+    (task.status === 'awaiting_review' || task.status === 'awaiting_legacy_review')
+  );
 }
 
 export function savedReviewAssignment(goal, task) {
-  if (task.status === 'awaiting_legacy_review') return {assignedTo:'legacy'};
+  if (task.status === 'awaiting_legacy_review') return {assignedTo: 'legacy'};
   const policy = goal.manifest.reviewPolicy;
-  if (policy?.source === 'host' && ['codex','claude-code','cursor','antigravity'].includes(policy.hostId)) {
-    return {assignedTo:policy.hostId};
+  if (
+    policy?.source === 'host' &&
+    ['codex', 'claude-code', 'cursor', 'antigravity'].includes(policy.hostId)
+  ) {
+    return {assignedTo: policy.hostId};
   }
   if (policy?.source === 'api') {
     const provider = policy.reviewer;
-    if (typeof provider?.id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/u.test(provider.id) &&
-        typeof provider.revision === 'string' && provider.revision.length > 0 && provider.revision.length <= 80 &&
-        !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(provider.revision)) {
-      return {assignedTo:'api',providerId:provider.id,providerRevision:provider.revision};
+    if (
+      typeof provider?.id === 'string' &&
+      /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/u.test(provider.id) &&
+      typeof provider.revision === 'string' &&
+      provider.revision.length > 0 &&
+      provider.revision.length <= 80 &&
+      !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(provider.revision)
+    ) {
+      return {assignedTo: 'api', providerId: provider.id, providerRevision: provider.revision};
     }
-    return {assignedTo:'api'};
+    return {assignedTo: 'api'};
   }
-  if (policy == null && goal.manifest.mode?.review === 'operator') return {assignedTo:'codex'};
-  return {assignedTo:null};
+  if (policy == null && goal.manifest.mode?.review === 'operator') return {assignedTo: 'codex'};
+  return {assignedTo: null};
 }
 
-export function savedCommit(task){
- const commit=task.integration?.commit;
- return typeof commit==='string' && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/iu.test(commit) && !/^0+$/u.test(commit)?commit:null;
+export function savedCommit(task) {
+  const commit = task.integration?.commit;
+  return typeof commit === 'string' &&
+    /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/iu.test(commit) &&
+    !/^0+$/u.test(commit)
+    ? commit
+    : null;
 }
 
 // Validate the saved literal branch spelling without resolving HEAD or running Git in a historical checkout.
-function savedBranch(name){
- if(typeof name!=='string'||!name.isWellFormed()||name==='HEAD'||name.startsWith('-')||name.endsWith('.')||
-    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name)||name.includes('..')||name.includes('@{')||/[\x00-\x20\x7f~^:?*\[\\]/u.test(name))return null;
- return name.split('/').every(part=>part && !part.startsWith('.') && !part.endsWith('.lock'))?name:null;
+function savedBranch(name) {
+  if (
+    typeof name !== 'string' ||
+    !name.isWellFormed() ||
+    name === 'HEAD' ||
+    name.startsWith('-') ||
+    name.endsWith('.') ||
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) ||
+    name.includes('..') ||
+    name.includes('@{') ||
+    /[\x00-\x20\x7f~^:?*\[\\]/u.test(name)
+  )
+    return null;
+  return name.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'))
+    ? name
+    : null;
 }
 
-export function savedDelivery(goal,task){
- const receipt=task.integration,commit=savedCommit(task);
- if(task.status!=='accepted'||task.spec?.kind!=='coding'||!commit)return null;
- // Earlier releases stored the destination on the goal; match its registered checkout.
- const matchingCheckout=typeof receipt.worktree==='string' && receipt.worktree.length>0 && receipt.worktree===goal?.integration?.worktree;
- const branch=Object.hasOwn(receipt,'branch')?receipt.branch:(matchingCheckout?goal.integration.branch:null);
- return {branch:savedBranch(branch),commit};
+export function savedDelivery(goal, task) {
+  const receipt = task.integration,
+    commit = savedCommit(task);
+  if (task.status !== 'accepted' || task.spec?.kind !== 'coding' || !commit) return null;
+  // Earlier releases stored the destination on the goal; match its registered checkout.
+  const matchingCheckout =
+    typeof receipt.worktree === 'string' &&
+    receipt.worktree.length > 0 &&
+    receipt.worktree === goal?.integration?.worktree;
+  const branch = Object.hasOwn(receipt, 'branch')
+    ? receipt.branch
+    : matchingCheckout
+      ? goal.integration.branch
+      : null;
+  return {branch: savedBranch(branch), commit};
 }
 
 export function hasDeliveryProject(goal) {
   const repo = goal.manifest?.project?.repo;
-  if (typeof repo !== 'string' || !path.isAbsolute(repo) || path.resolve(repo) !== repo || /[\x00-\x1f\x7f]/u.test(repo)) return false;
+  if (
+    typeof repo !== 'string' ||
+    !path.isAbsolute(repo) ||
+    path.resolve(repo) !== repo ||
+    /[\x00-\x1f\x7f]/u.test(repo)
+  )
+    return false;
   // An archived checkout can disappear. Verify the deepest existing ancestor so a
   // surviving alias cannot attribute its saved delivery to a different canonical path.
   let current = repo;
   for (;;) {
-    try { return realpathSync.native(current) === current && statSync(current).isDirectory(); }
-    catch (error) { if (error.code !== 'ENOENT') return false; }
-    try { lstatSync(current); return false; }  // A dangling symlink is not an absent checkout.
-    catch (error) { if (error.code !== 'ENOENT') return false; }
+    try {
+      return realpathSync.native(current) === current && statSync(current).isDirectory();
+    } catch (error) {
+      if (error.code !== 'ENOENT') return false;
+    }
+    try {
+      lstatSync(current);
+      return false;
+    } catch (error) {
+      // A dangling symlink is not an absent checkout.
+      if (error.code !== 'ENOENT') return false;
+    }
     const parent = path.dirname(current);
     if (parent === current) return false;
     current = parent;
@@ -168,7 +239,14 @@ export function goalDeliveryResult(db, id) {
     }
     // Finalization also stores each original integration in a hashed audit receipt.
     // This customer view exposes validated current results; goal_get retains the original receipt.
-    return {id:goal.id, status:goal.status, hash:goal.hash, version:goal.version,
-      deadline:goal.deadline, manifest:goal.manifest, tasks};
+    return {
+      id: goal.id,
+      status: goal.status,
+      hash: goal.hash,
+      version: goal.version,
+      deadline: goal.deadline,
+      manifest: goal.manifest,
+      tasks,
+    };
   });
 }

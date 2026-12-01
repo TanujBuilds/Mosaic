@@ -12,13 +12,18 @@ const fields = {
   criterionId: {type: 'string', pattern: criterionIdPattern.source, maxLength: MAX_ID},
   description: {type: 'string', pattern: '\\S', maxLength: MAX_DESCRIPTION},
   checkIds: {
-    type: 'array', minItems: 1, maxItems: MAX_CHECKS_PER_CRITERION, uniqueItems: true,
+    type: 'array',
+    minItems: 1,
+    maxItems: MAX_CHECKS_PER_CRITERION,
+    uniqueItems: true,
     items: {type: 'string', pattern: checkIdPattern, maxLength: MAX_ID},
   },
 };
 
 export const behavioralChecksSchema = {
-  type: 'array', minItems: 1, maxItems: MAX_CRITERIA,
+  type: 'array',
+  minItems: 1,
+  maxItems: MAX_CRITERIA,
   items: {type: 'object', additionalProperties: false, required: Object.keys(fields), properties: fields},
 };
 
@@ -42,7 +47,8 @@ export function normalizeBehavioralChecks(raw, checks) {
     if (!Array.isArray(checkIds) || !checkIds.length || checkIds.length > MAX_CHECKS_PER_CRITERION) {
       throw Error('Invalid behavioral checkIds for ' + criterionId);
     }
-    if (new Set(checkIds).size !== checkIds.length) throw Error('Duplicate behavioral check ID for ' + criterionId);
+    if (new Set(checkIds).size !== checkIds.length)
+      throw Error('Duplicate behavioral check ID for ' + criterionId);
     for (const id of checkIds) {
       text(id, 'behavioral check ID', MAX_ID);
       if (!known.has(id)) throw Error('Unknown behavioral check ID ' + id);
@@ -56,11 +62,13 @@ export async function readBehavioralFileModes(workspace, files) {
   const paths = [...files];
   const modes = new Map();
   for (let start = 0; start < paths.length; start += FILE_MODE_BATCH) {
-    const entries = await Promise.all(paths.slice(start, start + FILE_MODE_BATCH).map(async file => {
-      const stat = await lstat(await workspace.file(file));
-      if (!stat.isFile()) throw Error('Expected a regular file in the behavioral snapshot: ' + file);
-      return [file, stat.mode & 0o100 ? '100755' : '100644'];
-    }));
+    const entries = await Promise.all(
+      paths.slice(start, start + FILE_MODE_BATCH).map(async file => {
+        const stat = await lstat(await workspace.file(file));
+        if (!stat.isFile()) throw Error('Expected a regular file in the behavioral snapshot: ' + file);
+        return [file, stat.mode & 0o100 ? '100755' : '100644'];
+      }),
+    );
     for (const [file, mode] of entries) modes.set(file, mode);
   }
   return modes;
@@ -73,7 +81,9 @@ export function behavioralModeHash(modes) {
 function passedReceipt(receipt, check) {
   if (receipt.passed !== true || receipt.code !== 0 || receipt.stopped) return false;
   const artifactCount = check.screenshots?.length ?? 0;
-  return !artifactCount || (Array.isArray(receipt.screenshots) && receipt.screenshots.length === artifactCount);
+  return (
+    !artifactCount || (Array.isArray(receipt.screenshots) && receipt.screenshots.length === artifactCount)
+  );
 }
 
 // Call with receipts from one coordinator check run and the snapshot verified
@@ -94,11 +104,16 @@ export function deriveBehavioralEvidence(project, {checks = [], checkIds, snapsh
     snapshotHash,
     ...(executableModesHash === undefined ? {} : {executableModesHash}),
     criteria: project.behavioralChecks.map(criterion => {
-      const checks = criterion.checkIds.map(id => applicable.has(id)
-        ? {id, status: snapshotHash ? outcomes.get(id) ?? 'not_run' : 'not_run'}
-        : {id, status: 'not_run', reason: 'not_due'});
-      const status = checks.some(check => check.status === 'failed') ? 'failed'
-        : checks.every(check => check.status === 'passed') ? 'passed' : 'not_run';
+      const checks = criterion.checkIds.map(id =>
+        applicable.has(id)
+          ? {id, status: snapshotHash ? (outcomes.get(id) ?? 'not_run') : 'not_run'}
+          : {id, status: 'not_run', reason: 'not_due'},
+      );
+      const status = checks.some(check => check.status === 'failed')
+        ? 'failed'
+        : checks.every(check => check.status === 'passed')
+          ? 'passed'
+          : 'not_run';
       return {...criterion, checkIds: [...criterion.checkIds], checks, status};
     }),
   };

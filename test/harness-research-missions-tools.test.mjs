@@ -10,9 +10,14 @@ import {fixture, policy} from '../test-support/research-review-binding.mjs';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
 async function missionFixture(t, changeReport = () => {}) {
-  const f = await fixture(t, {environment: 'fixture', researchPolicy: {
-    ...policy, repairContextVersion: 1, correctionStrategy: 'targeted_v1'
-  }});
+  const f = await fixture(t, {
+    environment: 'fixture',
+    researchPolicy: {
+      ...policy,
+      repairContextVersion: 1,
+      correctionStrategy: 'targeted_v1',
+    },
+  });
   const {canonical, descriptor} = f.packet;
   const report = JSON.parse(canonical.report);
   const sources = JSON.parse(canonical.sources);
@@ -26,9 +31,13 @@ async function missionFixture(t, changeReport = () => {}) {
   canonical.sources = JSON.stringify(sources);
   descriptor.reportSha256 = sha(canonical.report);
   descriptor.sourcesSha256 = sha(canonical.sources);
-  descriptor.units = ['title', ...report.claims.map(claim => 'claims:' + claim.id),
-    ...['summary','comparisons','recommendations','contradictions','unanswered']
-      .flatMap(section => Array.isArray(report[section]) ? report[section].map((_, i) => section + ':' + i) : [])];
+  descriptor.units = [
+    'title',
+    ...report.claims.map(claim => 'claims:' + claim.id),
+    ...['summary', 'comparisons', 'recommendations', 'contradictions', 'unanswered'].flatMap(section =>
+      Array.isArray(report[section]) ? report[section].map((_, i) => section + ':' + i) : [],
+    ),
+  ];
   delete descriptor.candidateHash;
   descriptor.candidateHash = digest(descriptor);
   f.c.store.tx(() => {
@@ -46,9 +55,15 @@ const inspect = (d, f, fields = {}) => d.invoke('research_mission_inspect', {tas
 test('public mission preparation is metadata only and checks exact goal authority and replay', async t => {
   const f = await missionFixture(t);
   const d = new Dispatcher({c: f.c, worker: f.w});
-  const brief = {question: 'Fixture', scope: 'Two local examples', outputShape: 'Comparison', asOf: '2026-11-10'};
+  const brief = {
+    question: 'Fixture',
+    scope: 'Two local examples',
+    outputShape: 'Comparison',
+    asOf: '2026-11-10',
+  };
   const input = {goalId: f.g.id, expectedGoalHash: f.g.hash, brief, idempotencyKey: 'mission-draft'};
-  const before = f.c.store.all('task'), calls = f.calls.length;
+  const before = f.c.store.all('task'),
+    calls = f.calls.length;
   const draft = await d.invoke('research_mission_prepare', input);
   assert.equal(draft.status, 'drafted');
   assert.equal(draft.taskId, null);
@@ -56,48 +71,79 @@ test('public mission preparation is metadata only and checks exact goal authorit
   assert.deepEqual(f.c.store.all('task'), before);
   const view = await inspect(d, f);
   assert.equal(view.missionId, f.task.id);
-  assert.deepEqual(view.requestedBrief, {draftId:draft.missionId, ...brief});
-  await assert.rejects(d.invoke('research_mission_prepare', {...input, brief: {...brief, scope: 'Other'}}), /conflict/i);
-  await assert.rejects(d.invoke('research_mission_prepare', {...input, expectedGoalHash: 'a'.repeat(64), idempotencyKey: 'other'}), /goal hash/i);
+  assert.deepEqual(view.requestedBrief, {draftId: draft.missionId, ...brief});
+  await assert.rejects(
+    d.invoke('research_mission_prepare', {...input, brief: {...brief, scope: 'Other'}}),
+    /conflict/i,
+  );
+  await assert.rejects(
+    d.invoke('research_mission_prepare', {
+      ...input,
+      expectedGoalHash: 'a'.repeat(64),
+      idempotencyKey: 'other',
+    }),
+    /goal hash/i,
+  );
   assert.equal(f.calls.length, calls);
 });
 
 test('the beta catalog omits all research tools, including mission presentation', async t => {
   const f = await missionFixture(t);
-  const d = new Dispatcher({c:f.c, worker:f.w, config:{beta:true}});
-  assert.deepEqual(d.tools().filter(tool => tool.name.startsWith('research_')), []);
+  const d = new Dispatcher({c: f.c, worker: f.w, config: {beta: true}});
+  assert.deepEqual(
+    d.tools().filter(tool => tool.name.startsWith('research_')),
+    [],
+  );
 });
 
 test('a later prepared draft cannot reidentify or rescope a collected accepted task', async t => {
   const f = await missionFixture(t);
-  const d = new Dispatcher({c:f.c, worker:f.w});
+  const d = new Dispatcher({c: f.c, worker: f.w});
   await f.accept();
   await f.collect();
   const before = await inspect(d, f);
-  const brief = {question:'Fixture', scope:'Outside the approved source scope', outputShape:'New format', asOf:'2099-01-01'};
-  const draft = await d.invoke('research_mission_prepare',
-    {goalId:f.g.id, expectedGoalHash:f.g.hash, brief, idempotencyKey:'later-draft'});
+  const brief = {
+    question: 'Fixture',
+    scope: 'Outside the approved source scope',
+    outputShape: 'New format',
+    asOf: '2099-01-01',
+  };
+  const draft = await d.invoke('research_mission_prepare', {
+    goalId: f.g.id,
+    expectedGoalHash: f.g.hash,
+    brief,
+    idempotencyKey: 'later-draft',
+  });
   const after = await inspect(d, f);
-  for (const field of ['missionId','question','status','reportHash','asOf','approvedSourceScope']) {
+  for (const field of ['missionId', 'question', 'status', 'reportHash', 'asOf', 'approvedSourceScope']) {
     assert.deepEqual(after[field], before[field], field);
   }
   assert.equal(after.missionId, f.task.id);
   assert.equal(after.asOf, null);
   assert.match(after.asOfReason, /canonical report/i);
-  assert.deepEqual(after.requestedBrief, {draftId:draft.missionId, ...brief});
+  assert.deepEqual(after.requestedBrief, {draftId: draft.missionId, ...brief});
 
-  const second = f.c.submitTask({goalId:f.g.id, submissionId:'same-question', kind:'research', objective:brief.question,
-    acceptance:['Reviewed']}, 'same-question');
-  assert.equal((await inspect(d, {task:second})).missionId, second.id);
+  const second = f.c.submitTask(
+    {
+      goalId: f.g.id,
+      submissionId: 'same-question',
+      kind: 'research',
+      objective: brief.question,
+      acceptance: ['Reviewed'],
+    },
+    'same-question',
+  );
+  assert.equal((await inspect(d, {task: second})).missionId, second.id);
 
-  const markdown = (await d.invoke('research_mission_export', {taskId:f.task.id, format:'markdown'})).content;
+  const markdown = (await d.invoke('research_mission_export', {taskId: f.task.id, format: 'markdown'}))
+    .content;
   assert.match(markdown, /Requested brief metadata/);
   assert.match(markdown, /Requested as of · 2099-01-01/);
 });
 
 test('an exact accepted review acknowledgment awaits collection without granting reviewed support', async t => {
   const f = await missionFixture(t);
-  const d = new Dispatcher({c:f.c, worker:f.w});
+  const d = new Dispatcher({c: f.c, worker: f.w});
   await f.accept();
   const queued = await inspect(d, f);
   assert.equal(queued.sourceStatus, 'queued');
@@ -116,7 +162,7 @@ test('an exact accepted review acknowledgment awaits collection without granting
 
 test('an accepted acknowledgment is hidden when its local reviewer reservation disappears', async t => {
   const f = await missionFixture(t);
-  const d = new Dispatcher({c:f.c, worker:f.w});
+  const d = new Dispatcher({c: f.c, worker: f.w});
   await f.accept();
   assert.equal((await inspect(d, f)).review.state, 'acknowledged');
   f.c.store.db.prepare("DELETE FROM records WHERE kind = 'reviewer'").run();
@@ -133,7 +179,13 @@ test('public inspection and exports reject paths, extra fields and oversized pag
   assert.equal(view.status, 'awaiting_review');
   assert.ok(view.pagination.nextOffset > 0);
   assert.ok(view.artifacts.some(a => a.name === 'proposal.json' && /^[a-f0-9]{64}$/.test(a.id)));
-  for (const input of [{path: '/etc/passwd'}, {taskId: '../x'}, {candidateHash: '/etc/passwd'}, {limit: 21}, {authority: {decision: 'accept'}}]) {
+  for (const input of [
+    {path: '/etc/passwd'},
+    {taskId: '../x'},
+    {candidateHash: '/etc/passwd'},
+    {limit: 21},
+    {authority: {decision: 'accept'}},
+  ]) {
     await assert.rejects(inspect(d, f, input));
   }
   await assert.rejects(inspect(d, f, {candidateHash: 'a'.repeat(64)}), /unknown candidate/i);
@@ -149,7 +201,11 @@ test('accepted projection is invalidated by changed report bytes and missing loc
   const f = await missionFixture(t);
   const d = new Dispatcher({c: f.c, worker: f.w});
   await f.accept();
-  assert.notEqual((await inspect(d, f)).status, 'accepted', 'review acknowledgement alone is not a collected result');
+  assert.notEqual(
+    (await inspect(d, f)).status,
+    'accepted',
+    'review acknowledgement alone is not a collected result',
+  );
   await f.collect();
   const task = f.c.getTask(f.task.id);
   assert.equal(task.status, 'accepted');
@@ -171,8 +227,21 @@ test('an acknowledged revision keeps the original candidate visibly disputed', a
   });
   const d = new Dispatcher({c: f.c, worker: f.w});
   const ticket = await f.reserve();
-  const input = {...f.input(), action: 'submit', ticketId: ticket.id, decision: 'revise', coverage: ['comparisons:0'],
-    findings: [{unit: 'comparisons:0', code: 'lost_condition', message: 'Only persisted entries are retained.', evidence: []}]};
+  const input = {
+    ...f.input(),
+    action: 'submit',
+    ticketId: ticket.id,
+    decision: 'revise',
+    coverage: ['comparisons:0'],
+    findings: [
+      {
+        unit: 'comparisons:0',
+        code: 'lost_condition',
+        message: 'Only persisted entries are retained.',
+        evidence: [],
+      },
+    ],
+  };
   await f.a.review(input, 'revise');
   const view = await inspect(d, f);
   assert.equal(view.status, 'revision_needed');
@@ -211,13 +280,13 @@ test('a malformed contradiction section leaves readable sections and the origina
 
 test('repeated mission reads leave saved artifact catalog rows and the store revision unchanged', async t => {
   const f = await missionFixture(t);
-  const d = new Dispatcher({c:f.c, worker:f.w});
+  const d = new Dispatcher({c: f.c, worker: f.w});
 
   const proposal = await inspect(d, f);
   assert.ok(proposal.artifacts.some(artifact => artifact.name === 'proposal.json'));
   const proposalRevision = f.c.store.revision();
   await inspect(d, f);
-  await d.invoke('research_mission_export', {taskId:f.task.id, format:'markdown'});
+  await d.invoke('research_mission_export', {taskId: f.task.id, format: 'markdown'});
   assert.equal(f.c.store.revision(), proposalRevision, 'registered proposal reads are read-only');
 
   await f.accept();
@@ -226,6 +295,6 @@ test('repeated mission reads leave saved artifact catalog rows and the store rev
   assert.ok(collection.artifacts.some(artifact => artifact.name === 'claims.json'));
   const collectionRevision = f.c.store.revision();
   await inspect(d, f);
-  await d.invoke('research_mission_export', {taskId:f.task.id, format:'json'});
+  await d.invoke('research_mission_export', {taskId: f.task.id, format: 'json'});
   assert.equal(f.c.store.revision(), collectionRevision, 'registered collection reads are read-only');
 });

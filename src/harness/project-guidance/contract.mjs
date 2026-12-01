@@ -1,5 +1,5 @@
-import { digest, keys, text } from '../contracts.mjs';
-import { matches, relativePath, secretPath } from '../../project/contracts.mjs';
+import {digest, keys, text} from '../contracts.mjs';
+import {matches, relativePath, secretPath} from '../../project/contracts.mjs';
 
 export const PROJECT_CHECK_GUIDANCE = 'project_check_guidance';
 export const checkDefinitionHash = check => digest(check);
@@ -40,7 +40,7 @@ export function checkDefinitionsMatch(recipe, project) {
   });
 }
 
-export function validateProjectCheckGuidance({ parameters, goal, sourceEvidence }) {
+export function validateProjectCheckGuidance({parameters, goal, sourceEvidence}) {
   keys(parameters, ['checkIds', 'checkDefinitionHashes', 'relatedPaths', 'whenTerms'], 'guidance parameters');
   const project = goal.manifest.project;
   if (!project) throw Error('Project check guidance needs an approved project');
@@ -50,20 +50,24 @@ export function validateProjectCheckGuidance({ parameters, goal, sourceEvidence 
     return id;
   });
   keys(parameters.checkDefinitionHashes, checkIds, 'guidance check definition hashes');
-  const checkDefinitionHashes = Object.fromEntries(checkIds.map(id => {
-    const check = project.checks.find(check => check.id === id);
-    if (!check) throw Error(`Unknown registered check: ${id}`);
-    const hash = checkDefinitionHash(check);
-    if (parameters.checkDefinitionHashes[id] !== hash) throw Error(`Check definition hash mismatch: ${id}`);
-    if (!sourceEvidence.some(source => source.checkDefinitionHashes[id] === hash)) {
-      throw Error(`Check ${id} lacks passing evidence for this exact definition`);
-    }
-    return [id, hash];
-  }));
+  const checkDefinitionHashes = Object.fromEntries(
+    checkIds.map(id => {
+      const check = project.checks.find(check => check.id === id);
+      if (!check) throw Error(`Unknown registered check: ${id}`);
+      const hash = checkDefinitionHash(check);
+      if (parameters.checkDefinitionHashes[id] !== hash) throw Error(`Check definition hash mismatch: ${id}`);
+      if (!sourceEvidence.some(source => source.checkDefinitionHashes[id] === hash)) {
+        throw Error(`Check ${id} lacks passing evidence for this exact definition`);
+      }
+      return [id, hash];
+    }),
+  );
   const relatedPaths = boundedList(parameters.relatedPaths, 20, 'related paths', value => {
     const relatedPath = guidancePath(value);
-    if (!guidancePathInScope(relatedPath, project.readPaths) ||
-        !sourceEvidence.some(source => guidancePathInScope(relatedPath, source.readPaths))) {
+    if (
+      !guidancePathInScope(relatedPath, project.readPaths) ||
+      !sourceEvidence.some(source => guidancePathInScope(relatedPath, source.readPaths))
+    ) {
       throw Error(`Guidance path outside project or source scope: ${relatedPath}`);
     }
     return relatedPath;
@@ -73,10 +77,12 @@ export function validateProjectCheckGuidance({ parameters, goal, sourceEvidence 
     if (!termPattern.test(term)) throw Error('Guidance applicability terms must be plain words');
     return term.toLowerCase();
   });
-  return { checkIds, checkDefinitionHashes, relatedPaths, whenTerms };
+  return {checkIds, checkDefinitionHashes, relatedPaths, whenTerms};
 }
 
 export function renderProjectCheckGuidance(parameters) {
-  return `Observed passing checks in accepted work in this project: ${parameters.checkIds.join(', ')}. ` +
-    'Use the currently approved check plan and permissions. The observation does not establish check sufficiency.';
+  return (
+    `Observed passing checks in accepted work in this project: ${parameters.checkIds.join(', ')}. ` +
+    'Use the currently approved check plan and permissions. The observation does not establish check sufficiency.'
+  );
 }

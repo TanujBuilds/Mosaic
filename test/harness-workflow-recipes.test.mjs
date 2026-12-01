@@ -8,43 +8,78 @@ import feature from '../src/harness/workflow-recipes/definitions/feature.v1.json
 import researchComparison from '../src/harness/workflow-recipes/definitions/research-comparison.v1.json' with {type: 'json'};
 
 const project = {
-  repo: '/fixture/repo', baseCommit: 'a'.repeat(40), readPaths: ['src/'], writePaths: ['src/'],
-  checks: [{id: 'verify', argv: ['private-fixture-command']}, {id: 'behavior', argv: ['second-command']}],
+  repo: '/fixture/repo',
+  baseCommit: 'a'.repeat(40),
+  readPaths: ['src/'],
+  writePaths: ['src/'],
+  checks: [
+    {id: 'verify', argv: ['private-fixture-command']},
+    {id: 'behavior', argv: ['second-command']},
+  ],
 };
 
 function goalRecord(registry, overrides = {}) {
-  const manifest = normalizeGoal({
-    submissionId: 'recipe-fixture', objective: 'Complete fixture work', acceptance: ['Evidence recorded'],
-    environment: 'fixture', project, ...overrides,
-  }, registry);
+  const manifest = normalizeGoal(
+    {
+      submissionId: 'recipe-fixture',
+      objective: 'Complete fixture work',
+      acceptance: ['Evidence recorded'],
+      environment: 'fixture',
+      project,
+      ...overrides,
+    },
+    registry,
+  );
   return {id: 'fixture', version: 1, hash: digest(manifest), manifest};
 }
 
 function definition() {
   return {
-    schemaVersion: 1, id: 'fix', version: 1, title: 'Fix an issue', mode: ['collaborative', 'codex_only'],
+    schemaVersion: 1,
+    id: 'fix',
+    version: 1,
+    title: 'Fix an issue',
+    mode: ['collaborative', 'codex_only'],
     parameters: {
-      issue: {type: 'text'}, context: {type: 'text', required: false},
-      paths: {type: 'paths'}, checks: {type: 'checks'}, outcome: {type: 'enum', values: ['Pass', 'Verified']},
+      issue: {type: 'text'},
+      context: {type: 'text', required: false},
+      paths: {type: 'paths'},
+      checks: {type: 'checks'},
+      outcome: {type: 'enum', values: ['Pass', 'Verified']},
     },
-    tasks: [{
-      key: 'fix', kind: 'coding', objective: {parameter: 'issue'}, context: {parameter: 'context'},
-      acceptance: [{parameter: 'outcome'}, 'Preserve literal ${issue}'],
-      permissions: {readPaths: {parameter: 'paths'}, writePaths: {parameter: 'paths'}, checks: {parameter: 'checks'}},
-    }],
+    tasks: [
+      {
+        key: 'fix',
+        kind: 'coding',
+        objective: {parameter: 'issue'},
+        context: {parameter: 'context'},
+        acceptance: [{parameter: 'outcome'}, 'Preserve literal ${issue}'],
+        permissions: {
+          readPaths: {parameter: 'paths'},
+          writePaths: {parameter: 'paths'},
+          checks: {parameter: 'checks'},
+        },
+      },
+    ],
     provenance: {source: 'Mosaic', description: 'Fixture'},
   };
 }
 
 const parameters = {
-  issue: 'Fix ${still-literal}', paths: ['src/a.mjs'], checks: ['verify'], outcome: 'Verified',
+  issue: 'Fix ${still-literal}',
+  paths: ['src/a.mjs'],
+  checks: ['verify'],
+  outcome: 'Verified',
 };
 
 test('legacy workflow bytes and omitted optional fields survive registration', () => {
   const registry = new Registry();
-  const original = {id: 'legacy-example', version: 1, mode: 'collaborative', tasks: [
-    {key: 'fix', kind: 'coding', objective: 'Fix the issue', acceptance: ['Checks pass']},
-  ]};
+  const original = {
+    id: 'legacy-example',
+    version: 1,
+    mode: 'collaborative',
+    tasks: [{key: 'fix', kind: 'coding', objective: 'Fix the issue', acceptance: ['Checks pass']}],
+  };
   const stored = registry.registerWorkflow(original);
   assert.deepEqual(stored, original);
   assert.equal(digest(stored), '0ae6ae2848c0ef9ecb1ada90e66b9694f26b5a4fc83cafe7e933618f1deac205');
@@ -52,19 +87,37 @@ test('legacy workflow bytes and omitted optional fields survive registration', (
 
 test('workflow registration keeps optional fields exact and rejects malformed permissions', () => {
   const registry = new Registry();
-  const task = {key: 'fix', kind: 'coding', objective: 'Fix the issue', acceptance: ['Checks pass'], context: 'Relevant context'};
+  const task = {
+    key: 'fix',
+    kind: 'coding',
+    objective: 'Fix the issue',
+    acceptance: ['Checks pass'],
+    context: 'Relevant context',
+  };
   const original = {id: 'new-example', version: 1, mode: 'collaborative', tasks: [task]};
   assert.deepEqual(registry.registerWorkflow(original), original);
   const permissions = {readPaths: ['src/'], writePaths: ['src/a.mjs'], checks: ['verify']};
   const changed = {...original, tasks: [{...task, permissions}]};
   assert.throws(() => registry.registerWorkflow(changed), /already exists/);
   assert.deepEqual(registry.registerWorkflow({...changed, version: 2}).tasks[0].permissions, permissions);
-  assert.throws(() => registry.registerWorkflow({
-    ...changed, version: 3, tasks: [{...task, permissions: {...permissions, argv: ['node']}}],
-  }), /unknown field argv/);
-  assert.throws(() => registry.registerWorkflow({
-    ...changed, version: 3, tasks: [{...task, permissions: {...permissions, readPaths: ['../outside']}}],
-  }), /Unsafe relative path/);
+  assert.throws(
+    () =>
+      registry.registerWorkflow({
+        ...changed,
+        version: 3,
+        tasks: [{...task, permissions: {...permissions, argv: ['node']}}],
+      }),
+    /unknown field argv/,
+  );
+  assert.throws(
+    () =>
+      registry.registerWorkflow({
+        ...changed,
+        version: 3,
+        tasks: [{...task, permissions: {...permissions, readPaths: ['../outside']}}],
+      }),
+    /Unsafe relative path/,
+  );
 });
 
 test('recipe validation returns an independent clone and rejects undeclared and unused required parameters', () => {
@@ -84,31 +137,116 @@ test('recipe validation returns an independent clone and rejects undeclared and 
 
 test('recipes reject authority fields, mistyped references, executable check data and non-JSON shapes', () => {
   for (const [mutate, expected] of [
-    [d => { d.tasks[0].actor = 'codex'; }, /unknown field actor/],
-    [d => { d.tasks[0].role = 'final'; }, /unknown field role/],
-    [d => { d.tasks[0].scope = {}; }, /unknown field scope/],
-    [d => { d.tasks[0].permissions.argv = ['node']; }, /unknown field argv/],
-    [d => { d.tasks[0].permissions.checks = [{id: 'verify', argv: ['node']}]; }, /check/],
-    [d => { d.tasks[0].permissions.checks = ['node -e bad']; }, /check/],
-    [d => { d.tasks[0].permissions.readPaths = ['../outside']; }, /relative path/],
-    [d => { d.tasks[0].permissions.readPaths = ['C:/absolute']; }, /relative path/],
-    [d => { d.tasks[0].objective = {parameter: 'paths'}; }, /parameter type/],
-    [d => { d.tasks[0].objective = {parameter: {parameter: 'issue'}}; }, /parameter/],
-    [d => { d.tasks[0].objective = {parameter: 'issue', expand: true}; }, /unknown field expand/],
-    [d => { d.tasks[0].kind = 'learning'; }, /kind/],
-    [d => { d.parameters.issue.default = 'fallback'; }, /unknown field default/],
-    [d => { d.tasks[0].acceptance = Array(1); }, /acceptance/],
-    [d => { d.provenance = Object.create({source: 'inherited'}); }, /provenance/],
+    [
+      d => {
+        d.tasks[0].actor = 'codex';
+      },
+      /unknown field actor/,
+    ],
+    [
+      d => {
+        d.tasks[0].role = 'final';
+      },
+      /unknown field role/,
+    ],
+    [
+      d => {
+        d.tasks[0].scope = {};
+      },
+      /unknown field scope/,
+    ],
+    [
+      d => {
+        d.tasks[0].permissions.argv = ['node'];
+      },
+      /unknown field argv/,
+    ],
+    [
+      d => {
+        d.tasks[0].permissions.checks = [{id: 'verify', argv: ['node']}];
+      },
+      /check/,
+    ],
+    [
+      d => {
+        d.tasks[0].permissions.checks = ['node -e bad'];
+      },
+      /check/,
+    ],
+    [
+      d => {
+        d.tasks[0].permissions.readPaths = ['../outside'];
+      },
+      /relative path/,
+    ],
+    [
+      d => {
+        d.tasks[0].permissions.readPaths = ['C:/absolute'];
+      },
+      /relative path/,
+    ],
+    [
+      d => {
+        d.tasks[0].objective = {parameter: 'paths'};
+      },
+      /parameter type/,
+    ],
+    [
+      d => {
+        d.tasks[0].objective = {parameter: {parameter: 'issue'}};
+      },
+      /parameter/,
+    ],
+    [
+      d => {
+        d.tasks[0].objective = {parameter: 'issue', expand: true};
+      },
+      /unknown field expand/,
+    ],
+    [
+      d => {
+        d.tasks[0].kind = 'learning';
+      },
+      /kind/,
+    ],
+    [
+      d => {
+        d.parameters.issue.default = 'fallback';
+      },
+      /unknown field default/,
+    ],
+    [
+      d => {
+        d.tasks[0].acceptance = Array(1);
+      },
+      /acceptance/,
+    ],
+    [
+      d => {
+        d.provenance = Object.create({source: 'inherited'});
+      },
+      /provenance/,
+    ],
   ]) {
     const raw = definition();
     mutate(raw);
     assert.throws(() => validateRecipeDefinition(raw), expected);
   }
-  for (const raw of [{issue: {shell: ['run']}}, {issue: Array(1)}, {issue: [true]}, {issue: 'x'.repeat(20001)}]) {
+  for (const raw of [
+    {issue: {shell: ['run']}},
+    {issue: Array(1)},
+    {issue: [true]},
+    {issue: 'x'.repeat(20001)},
+  ]) {
     assert.throws(() => validateParameterPayload(raw), /parameter/);
   }
   let accessed = false;
-  const raw = {get issue() { accessed = true; return 'run'; }};
+  const raw = {
+    get issue() {
+      accessed = true;
+      return 'run';
+    },
+  };
   assert.throws(() => validateParameterPayload(raw), /parameter/);
   assert.equal(accessed, false);
 });
@@ -117,7 +255,9 @@ test('recipes bound the number of tasks and reject invalid dependency graphs', (
   const build = count => {
     const raw = definition();
     raw.tasks = Array.from({length: count}, (_, i) => ({
-      ...structuredClone(raw.tasks[0]), key: 'task-' + i, ...(i > 0 ? {dependsOn: ['task-' + (i - 1)]} : {}),
+      ...structuredClone(raw.tasks[0]),
+      key: 'task-' + i,
+      ...(i > 0 ? {dependsOn: ['task-' + (i - 1)]} : {}),
     }));
     return raw;
   };
@@ -163,19 +303,26 @@ test('recipe bounds limit aggregate definition and parameter size', () => {
 });
 
 test('compiler substitutes structured positions, preserves literals and canonicalizes key order', () => {
-  const registry = new Registry(), goal = goalRecord(registry);
+  const registry = new Registry(),
+    goal = goalRecord(registry);
   const before = registry.snapshot();
   const input = {definition: definition(), parameters, goal, registry};
   const preview = compileRecipe(input);
   assert.deepEqual(preview.diagnostics, []);
   assert.equal(preview.resolvedDefinition.mode, 'collaborative');
-  assert.deepEqual(preview.resolvedDefinition.tasks, [{
-    key: 'fix', kind: 'coding', objective: 'Fix ${still-literal}',
-    acceptance: ['Verified', 'Preserve literal ${issue}'],
-    permissions: {readPaths: ['src/a.mjs'], writePaths: ['src/a.mjs'], checks: ['verify']},
-  }]);
+  assert.deepEqual(preview.resolvedDefinition.tasks, [
+    {
+      key: 'fix',
+      kind: 'coding',
+      objective: 'Fix ${still-literal}',
+      acceptance: ['Verified', 'Preserve literal ${issue}'],
+      permissions: {readPaths: ['src/a.mjs'], writePaths: ['src/a.mjs'], checks: ['verify']},
+    },
+  ]);
   assert.deepEqual(preview.requirements.tasks[0], {
-    key: 'fix', kind: 'coding', actor: 'deepseek',
+    key: 'fix',
+    kind: 'coding',
+    actor: 'deepseek',
     permissions: {readPaths: ['src/a.mjs'], writePaths: ['src/a.mjs'], checks: ['verify']},
   });
   assert.deepEqual(registry.snapshot(), before);
@@ -192,7 +339,8 @@ test('compiler substitutes structured positions, preserves literals and canonica
 });
 
 test('compiler rejects missing, extra, mistyped, traversing and out-of-enum parameters', () => {
-  const registry = new Registry(), goal = goalRecord(registry);
+  const registry = new Registry(),
+    goal = goalRecord(registry);
   const run = input => compileRecipe({definition: definition(), parameters: input, goal, registry});
   const {issue, ...missing} = parameters;
   assert.throws(() => run(missing), /missing.*issue/i);
@@ -203,22 +351,31 @@ test('compiler rejects missing, extra, mistyped, traversing and out-of-enum para
 });
 
 test('compiler shows pinned defaults without changing a context-only workflow definition', () => {
-  const registry = new Registry(), goal = goalRecord(registry, {mode: 'codex_only'});
+  const registry = new Registry(),
+    goal = goalRecord(registry, {mode: 'codex_only'});
   const raw = definition();
   delete raw.tasks[0].permissions;
   delete raw.parameters.paths;
   delete raw.parameters.checks;
-  const preview = compileRecipe({definition: raw, parameters: {issue: 'Fix', outcome: 'Pass'}, goal, registry});
+  const preview = compileRecipe({
+    definition: raw,
+    parameters: {issue: 'Fix', outcome: 'Pass'},
+    goal,
+    registry,
+  });
   assert.deepEqual(preview.diagnostics, []);
   assert.equal(preview.requirements.tasks[0].actor, 'codex');
   assert.deepEqual(preview.requirements.tasks[0].permissions, {
-    readPaths: ['src/'], writePaths: ['src/'], checks: ['verify', 'behavior'],
+    readPaths: ['src/'],
+    writePaths: ['src/'],
+    checks: ['verify', 'behavior'],
   });
   assert.equal(Object.hasOwn(preview.resolvedDefinition.tasks[0], 'permissions'), false);
 });
 
 test('mode mismatch, disallowed capabilities and unpublished mode IDs are distinguishable', () => {
-  const registry = new Registry(), goal = goalRecord(registry, {mode: 'deepseek_only'});
+  const registry = new Registry(),
+    goal = goalRecord(registry, {mode: 'deepseek_only'});
   const raw = definition();
   const run = () => compileRecipe({definition: raw, parameters, goal, registry});
   const incompatible = run();
@@ -229,10 +386,20 @@ test('mode mismatch, disallowed capabilities and unpublished mode IDs are distin
   assert.throws(run, /unknown.*mode.*unregistered/i);
 
   registry.registerMode({
-    id: 'research-only', version: 1, planner: 'deepseek', actors: ['deepseek'], review: 'checks', capabilities: ['research'],
+    id: 'research-only',
+    version: 1,
+    planner: 'deepseek',
+    actors: ['deepseek'],
+    review: 'checks',
+    capabilities: ['research'],
   });
   raw.mode = 'research-only';
-  const limited = compileRecipe({definition: raw, parameters, goal: goalRecord(registry, {mode: raw.mode}), registry});
+  const limited = compileRecipe({
+    definition: raw,
+    parameters,
+    goal: goalRecord(registry, {mode: raw.mode}),
+    registry,
+  });
   assert.equal(limited.resolvedDefinition.tasks[0].kind, 'coding');
   assert.ok(limited.diagnostics.some(d => d.code === 'workflow_capability'));
 });
@@ -242,7 +409,12 @@ test('compiler observes latest registry registration and the saved goal version 
   const oldGoal = goalRecord(registry);
   const raw = definition();
   registry.registerMode({
-    id: 'collaborative', version: 2, planner: 'codex', actors: ['codex'], review: 'operator', capabilities: ['research'],
+    id: 'collaborative',
+    version: 2,
+    planner: 'codex',
+    actors: ['codex'],
+    review: 'operator',
+    capabilities: ['research'],
   });
   const preview = compileRecipe({definition: raw, parameters, goal: oldGoal, registry});
   assert.equal(preview.requirements.tasks[0].actor, 'deepseek');
@@ -256,47 +428,93 @@ test('compiler observes latest registry registration and the saved goal version 
 
 test('compiler diagnoses unknown and omitted mapped checks without hiding resolved requests', () => {
   const registry = new Registry();
-  const goal = goalRecord(registry, {project: {
-    ...project, behavioralChecks: [{criterionId: 'Behavior', description: 'Required behavior', checkIds: ['behavior']}],
-  }});
-  for (const [check, pattern] of [['unknown', /Unknown check/], ['verify', /omits required behavioral check behavior/]]) {
-    const preview = compileRecipe({definition: definition(), parameters: {...parameters, checks: [check]}, goal, registry});
+  const goal = goalRecord(registry, {
+    project: {
+      ...project,
+      behavioralChecks: [{criterionId: 'Behavior', description: 'Required behavior', checkIds: ['behavior']}],
+    },
+  });
+  for (const [check, pattern] of [
+    ['unknown', /Unknown check/],
+    ['verify', /omits required behavioral check behavior/],
+  ]) {
+    const preview = compileRecipe({
+      definition: definition(),
+      parameters: {...parameters, checks: [check]},
+      goal,
+      registry,
+    });
     assert.deepEqual(preview.resolvedDefinition.tasks[0].permissions.checks, [check]);
     assert.ok(preview.diagnostics.some(d => d.code === 'task_contract' && pattern.test(d.message)));
   }
 });
 
 test('compiler never lets an approved placeholder file authorize its whole directory', () => {
-  const registry = new Registry(), goal = goalRecord(registry, {project: {
-    ...project, readPaths: ['src/placeholder'], writePaths: ['src/placeholder'],
-  }});
-  const preview = compileRecipe({definition: definition(), parameters: {...parameters, paths: ['src/']}, goal, registry});
+  const registry = new Registry(),
+    goal = goalRecord(registry, {
+      project: {
+        ...project,
+        readPaths: ['src/placeholder'],
+        writePaths: ['src/placeholder'],
+      },
+    });
+  const preview = compileRecipe({
+    definition: definition(),
+    parameters: {...parameters, paths: ['src/']},
+    goal,
+    registry,
+  });
   assert.ok(preview.diagnostics.some(d => d.code === 'task_contract' && /expands scope/.test(d.message)));
-  const exact = compileRecipe({definition: definition(), parameters: {...parameters, paths: ['src/placeholder']}, goal, registry});
+  const exact = compileRecipe({
+    definition: definition(),
+    parameters: {...parameters, paths: ['src/placeholder']},
+    goal,
+    registry,
+  });
   assert.deepEqual(exact.diagnostics, []);
 });
 
 test('compiler diagnoses write permissions that are broader than the task read scope', () => {
-  const registry = new Registry(), goal = goalRecord(registry);
+  const registry = new Registry(),
+    goal = goalRecord(registry);
   const raw = definition();
   raw.tasks[0].permissions.writePaths = ['src/'];
   const preview = compileRecipe({definition: raw, parameters, goal, registry});
-  assert.ok(preview.diagnostics.some(d => d.code === 'task_contract' && /write.*read scope/i.test(d.message)));
+  assert.ok(
+    preview.diagnostics.some(d => d.code === 'task_contract' && /write.*read scope/i.test(d.message)),
+  );
 });
 
 test('built-in coding recipes compile with scoped checks and the selected mode actor', () => {
   const registry = new Registry();
   const scope = {readPaths: ['src/'], writePaths: ['src/a.mjs'], checks: ['verify']};
   const examples = [
-    {definition: bugfix, values: {issue: 'Fix the ordering bug', context: 'Preserve older inputs', ...scope},
-      expectedObjective: 'Fix the ordering bug', expectedContext: 'Preserve older inputs'},
-    {definition: feature, values: {brief: 'Add an option', acceptance: 'Keep the prior default', ...scope},
-      expectedObjective: 'Add an option', expectedAcceptance: 'Keep the prior default'},
+    {
+      definition: bugfix,
+      values: {issue: 'Fix the ordering bug', context: 'Preserve older inputs', ...scope},
+      expectedObjective: 'Fix the ordering bug',
+      expectedContext: 'Preserve older inputs',
+    },
+    {
+      definition: feature,
+      values: {brief: 'Add an option', acceptance: 'Keep the prior default', ...scope},
+      expectedObjective: 'Add an option',
+      expectedAcceptance: 'Keep the prior default',
+    },
   ];
-  for (const [mode, actor] of [['collaborative', 'deepseek'], ['deepseek_only', 'deepseek'], ['codex_only', 'codex']]) {
+  for (const [mode, actor] of [
+    ['collaborative', 'deepseek'],
+    ['deepseek_only', 'deepseek'],
+    ['codex_only', 'codex'],
+  ]) {
     const goal = goalRecord(registry, {mode});
     for (const example of examples) {
-      const result = compileRecipe({definition: example.definition, parameters: example.values, goal, registry});
+      const result = compileRecipe({
+        definition: example.definition,
+        parameters: example.values,
+        goal,
+        registry,
+      });
       const [task] = result.resolvedDefinition.tasks;
       assert.deepEqual(result.diagnostics, []);
       assert.equal(task.kind, 'coding');
@@ -310,9 +528,14 @@ test('built-in coding recipes compile with scoped checks and the selected mode a
 });
 
 test('built-in research preview carries its brief and asks for evidence without granting coding permissions', () => {
-  const registry = new Registry(), goal = goalRecord(registry, {project: null});
-  const values = {question: 'Which queue preserves order?', alternatives: 'Compare A and B',
-    constraints: 'Use original documentation', asOf: '2026-11-10'};
+  const registry = new Registry(),
+    goal = goalRecord(registry, {project: null});
+  const values = {
+    question: 'Which queue preserves order?',
+    alternatives: 'Compare A and B',
+    constraints: 'Use original documentation',
+    asOf: '2026-11-10',
+  };
   const result = compileRecipe({definition: researchComparison, parameters: values, goal, registry});
   const [task] = result.resolvedDefinition.tasks;
   assert.deepEqual(result.diagnostics, []);

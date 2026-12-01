@@ -17,8 +17,9 @@ async function demo(output) {
   if (!output || !(await stat(output)).isDirectory()) throw Error('--output must name an existing directory');
   const outputs = ['outcomes.json', 'outcomes.md'].map(name => path.join(output, name));
   for (const file of outputs) {
-    try { await access(file, constants.F_OK); }
-    catch (error) {
+    try {
+      await access(file, constants.F_OK);
+    } catch (error) {
       if (error.code === 'ENOENT') continue;
       throw error;
     }
@@ -35,8 +36,11 @@ async function demo(output) {
       for (const [index, file] of outputs.entries()) {
         const handle = await open(file, 'wx', 0o600);
         created.push(file);
-        try { await handle.writeFile(contents[index]); }
-        finally { await handle.close(); }
+        try {
+          await handle.writeFile(contents[index]);
+        } finally {
+          await handle.close();
+        }
       }
     } catch (error) {
       await Promise.all(created.map(file => rm(file, {force: true})));
@@ -60,17 +64,44 @@ async function main([action, ...args]) {
   }
   if (action !== 'report') throw Error(usage);
   const string = {type: 'string'};
-  const {values} = parseArgs({args, options: {
-    'state-root': string, goal: string, project: string, format: string,
-    from: string, to: string, limit: string, cursor: string,
-  }});
-  const {'state-root': stateRoot, goal: goalId, project: projectKey, format = 'json', from, to, limit, cursor} = values;
+  const {values} = parseArgs({
+    args,
+    options: {
+      'state-root': string,
+      goal: string,
+      project: string,
+      format: string,
+      from: string,
+      to: string,
+      limit: string,
+      cursor: string,
+    },
+  });
+  const {
+    'state-root': stateRoot,
+    goal: goalId,
+    project: projectKey,
+    format = 'json',
+    from,
+    to,
+    limit,
+    cursor,
+  } = values;
   if (!stateRoot) throw Error('--state-root is required');
   if (!['json', 'markdown'].includes(format)) throw Error('--format must be json or markdown');
-  if (limit !== undefined && !/^\d{1,3}$/.test(limit)) throw Error('--limit must be an integer from 1 to 500');
-  const report = summarizeOutcomes(readOutcomeSnapshot({
-    stateRoot, goalId, projectKey, from, to, limit: limit === undefined ? undefined : Number(limit), cursor,
-  }));
+  if (limit !== undefined && !/^\d{1,3}$/.test(limit))
+    throw Error('--limit must be an integer from 1 to 500');
+  const report = summarizeOutcomes(
+    readOutcomeSnapshot({
+      stateRoot,
+      goalId,
+      projectKey,
+      from,
+      to,
+      limit: limit === undefined ? undefined : Number(limit),
+      cursor,
+    }),
+  );
   process.stdout.write(format === 'json' ? json(report) : renderOutcomeMarkdown(report));
 }
 
