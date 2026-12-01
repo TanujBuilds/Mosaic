@@ -495,6 +495,8 @@ test('deadline expiry after partial closure does not re-block the retired candid
  const {deadline} = f.c.getGoal(f.g.id);
  const later = new Coordinator({root:path.join(f.root, 'state'), selectedHost:'codex', now:() => deadline + 1});
  try {
+  for (const action of ['resume', 'pause', 'stop'])
+   assert.throws(() => later.control({taskId:taskRow.id, action}, 'closed-task-' + action), /terminal/);
   later.expireQuiescent();
   assert.equal(later.getGoal(f.g.id).receiptHash, receipt.receiptHash);
   assert.equal(later.getTask(sibling.id).status, 'stopped');
