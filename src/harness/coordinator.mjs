@@ -411,6 +411,8 @@ export class Coordinator {
  expireQuiescent(){return this.store.tx(()=>{
   for(const t of this.store.unfinishedTasks()){
    const g=this.store.get('goal',t.goalId),now=this.now();
+   // A finalized goal's receipt is immutable evidence; leave its tasks as recorded.
+   if(['completed','partial'].includes(g.status))continue;
    if(executionHolds(this,{goalId:g.id}).some(row=>!row.taskId||row.taskId===t.id)||t.owner||t.status==='legacy_reviewing'||t.executionActor==='codex'||g.integrationOwner===t.id)continue;
    if(now>=Math.min(g.deadline,t.deadline??g.deadline)){
     this.settleTask(t,'partial','Original deadline reached; saved evidence retained','task.expired');
@@ -601,6 +603,8 @@ export class Coordinator {
  control(input,key){return this.store.command(key,{op:'control',...input},()=>{
   if(!['pause','stop','resume'].includes(input.action))throw Error('Invalid control');
   const g=input.goalId?this.store.get('goal',input.goalId):this.store.get('goal',this.store.get('task',input.taskId).goalId);
+  // Closed goals keep their receipt; a task-level action must not reopen their tasks.
+  if(['completed','partial'].includes(g.status))throw Error('Goal is terminal');
   if(input.expectedControlBinding!==undefined&&input.expectedControlBinding!==controlBinding(this.store,g,input.taskId?this.store.get('task',input.taskId):null))throw Error('Control state changed. Refresh the inbox.');
   if(input.action==='resume'&&executionHolds(this,{goalId:g.id}).some(row=>!input.taskId||!row.taskId||row.taskId===input.taskId))throw Error('Native execution remains held; exact quiescence required before resume');
   if(input.action==='resume'&&g.status==='draft'&&isOvernightV2(g.manifest))throw Error('Use exact goal_activate after successful preflight');

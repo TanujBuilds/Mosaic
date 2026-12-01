@@ -8,14 +8,15 @@ import {Coordinator} from '../src/harness/coordinator.mjs';
 import {Worker} from '../src/harness/worker.mjs';
 import {Integration} from '../src/harness/integration.mjs';
 import {Goals} from '../src/harness/goals.mjs';
+import {digest} from '../src/harness/contracts.mjs';
 import {spawn} from 'node:child_process';
 
-async function fixture(t,mode='collaborative',{initialAnswer=0}={}){
+async function fixture(t,mode='collaborative',{initialAnswer=0,hostReview=false}={}){
  const root=await mkdtemp(path.join(os.tmpdir(),'harness-integrate-')),repo=path.join(root,'repo');await mkdir(path.join(repo,'src'),{recursive:true});await mkdir(path.join(repo,'checks'));
  await writeFile(path.join(repo,'src/answer.mjs'),`export const answer=${initialAnswer};\n`);await writeFile(path.join(repo,'checks/verify.mjs'),"import {answer} from '../src/answer.mjs';if(answer!==42)process.exit(1);\n");
  for(const a of [['init','-q'],['config','user.email','fixture@example.invalid'],['config','user.name','Fixture'],['add','.'],['commit','-qm','base']])await git(repo,...a);
- const c=new Coordinator({root:path.join(root,'state')});t.after(async()=>{c.close();await rm(root,{recursive:true,force:true});});
- const g=c.prepareGoal({submissionId:'g',objective:'Implement42',acceptance:['All checks pass'],mode,environment:'fixture',project:{repo,baseCommit:await git(repo,'rev-parse','HEAD'),readPaths:['src/','checks/'],writePaths:['src/'],checks:[{id:'verify',argv:[process.execPath,'checks/verify.mjs']}]}},'p');c.activateGoal({goalId:g.id,hash:g.hash},'a');
+ const c=new Coordinator({root:path.join(root,'state'),...(hostReview?{selectedHost:'codex'}:{})});t.after(async()=>{c.close();await rm(root,{recursive:true,force:true});});
+ const g=c.prepareGoal({submissionId:'g',objective:'Implement42',acceptance:['All checks pass'],mode,environment:'fixture',project:{repo,baseCommit:await git(repo,'rev-parse','HEAD'),readPaths:['src/','checks/'],writePaths:['src/'],checks:[{id:'verify',argv:[process.execPath,'checks/verify.mjs']}]}},'p',{portable:hostReview});c.activateGoal({goalId:g.id,hash:g.hash},'a');
  const checksFactory=w=>({verify:async()=>({fixture:true}),run:async checks=>Promise.all(checks.map(async check=>{const r=await command(check.argv,{cwd:w.root});return {...r,id:check.id,passed:r.code===0,screenshots:[]};}))});
  const integration=new Integration({c,checksFactory});return {root,repo,c,g,checksFactory,integration,config:{environment:'fixture'}};
 }
@@ -359,4 +360,164 @@ test('unsupported model metadata rejects native start before writer reservation'
  await assert.rejects(bad.startNative({taskId:a.id,layout:'candidate_v1',registration:{version:1,taskId:a.id,role:'implementer',actor:'codex',model:{requested:'host-b'}}},'bad-native-model'),/unavailable|unsupported/i);
  assert.deepEqual(f.c.getTask(a.id),before);assert.equal(f.c.store.all('agent').length,0);
  assert.equal(f.c.store.db.prepare('SELECT COUNT(*) AS n FROM requests').get().n,0);
+});
+
+for (const reviews of [1, 2]) test(`explicit stop can retire a rejected native candidate with ${reviews - 1} corrections remaining after restart`, async t => {
+ const f = await fixture(t, 'collaborative', {hostReview:true});
+ const taskRow = f.c.submitTask({goalId:f.g.id, ...task, actor:'codex', limits:{reviews}}, 'submit');
+ const native = await f.integration.startNative({taskId:taskRow.id, layout:'candidate_v1'}, 'start');
+ await writeFile(path.join(native.native.worktree, 'src/answer.mjs'), 'export const answer=42;\n');
+ await f.integration.finishNative({taskId:taskRow.id, summary:'Preserve the checked candidate'}, 'finish');
+ const [{binding}] = (await f.c.reviewService.inbox({goalId:f.g.id})).items;
+ const {ticketId} = await f.c.reviewService.reserve(binding, 'review');
+ f.c.control({goalId:f.g.id, action:'stop'}, 'stop-during-review');
+ assert.throws(() => new Goals(f.c).finalize({goalId:f.g.id, partial:true, summary:'Review is outstanding'}, 'pending'), /owners/);
+ f.c.control({goalId:f.g.id, action:'resume'}, 'restore-review');
+ const blocked = await f.c.reviewService.submit({...binding, ticketId, verdict:{
+  decision:'revise', feedback:'The current value needs revision.', findings:[{message:'Replace the hardcoded answer.', path:'src/answer.mjs', line:1}]
+ }}, 'revise');
+ const priorStatus = reviews === 1 ? 'blocked' : 'codex_ready';
+ assert.equal(blocked.status, priorStatus);
+ assert.equal(blocked.native.writerActive, false);
+ if (reviews > 1) assert.throws(() => new Goals(f.c).finalize({goalId:f.g.id, partial:true, summary:'Keep runnable revision'}, 'before-stop'), /Stop unfinished work/);
+ const sibling = f.c.submitTask({goalId:f.g.id, submissionId:'sibling', kind:'consult', actor:'deepseek', objective:'Explain the answer', acceptance:['Clear explanation']}, 'submit-sibling');
+ assert.equal(f.c.claimNext('fixture-worker').id, sibling.id);
+ f.c.completeTask(sibling.id, {content:'The answer is a constant.'}, 'fixture-worker', {reviewRequired:true});
+ const [{binding:siblingBinding}] = (await f.c.reviewService.inbox({goalId:f.g.id})).items;
+ const {ticketId:siblingTicket} = await f.c.reviewService.reserve(siblingBinding, 'sibling-review');
+ f.c.control({goalId:f.g.id, action:'stop'}, 'stop');
+ const reopened = new Coordinator({root:path.join(f.root, 'state'), selectedHost:'codex'});
+ try {
+  const goals = new Goals(reopened);
+  assert.equal(reopened.getTask(taskRow.id).controlReturnStatus, priorStatus);
+  const input = {goalId:f.g.id, summary:'Retire the rejected change', partial:true};
+  assert.throws(() => goals.finalize({...input, partial:false}, 'full'), /owners|unfinished/);
+  assert.throws(() => goals.finalize(input, 'sibling-has-no-verdict'), /owners/);
+  assert.equal(reopened.store.get('review_ticket', siblingTicket).status, 'reserved');
+  reopened.control({goalId:f.g.id, action:'resume'}, 'resume-sibling');
+  await reopened.reviewService.submit({...siblingBinding, ticketId:siblingTicket, verdict:{decision:'accept', feedback:'Clear explanation', findings:[]}}, 'accept-sibling');
+  reopened.control({goalId:f.g.id, action:'stop'}, 'stop-reviewed');
+  const before = reopened.getTask(taskRow.id);
+  const receipt = goals.finalize(input, 'retire');
+  assert.equal(receipt.status, 'partial');
+  const saved = receipt.receipt.tasks.find(row => row.id === taskRow.id);
+  assert.equal(saved.integration, null);
+  assert.equal(saved.reviews, 1);
+  assert.equal(saved.resultHash, digest(blocked.result));
+  assert.deepEqual(goals.finalize(input, 'retire'), receipt);
+  assert.deepEqual(reopened.getTask(taskRow.id), before);
+  const next = reopened.preparePortableGoal({submissionId:'successor',mode:'codex_only',environment:'fixture',objective:'Compute the approved answer',acceptance:['Checks pass'],project:f.g.manifest.project}, 'prepare-successor');
+  const {capacitySnapshot,writeScopeWait} = await import('../src/harness/scheduling/capacity.mjs');
+  const preview = change => {
+   const snapshot = capacitySnapshot(reopened);
+   const priorGoal = snapshot.goals.find(row => row.id === f.g.id);
+   const priorTask = snapshot.tasks.find(row => row.id === before.id);
+   change(snapshot, priorGoal, priorTask);
+   return writeScopeWait({goal:next,task:{id:'successor-preview',spec:before.spec},snapshot});
+  };
+  assert.equal(preview((_snapshot, oldGoal, oldTask) => {
+   oldTask.status = 'blocked';
+   delete oldTask.controlReturnStatus;
+   oldGoal.receipt.tasks.find(row => row.id === oldTask.id).status = 'blocked';
+   oldGoal.receiptHash = digest(oldGoal.receipt);
+  }),null);
+  for (const change of [
+   (_snapshot, goal) => {goal.receiptHash='damaged'},
+   (_snapshot, _goal, task) => {task.result={changed:true}},
+   (_snapshot, _goal, task) => {task.spec.permissions.writePaths=['other/disjoint.mjs']},
+   (_snapshot, _goal, task) => {task.spec.permissions.writePaths=['src/disjoint.mjs'];task.hash=digest(task.spec)},
+   (snapshot, _goal, task) => {snapshot.tasks=snapshot.tasks.filter(row=>row.id!==task.id)},
+   (_snapshot, _goal, task) => {delete task.startedAt},
+   (_snapshot, _goal, task) => {delete task.native.commit},
+   (_snapshot, _goal, task) => {task.native.commit='e'.repeat(40)},
+   (snapshot) => {snapshot.tasks.find(task=>task.id===sibling.id).result={content:'Changed'}},
+   (snapshot) => {snapshot.tasks.find(task=>task.id===sibling.id).attempts++},
+   (snapshot) => {snapshot.tasks.find(task=>task.id===sibling.id).deadline++},
+   (snapshot) => {snapshot.tasks.find(task=>task.id===sibling.id).memory=[{id:'late',version:1,recipeHash:'late'}]},
+   (snapshot) => {snapshot.tasks=snapshot.tasks.filter(task=>task.id!==sibling.id)},
+   (snapshot,goal) => {snapshot.requests.push({task_id:goal.id})},
+   (snapshot) => {snapshot.requests.push({task_id:sibling.id})},
+   (snapshot) => {snapshot.requests.push({task_id:'unknown-owner'})},
+   (snapshot) => {snapshot.readRetirementReview=()=>null},
+   (snapshot) => {const read=snapshot.readRetirementReview;snapshot.readRetirementReview=(...args)=>({...read(...args),status:'reserved'})},
+   (_snapshot, _goal, task) => {task.native.writerActive=true},
+   (_snapshot, _goal, task) => {task.owner='still-owned'},
+   (_snapshot, _goal, task) => {task.reviewed=false},
+   (snapshot, goal, task) => {snapshot.executionOwners.push({goalId:goal.id,taskId:task.id})}
+  ]) assert.equal(preview(change)?.reasonCode,'write_scope_busy');
+  const actualTicket = reopened.store.get('review_ticket',before.feedback.at(-1).ticketId);
+  const foreign = {id:'foreign-reviewer',goalId:next.id,status:'reserved'};
+  reopened.store.put('reviewer',foreign);
+  assert.equal(preview(()=>{}),null);
+  reopened.store.put('reviewer',{...foreign,goalId:f.g.id});
+  assert.equal(preview(()=>{})?.reasonCode,'write_scope_busy');
+  reopened.store.put('reviewer',{...foreign,status:'completed'});
+  reopened.store.put('review_ticket',{...actualTicket,id:'pending-at-close',status:'reserved',expiresAt:reopened.now()+60000});
+  assert.equal(preview(()=>{})?.reasonCode,'write_scope_busy');
+  reopened.store.put('review_ticket',{...actualTicket,id:'pending-at-close',status:'reserved',expiresAt:reopened.now()-1});
+  assert.equal(preview(()=>{}),null);
+  reopened.activateGoal({goalId:next.id,hash:next.hash}, 'activate-successor');
+  const successor = reopened.submitTask({goalId:next.id, ...task, actor:'codex'}, 'successor-task');
+  const integration = new Integration({c:reopened, checksFactory:f.checksFactory});
+  const nextNative = await integration.startNative({taskId:successor.id,layout:'candidate_v1'}, 'successor-start');
+  assert.notEqual(nextNative.native.worktree, before.native.worktree);
+  await writeFile(path.join(nextNative.native.worktree, 'src/answer.mjs'),'export const answer = 6 * 7;\n');
+  await integration.finishNative({taskId:successor.id,summary:'Compute the next answer'}, 'successor-finish');
+  const [item] = (await reopened.reviewService.inbox({goalId:next.id})).items;
+  const reserved = await reopened.reviewService.reserve(item.binding,'successor-reserve');
+  await reopened.reviewService.submit({...item.binding,ticketId:reserved.ticketId,verdict:{decision:'accept',feedback:'The calculation passes.',findings:[]}},'successor-verdict');
+  const landed = await integration.accept({taskId:successor.id,feedback:'Land the inspected answer'}, 'integrate-successor');
+  assert.equal(await git(f.repo,'rev-list','--count',f.g.manifest.project.baseCommit+'..'+landed.integration.commit),'1');
+  assert.equal(await git(before.native.worktree,'rev-parse','HEAD'),before.native.commit);
+  assert.deepEqual(reopened.getTask(taskRow.id), before);
+  assert.equal(reopened.getGoal(f.g.id).receiptHash,receipt.receiptHash);
+  assert.equal(await git(f.repo, 'rev-parse', 'HEAD'), f.g.manifest.project.baseCommit);
+ } finally {
+  reopened.close();
+ }
+});
+
+test('deadline expiry after partial closure does not re-block the retired candidate scope', async t => {
+ const f = await fixture(t, 'collaborative', {hostReview:true});
+ const taskRow = f.c.submitTask({goalId:f.g.id, ...task, actor:'codex', limits:{reviews:1}}, 'submit');
+ const native = await f.integration.startNative({taskId:taskRow.id, layout:'candidate_v1'}, 'start');
+ await writeFile(path.join(native.native.worktree, 'src/answer.mjs'), 'export const answer=42;\n');
+ await f.integration.finishNative({taskId:taskRow.id, summary:'Preserve the checked candidate'}, 'finish');
+ const [{binding}] = (await f.c.reviewService.inbox({goalId:f.g.id})).items;
+ const {ticketId} = await f.c.reviewService.reserve(binding, 'review');
+ await f.c.reviewService.submit({...binding, ticketId, verdict:{decision:'revise', feedback:'Needs revision.', findings:[{message:'Replace the hardcoded answer.', path:'src/answer.mjs', line:1}]}}, 'revise');
+ // A queued sibling that never starts is stopped with the goal. The deadline
+ // sweep later settles it as partial after the goal receipt already exists.
+ const sibling = f.c.submitTask({goalId:f.g.id, submissionId:'never-started', kind:'consult', actor:'deepseek', objective:'Explain the answer', acceptance:['Clear explanation']}, 'submit-sibling');
+ f.c.control({goalId:f.g.id, action:'stop'}, 'stop');
+ const receipt = new Goals(f.c).finalize({goalId:f.g.id, summary:'Retire the rejected change', partial:true}, 'retire');
+ assert.equal(receipt.receipt.tasks.find(row => row.id === sibling.id).status, 'stopped');
+ const {deadline} = f.c.getGoal(f.g.id);
+ const later = new Coordinator({root:path.join(f.root, 'state'), selectedHost:'codex', now:() => deadline + 1});
+ try {
+  for (const action of ['resume', 'pause', 'stop'])
+   assert.throws(() => later.control({taskId:taskRow.id, action}, 'closed-task-' + action), /terminal/);
+  later.expireQuiescent();
+  assert.equal(later.getGoal(f.g.id).receiptHash, receipt.receiptHash);
+  assert.equal(later.getTask(sibling.id).status, 'stopped');
+  const next = later.preparePortableGoal({submissionId:'successor', mode:'codex_only', environment:'fixture', objective:'Compute the approved answer', acceptance:['Checks pass'], project:f.g.manifest.project}, 'prepare-successor');
+  const {capacitySnapshot, writeScopeWait} = await import('../src/harness/scheduling/capacity.mjs');
+  const preview = change => {
+   const snapshot = capacitySnapshot(later);
+   change?.(snapshot.tasks.find(row => row.id === sibling.id));
+   return writeScopeWait({goal:next, task:{id:'successor-preview', spec:later.getTask(taskRow.id).spec}, snapshot});
+  };
+  assert.equal(preview(), null);
+  // Records already settled by an earlier release remain verifiable.
+  const legacyExpiry = row => {row.status = 'partial'; row.reason = 'Original deadline reached; saved evidence retained';};
+  assert.equal(preview(legacyExpiry), null);
+  for (const change of [
+   row => {legacyExpiry(row); row.attempts++;},
+   row => {legacyExpiry(row); row.reason = 'Other reason';},
+   row => {legacyExpiry(row); row.executionActor = 'codex';},
+   row => {row.status = 'accepted';}
+  ]) assert.equal(preview(change)?.reasonCode, 'write_scope_busy');
+ } finally {
+  later.close();
+ }
 });

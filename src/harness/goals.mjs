@@ -1,4 +1,5 @@
 import {executionHolds} from './execution-ownership.mjs';
+import {finalizedTaskReceipt,hasPendingReview,reviewedNativeRejection} from './retired-native.mjs';
 import {assertCapacityConfiguration} from './scheduling/capacity.mjs';
 import {isOvernightV2,overnightCompletionReady} from './overnight.mjs';
 import {assertOvernightPreflight} from './overnight-preflight.mjs';
@@ -6,7 +7,21 @@ import {randomUUID} from 'node:crypto';
 import {normalizeTask,digest,text} from './contracts.mjs';
 import {taskRoutingManifest} from './routing/runtime.mjs';
 
-function quiescent(c,goalId){return executionHolds(c,{goalId}).length===0&&!c.store.db.prepare("SELECT 1 FROM requests r JOIN records t ON t.kind='task' AND t.id=r.task_id WHERE r.kind='apiReview' AND r.status='reserved' AND json_extract(t.data,'$.goalId')=?").get(goalId)&&!c.store.get('goal',goalId).integrationOwner&&!c.store.get('goal',goalId).integrationPending&&!c.store.all('task').some(t=>t.goalId===goalId&&(t.owner||t.native?.writerActive||t.executionActor==='codex'&&['paused','stopped'].includes(t.status)||['codex_active','legacy_reviewing'].includes(t.status)))&&!['running','uncertain'].includes(c.store.maybe('planning',goalId)?.status);}
+function quiescent(c, goalId, {finalizingPartial = false} = {}) {
+ const goal = c.store.get('goal', goalId);
+ if (goal.integrationOwner || goal.integrationPending || executionHolds(c, {goalId}).length) return false;
+ if (['running', 'uncertain'].includes(c.store.maybe('planning', goalId)?.status)) return false;
+ if (c.store.db.prepare("SELECT 1 FROM requests r JOIN records t ON t.kind='task' AND t.id=r.task_id WHERE r.kind='apiReview' AND r.status='reserved' AND json_extract(t.data,'$.goalId')=?").get(goalId)) return false;
+ if (finalizingPartial && hasPendingReview(c, goal)) return false;
+ const retiringStoppedReview = finalizingPartial && goal.status === 'stopped';
+ return !c.store.all('task').some(task => {
+  if (task.goalId !== goalId) return false;
+  if (task.owner || task.native?.writerActive || ['codex_active', 'legacy_reviewing'].includes(task.status)) return true;
+  if (task.executionActor !== 'codex' || !['paused', 'stopped'].includes(task.status)) return false;
+  return !(retiringStoppedReview && task.goalVersion === goal.version && task.status === 'stopped' && reviewedNativeRejection(task));
+ });
+}
+
 function assertWorkerUnchanged(g,manifest){
  if(digest(g.manifest.executionPolicy??null)!==digest(manifest.executionPolicy??null))throw Error('An existing goal retains its execution backend policy. Prepare a new goal to select another backend.');
  if(g.activatedAt!=null&&digest(g.manifest.workerProfile??null)!==digest(manifest.workerProfile??null))
@@ -101,12 +116,12 @@ export class Goals {
   const g=this.c.store.get('goal',input.goalId);text(input.summary,'summary',12000);if(g.status==='draft'||['completed','partial'].includes(g.status))throw Error('Goal is not ready for finalization');
   const tasks=this.c.store.all('task').filter(t=>t.goalId===g.id);
   const emptyStopped=this.c.beta&&g.status==='stopped'&&input.partial===true&&!tasks.length;
-  if(!tasks.length&&!emptyStopped||!quiescent(this.c,g.id))throw Error('Goal has unfinished owners or no accepted work');
+  if(!tasks.length&&!emptyStopped||!quiescent(this.c,g.id,{finalizingPartial:input.partial===true}))throw Error('Goal has unfinished owners or no accepted work');
   if(isOvernightV2(g.manifest)&&!input.partial&&!overnightCompletionReady(this.c,g,tasks))throw Error('Overnight v2 requires validated plan, independent reviews, integrations and full final suite');
   const unfinished=tasks.filter(t=>t.status!=='accepted');if(unfinished.length&&!input.partial)throw Error('Goal has unfinished tasks; accepted work is required');
   if(unfinished.some(t=>['queued','suspended','running','codex_ready'].includes(t.status)))throw Error('Stop unfinished work before partial finalization');
   const spending={model:this.c.store.spent(g.id).model??0,search:0,download:0,codexReview:0};for(const t of tasks)for(const [kind,n] of Object.entries(this.c.getTask(t.id).spent))spending[kind]=(spending[kind]??0)+n;
-  const receipt={schema:1,goalId:g.id,approvalHash:g.hash,goalVersion:g.version,mode:g.manifest.mode,capabilities:g.manifest.capabilities,environment:g.manifest.environment,deadline:g.deadline,finishedAt:this.c.now(),summary:input.summary,spending,nativeCodexUsage:'host accounting; token totals unavailable',tasks:tasks.map(t=>({id:t.id,hash:t.hash,status:t.status,goalVersion:t.goalVersion,attempts:t.attempts,reviews:t.reviews,deadline:t.deadline,resultHash:digest(t.result),integration:t.integration??null,memory:(t.memory??[]).map(x=>({id:x.id,version:x.version,recipeHash:x.recipeHash}))}))};
+  const receipt={schema:1,goalId:g.id,approvalHash:g.hash,goalVersion:g.version,mode:g.manifest.mode,capabilities:g.manifest.capabilities,environment:g.manifest.environment,deadline:g.deadline,finishedAt:this.c.now(),summary:input.summary,spending,nativeCodexUsage:'host accounting; token totals unavailable',tasks:tasks.map(finalizedTaskReceipt)};
   g.status=unfinished.length||emptyStopped?'partial':'completed';g.receipt=receipt;g.receiptHash=digest(receipt);this.c.store.put('goal',g);this.c.emit('goal.finalized',g.id,null,{status:g.status,receiptHash:g.receiptHash});return {goalId:g.id,status:g.status,receipt,receiptHash:g.receiptHash};
  });}
 }
