@@ -56,6 +56,8 @@ for(const failure of ['http','json','verdict'])test(`known terminal API ${failur
  for(let n=0;n<3;n++)assert.equal(await after.legacyReview.tick(),null);
  assert.equal(attempts,0,'terminal waits must not repeatedly parse or submit invalid responses');
  assert.equal(f.posts(),2);assert.equal(f.c.getTask(first.task.id).reviewWait.recovery,'operator');
+ const partial=new Goals(f.c).finalize({goalId:first.goal.id,partial:true,summary:'Retire this conclusively failed review'},'retire-known-failure');
+ assert.equal(partial.status,'partial');assert.equal(f.c.getTask(first.task.id).reviews,1);
 });
 
 for(const target of ['goal','task'])test(`valid API response survives supported ${target} pause/resume and process restart without spending again`,async t=>{
@@ -64,7 +66,10 @@ for(const target of ['goal','task'])test(`valid API response survives supported 
  await assert.rejects(()=>worker.legacyReview.tick(),/not active|paused|stopped/i);
  assert.equal(f.c.store.db.prepare("SELECT status FROM requests WHERE kind='apiReview'").get().status,'completed');
  const savedTicket=f.c.store.all('review_ticket')[0],savedRequest=f.c.store.db.prepare("SELECT id,data FROM requests WHERE kind='apiReview'").get();
- assert.equal(await worker.legacyReview.tick(),null);assert.equal(f.c.getTask(current.task.id).reviewed,false);
+ f.restart();
+ assert.throws(()=>new Goals(f.c).finalize({goalId:current.goal.id,partial:true,summary:'Keep the saved response for its original verdict'},'close-pending'),/owners/);
+ assert.equal(f.c.store.get('review_ticket',savedTicket.id).status,'reserved');
+ assert.equal(await new Worker({c:f.c,owner:'owner'}).legacyReview.tick(),null);assert.equal(f.c.getTask(current.task.id).reviewed,false);
  f.c.control({[target+'Id']:current[target].id,action:'resume'},'resume');
  const result=await f.childTick();assert.equal(result.first,'accepted');assert.equal(result.second,null);
  const task=f.c.getTask(current.task.id);assert.equal(task.reviews,1);assert.equal(task.spent.apiReview,1);assert.equal(f.posts(),1);assert.equal(task.reviewWait,undefined);
@@ -77,6 +82,7 @@ for(const valid of [true,false])test(`pre-fix unclassified completed API wait is
  let current;const f=await apiFixture(t,({res,c})=>{c.control({goalId:current.goal.id,action:'pause'},'pause');response(res,JSON.stringify(valid?verdict:{...verdict,command:'untrusted'}));});current=await f.candidate(1);
  const worker=new Worker({c:f.c,owner:'owner'});await assert.rejects(()=>worker.legacyReview.tick(),/not active|JSON|verdict/i);
  const task=f.c.getTask(current.task.id);delete task.reviewWait.reasonCode;delete task.reviewWait.recovery;task.reviewWait.reason='API review needs operator attention; saved requests remain spent and no fallback is dispatched';f.c.store.put('task',task);
+ assert.throws(()=>new Goals(f.c).finalize({goalId:current.goal.id,partial:true,summary:'Retain a historical response until it is classified'},'keep-unclassified'),/owners/);
  f.c.control({goalId:current.goal.id,action:'resume'},'resume');
  if(valid){assert.equal((await f.childTick()).first,'accepted');assert.equal(f.c.getTask(task.id).reviewWait,undefined);}
  else{await assert.rejects(()=>worker.legacyReview.tick(),/JSON/i);assert.equal(f.c.getTask(task.id).reviewWait.reasonCode,'invalid_response');assert.deepEqual(await f.childTick(),{first:null,second:null});assert.equal(f.c.getTask(task.id).reviewed,false);}
@@ -150,4 +156,68 @@ test('a completed API response with stale bindings becomes a terminal wait, neve
  const worker=new Worker({c:f.c,owner:'owner'});await assert.rejects(()=>worker.legacyReview.tick(),/stale|changed|binding/i);
  assert.equal(f.c.getTask(current.task.id).reviewWait.recovery,'operator');assert.deepEqual(await f.childTick(),{first:null,second:null});
  assert.equal(f.c.getTask(current.task.id).reviewed,false);assert.equal(f.c.getTask(current.task.id).reviews,1);assert.equal(f.posts(),1);
+ const oldApproval=ticket.binding.goalVersion,newApproval=f.c.getGoal(current.goal.id).version;assert.ok(newApproval>oldApproval);
+ const retired=new Goals(f.c).finalize({goalId:current.goal.id,partial:true,summary:'Retire the response bound to a superseded approval'},'retire-superseded');
+ assert.equal(retired.status,'partial');assert.equal(f.c.getTask(current.task.id).reviews,1);
+ assert.deepEqual(f.c.store.get('review_ticket',ticket.id).binding,ticket.binding);assert.equal(f.posts(),1);
+});
+
+test('a signed-in consult reservation protects only its own goal until its verdict or original expiry', async t => {
+ const root = await mkdtemp(path.join(os.tmpdir(), 'host-review-retirement-'));
+ let c = new Coordinator({root, selectedHost:'codex'});
+ t.after(async () => { c.close(); await rm(root, {recursive:true, force:true}); });
+ async function reserve(id) {
+  const goal = c.preparePortableGoal({submissionId:id,mode:'codex_only',environment:'fixture',objective:'Explain invoice order',acceptance:['Preserve order']}, 'prepare-'+id);
+  c.activateGoal({goalId:goal.id, hash:goal.hash}, 'activate-'+id);
+  const task = c.submitTask({goalId:goal.id,submissionId:id,kind:'consult',actor:'codex',objective:'Explain ordering',acceptance:['Preserve order']}, 'task-'+id);
+  c.startNativeText({taskId:task.id}, 'start-'+id);
+  c.finishNativeText({taskId:task.id,content:'Preserve the incoming row order.'}, 'finish-'+id);
+  const [{binding}] = (await c.reviewService.inbox({goalId:goal.id})).items;
+  const {ticketId} = await c.reviewService.reserve(binding, 'reserve-'+id);
+  return {goal, task, binding, ticketId};
+ }
+ const current = await reserve('current'), other = await reserve('other');
+ c.close();
+ c = new Coordinator({root, selectedHost:'codex'});
+ const goals = new Goals(c);
+ const partial = {goalId:current.goal.id, partial:true, summary:'Retire the consulting task'};
+ assert.throws(() => goals.finalize(partial, 'live-ticket'), /owners/);
+ await c.reviewService.submit({...current.binding, ticketId:current.ticketId, verdict}, 'submit-verdict');
+ assert.equal(goals.finalize(partial, 'settled').status, 'completed');
+ assert.equal(c.store.get('review_ticket', other.ticketId).status, 'reserved');
+ c.now = () => other.binding.expiresAt;
+ await assert.rejects(() => c.reviewService.submit({...other.binding,ticketId:other.ticketId,verdict}, 'late'), /expir/i);
+ assert.equal(goals.finalize({...partial,goalId:other.goal.id}, 'retire-expired').status, 'partial');
+ assert.equal(c.getTask(other.task.id).reviews, 1);
+});
+
+for (const matches of [true, false]) test(`partial retirement checks the hash of a ${matches ? 'matching' : 'distinct'} saved draft at the same version`, async t => {
+ const root = await mkdtemp(path.join(os.tmpdir(), 'saved-review-draft-'));
+ let c = new Coordinator({root, selectedHost:'codex'});
+ t.after(async () => { c.close(); await rm(root, {recursive:true, force:true}); });
+ const raw = {submissionId:'saved',mode:'codex_only',environment:'fixture',objective:'Explain ordering',acceptance:['Preserve order']};
+ const goal = c.preparePortableGoal(raw, 'prepare');
+ c.activateGoal({goalId:goal.id, hash:goal.hash}, 'activate');
+ const revisions = new Goals(c), updated = {...raw, acceptance:['Explain stable ordering']};
+ const proposed = {goalId:goal.id, expectedHash:goal.hash, manifest:updated};
+ const selected = revisions.prepareRevision(proposed, 'first-proposal');
+ const retained = revisions.prepareRevision({...proposed,manifest:matches ? updated : {...raw,acceptance:['Explain ties']}}, 'other-prepared-proposal');
+ revisions.activateRevision({revisionId:selected.id, hash:selected.hash}, 'select-version-two');
+ const task = c.submitTask({goalId:goal.id,submissionId:'consult',kind:'consult',actor:'codex',objective:'Explain ordering',acceptance:['Preserve order']}, 'task');
+ c.startNativeText({taskId:task.id}, 'start');
+ c.finishNativeText({taskId:task.id, content:'Original order.'}, 'finish');
+ const [{binding}] = (await c.reviewService.inbox({goalId:goal.id})).items;
+ const {ticketId} = await c.reviewService.reserve(binding, 'reserve');
+ const next = revisions.prepareRevision({goalId:goal.id, expectedHash:selected.hash, manifest:raw}, 'next-version');
+ revisions.activateRevision({revisionId:next.id, hash:next.hash}, 'select-version-three');
+ c.close();
+ c = new Coordinator({root, selectedHost:'codex'});
+ assert.equal(c.getGoal(goal.id).version, 3);
+ assert.equal(c.store.get('goal_revision',retained.id).status, 'draft');
+ assert.equal(c.store.get('review_ticket',ticketId).binding.goalVersion, 2);
+ const close = () => new Goals(c).finalize({goalId:goal.id,partial:true,summary:'Retire the unused reply'}, 'close');
+ if (matches) assert.throws(close, /owners/);
+ else assert.equal(close().status,'partial');
+ assert.equal(c.store.get('review_ticket',ticketId).status, 'reserved');
+ assert.equal(c.getTask(task.id).reviews, 1);
 });

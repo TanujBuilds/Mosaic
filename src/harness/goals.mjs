@@ -6,7 +6,61 @@ import {randomUUID} from 'node:crypto';
 import {normalizeTask,digest,text} from './contracts.mjs';
 import {taskRoutingManifest} from './routing/runtime.mjs';
 
-function quiescent(c,goalId){return executionHolds(c,{goalId}).length===0&&!c.store.db.prepare("SELECT 1 FROM requests r JOIN records t ON t.kind='task' AND t.id=r.task_id WHERE r.kind='apiReview' AND r.status='reserved' AND json_extract(t.data,'$.goalId')=?").get(goalId)&&!c.store.get('goal',goalId).integrationOwner&&!c.store.get('goal',goalId).integrationPending&&!c.store.all('task').some(t=>t.goalId===goalId&&(t.owner||t.native?.writerActive||t.executionActor==='codex'&&['paused','stopped'].includes(t.status)||['codex_active','legacy_reviewing'].includes(t.status)))&&!['running','uncertain'].includes(c.store.maybe('planning',goalId)?.status);}
+function stoppedAfterReview(task) {
+ return task.status === 'stopped' && ['blocked', 'codex_ready'].includes(task.controlReturnStatus)
+  && task.native?.layout === 'candidate_v1' && task.native.writerActive === false
+  && task.native.status === 'revision_requested' && task.result && task.reviewed === true
+  && task.feedback?.at(-1)?.decision === 'revise' && !task.reviewWait;
+}
+
+function hasPendingReview(c, goal) {
+ // A saved draft can restore its exact version and hash. A lower version can
+ // also create new approvals. At the lowest reachable version the hash matters.
+ return !!c.store.db.prepare(`
+  WITH drafts AS (
+   SELECT CASE WHEN json_type(data,'$.version')='integer' THEN json_extract(data,'$.version') ELSE 0 END AS version,
+          CASE WHEN json_type(data,'$.hash')='text' THEN nullif(json_extract(data,'$.hash'),'') END AS hash
+   FROM records WHERE kind='goal_revision' AND json_extract(data,'$.goalId')=$goal AND json_extract(data,'$.status')='draft'
+  ), tickets AS (
+   SELECT id,data,json_extract(data,'$.binding.goalVersion') AS version,json_extract(data,'$.binding.goalHash') AS hash
+   FROM records WHERE kind='review_ticket' AND json_extract(data,'$.goalId')=$goal AND json_extract(data,'$.status')='reserved'
+  )
+  SELECT 1 FROM tickets ticket
+  WHERE (json_type(ticket.data,'$.expiresAt') IS NOT 'integer' OR json_extract(ticket.data,'$.expiresAt')>$now)
+    AND NOT (json_extract(ticket.data,'$.binding.goalId') IS $goal
+      AND json_type(ticket.data,'$.binding.goalVersion') IS 'integer' AND ticket.version BETWEEN 1 AND $version
+      AND typeof(ticket.hash)='text' AND length(ticket.hash)>0
+      AND NOT (ticket.version=$version AND ticket.hash=$hash)
+      AND NOT EXISTS (SELECT 1 FROM drafts WHERE drafts.version<ticket.version
+        OR (drafts.version=ticket.version AND (drafts.hash IS NULL OR drafts.hash=ticket.hash))))
+    AND NOT EXISTS (
+     SELECT 1 FROM requests request JOIN records task ON task.kind='task' AND task.id=request.task_id
+     WHERE json_extract(ticket.data,'$.reviewer.source')='api'
+       AND request.kind='apiReview' AND request.id=json_extract(ticket.data,'$.requestId')
+       AND request.task_id=json_extract(ticket.data,'$.taskId')
+       AND (request.status='failed' OR (request.status='completed'
+         AND json_extract(task.data,'$.reviewWait.ticketId')=ticket.id
+         AND json_extract(task.data,'$.reviewWait.requestId')=request.id
+         AND json_extract(task.data,'$.reviewWait.source')='api'
+         AND json_extract(task.data,'$.reviewWait.reasonCode')='invalid_response'))
+    ) LIMIT 1`).get({$goal:goal.id, $version:goal.version, $hash:goal.hash, $now:c.now()});
+}
+
+function quiescent(c, goalId, {finalizingPartial = false} = {}) {
+ const goal = c.store.get('goal', goalId);
+ if (goal.integrationOwner || goal.integrationPending || executionHolds(c, {goalId}).length) return false;
+ if (['running', 'uncertain'].includes(c.store.maybe('planning', goalId)?.status)) return false;
+ if (c.store.db.prepare("SELECT 1 FROM requests r JOIN records t ON t.kind='task' AND t.id=r.task_id WHERE r.kind='apiReview' AND r.status='reserved' AND json_extract(t.data,'$.goalId')=?").get(goalId)) return false;
+ if (finalizingPartial && hasPendingReview(c, goal)) return false;
+ const retiringStoppedReview = finalizingPartial && goal.status === 'stopped';
+ return !c.store.all('task').some(task => {
+  if (task.goalId !== goalId) return false;
+  if (task.owner || task.native?.writerActive || ['codex_active', 'legacy_reviewing'].includes(task.status)) return true;
+  if (task.executionActor !== 'codex' || !['paused', 'stopped'].includes(task.status)) return false;
+  return !(retiringStoppedReview && task.goalVersion === goal.version && stoppedAfterReview(task));
+ });
+}
+
 function assertWorkerUnchanged(g,manifest){
  if(digest(g.manifest.executionPolicy??null)!==digest(manifest.executionPolicy??null))throw Error('An existing goal retains its execution backend policy. Prepare a new goal to select another backend.');
  if(g.activatedAt!=null&&digest(g.manifest.workerProfile??null)!==digest(manifest.workerProfile??null))
@@ -101,7 +155,7 @@ export class Goals {
   const g=this.c.store.get('goal',input.goalId);text(input.summary,'summary',12000);if(g.status==='draft'||['completed','partial'].includes(g.status))throw Error('Goal is not ready for finalization');
   const tasks=this.c.store.all('task').filter(t=>t.goalId===g.id);
   const emptyStopped=this.c.beta&&g.status==='stopped'&&input.partial===true&&!tasks.length;
-  if(!tasks.length&&!emptyStopped||!quiescent(this.c,g.id))throw Error('Goal has unfinished owners or no accepted work');
+  if(!tasks.length&&!emptyStopped||!quiescent(this.c,g.id,{finalizingPartial:input.partial===true}))throw Error('Goal has unfinished owners or no accepted work');
   if(isOvernightV2(g.manifest)&&!input.partial&&!overnightCompletionReady(this.c,g,tasks))throw Error('Overnight v2 requires validated plan, independent reviews, integrations and full final suite');
   const unfinished=tasks.filter(t=>t.status!=='accepted');if(unfinished.length&&!input.partial)throw Error('Goal has unfinished tasks; accepted work is required');
   if(unfinished.some(t=>['queued','suspended','running','codex_ready'].includes(t.status)))throw Error('Stop unfinished work before partial finalization');

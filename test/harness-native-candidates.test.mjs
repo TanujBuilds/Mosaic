@@ -8,14 +8,15 @@ import {Coordinator} from '../src/harness/coordinator.mjs';
 import {Worker} from '../src/harness/worker.mjs';
 import {Integration} from '../src/harness/integration.mjs';
 import {Goals} from '../src/harness/goals.mjs';
+import {digest} from '../src/harness/contracts.mjs';
 import {spawn} from 'node:child_process';
 
-async function fixture(t,mode='collaborative',{initialAnswer=0}={}){
+async function fixture(t,mode='collaborative',{initialAnswer=0,hostReview=false}={}){
  const root=await mkdtemp(path.join(os.tmpdir(),'harness-integrate-')),repo=path.join(root,'repo');await mkdir(path.join(repo,'src'),{recursive:true});await mkdir(path.join(repo,'checks'));
  await writeFile(path.join(repo,'src/answer.mjs'),`export const answer=${initialAnswer};\n`);await writeFile(path.join(repo,'checks/verify.mjs'),"import {answer} from '../src/answer.mjs';if(answer!==42)process.exit(1);\n");
  for(const a of [['init','-q'],['config','user.email','fixture@example.invalid'],['config','user.name','Fixture'],['add','.'],['commit','-qm','base']])await git(repo,...a);
- const c=new Coordinator({root:path.join(root,'state')});t.after(async()=>{c.close();await rm(root,{recursive:true,force:true});});
- const g=c.prepareGoal({submissionId:'g',objective:'Implement42',acceptance:['All checks pass'],mode,environment:'fixture',project:{repo,baseCommit:await git(repo,'rev-parse','HEAD'),readPaths:['src/','checks/'],writePaths:['src/'],checks:[{id:'verify',argv:[process.execPath,'checks/verify.mjs']}]}},'p');c.activateGoal({goalId:g.id,hash:g.hash},'a');
+ const c=new Coordinator({root:path.join(root,'state'),...(hostReview?{selectedHost:'codex'}:{})});t.after(async()=>{c.close();await rm(root,{recursive:true,force:true});});
+ const g=c.prepareGoal({submissionId:'g',objective:'Implement42',acceptance:['All checks pass'],mode,environment:'fixture',project:{repo,baseCommit:await git(repo,'rev-parse','HEAD'),readPaths:['src/','checks/'],writePaths:['src/'],checks:[{id:'verify',argv:[process.execPath,'checks/verify.mjs']}]}},'p',{portable:hostReview});c.activateGoal({goalId:g.id,hash:g.hash},'a');
  const checksFactory=w=>({verify:async()=>({fixture:true}),run:async checks=>Promise.all(checks.map(async check=>{const r=await command(check.argv,{cwd:w.root});return {...r,id:check.id,passed:r.code===0,screenshots:[]};}))});
  const integration=new Integration({c,checksFactory});return {root,repo,c,g,checksFactory,integration,config:{environment:'fixture'}};
 }
@@ -359,4 +360,54 @@ test('unsupported model metadata rejects native start before writer reservation'
  await assert.rejects(bad.startNative({taskId:a.id,layout:'candidate_v1',registration:{version:1,taskId:a.id,role:'implementer',actor:'codex',model:{requested:'host-b'}}},'bad-native-model'),/unavailable|unsupported/i);
  assert.deepEqual(f.c.getTask(a.id),before);assert.equal(f.c.store.all('agent').length,0);
  assert.equal(f.c.store.db.prepare('SELECT COUNT(*) AS n FROM requests').get().n,0);
+});
+
+for (const reviews of [1, 2]) test(`explicit stop can retire a rejected native candidate with ${reviews - 1} corrections remaining after restart`, async t => {
+ const f = await fixture(t, 'collaborative', {hostReview:true});
+ const taskRow = f.c.submitTask({goalId:f.g.id, ...task, actor:'codex', limits:{reviews}}, 'submit');
+ const native = await f.integration.startNative({taskId:taskRow.id, layout:'candidate_v1'}, 'start');
+ await writeFile(path.join(native.native.worktree, 'src/answer.mjs'), 'export const answer=42;\n');
+ await f.integration.finishNative({taskId:taskRow.id, summary:'Preserve the checked candidate'}, 'finish');
+ const [{binding}] = (await f.c.reviewService.inbox({goalId:f.g.id})).items;
+ const {ticketId} = await f.c.reviewService.reserve(binding, 'review');
+ f.c.control({goalId:f.g.id, action:'stop'}, 'stop-during-review');
+ assert.throws(() => new Goals(f.c).finalize({goalId:f.g.id, partial:true, summary:'Review is outstanding'}, 'pending'), /owners/);
+ f.c.control({goalId:f.g.id, action:'resume'}, 'restore-review');
+ const blocked = await f.c.reviewService.submit({...binding, ticketId, verdict:{
+  decision:'revise', feedback:'The current value needs revision.', findings:[{message:'Replace the hardcoded answer.', path:'src/answer.mjs', line:1}]
+ }}, 'revise');
+ const priorStatus = reviews === 1 ? 'blocked' : 'codex_ready';
+ assert.equal(blocked.status, priorStatus);
+ assert.equal(blocked.native.writerActive, false);
+ if (reviews > 1) assert.throws(() => new Goals(f.c).finalize({goalId:f.g.id, partial:true, summary:'Keep runnable revision'}, 'before-stop'), /Stop unfinished work/);
+ const sibling = f.c.submitTask({goalId:f.g.id, submissionId:'sibling', kind:'consult', actor:'deepseek', objective:'Explain the answer', acceptance:['Clear explanation']}, 'submit-sibling');
+ assert.equal(f.c.claimNext('fixture-worker').id, sibling.id);
+ f.c.completeTask(sibling.id, {content:'The answer is a constant.'}, 'fixture-worker', {reviewRequired:true});
+ const [{binding:siblingBinding}] = (await f.c.reviewService.inbox({goalId:f.g.id})).items;
+ const {ticketId:siblingTicket} = await f.c.reviewService.reserve(siblingBinding, 'sibling-review');
+ f.c.control({goalId:f.g.id, action:'stop'}, 'stop');
+ const reopened = new Coordinator({root:path.join(f.root, 'state'), selectedHost:'codex'});
+ try {
+  const goals = new Goals(reopened);
+  assert.equal(reopened.getTask(taskRow.id).controlReturnStatus, priorStatus);
+  const input = {goalId:f.g.id, summary:'Retire the rejected change', partial:true};
+  assert.throws(() => goals.finalize({...input, partial:false}, 'full'), /owners|unfinished/);
+  assert.throws(() => goals.finalize(input, 'sibling-has-no-verdict'), /owners/);
+  assert.equal(reopened.store.get('review_ticket', siblingTicket).status, 'reserved');
+  reopened.control({goalId:f.g.id, action:'resume'}, 'resume-sibling');
+  await reopened.reviewService.submit({...siblingBinding, ticketId:siblingTicket, verdict:{decision:'accept', feedback:'Clear explanation', findings:[]}}, 'accept-sibling');
+  reopened.control({goalId:f.g.id, action:'stop'}, 'stop-reviewed');
+  const before = reopened.getTask(taskRow.id);
+  const receipt = goals.finalize(input, 'retire');
+  assert.equal(receipt.status, 'partial');
+  const saved = receipt.receipt.tasks.find(row => row.id === taskRow.id);
+  assert.equal(saved.integration, null);
+  assert.equal(saved.reviews, 1);
+  assert.equal(saved.resultHash, digest(blocked.result));
+  assert.deepEqual(goals.finalize(input, 'retire'), receipt);
+  assert.deepEqual(reopened.getTask(taskRow.id), before);
+  assert.equal(await git(f.repo, 'rev-parse', 'HEAD'), f.g.manifest.project.baseCommit);
+ } finally {
+  reopened.close();
+ }
 });
