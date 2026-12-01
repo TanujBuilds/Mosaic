@@ -1,8 +1,14 @@
 # Product context and decisions
 
-Current orientation: November 17, 2026. Mosaic is an experimental MIT source preview at [TanujBuilds/Mosaic](https://github.com/TanujBuilds/Mosaic). The latest accepted source checkpoint documented here is `202338e0a143fef4150d1cca3ccdb49661778890`; the [changelog](../CHANGELOG.md#source-checkpoint--november-17-2026-owner-workflow-foundation) records its qualification scope and preserves the earlier November 17 and November 16 checkpoints. Later source commits require their own acceptance. The [six-stage roadmap](ROADMAP.md) states the remaining exit evidence. Machine-specific handoff notes and raw task evidence stay private and outside Git.
+Current orientation: November 30, 2026. Mosaic is a public MIT beta at [TanujBuilds/Mosaic](https://github.com/TanujBuilds/Mosaic), installed on Apple Silicon Macs through the pinned one-line installer in the README. Later sections keep earlier checkpoints and their evidence limits as history.
 
-## Purpose and current direction
+## Current direction (November 30, 2026)
+
+The owner confirmed that Mosaic's core purpose is **reliable, reviewed delivery**: a request from a project chat becomes an approved plan and exact scope, runs in an isolated Git checkout with protected checks and independent review, and lands as one commit that survives interruption and restart without disturbing the user's original checkout. The shipped release path is Codex-only through a signed-in Codex app.
+
+Saving frontier-model usage by delegating to a local or hosted API worker was the October direction. It remains an optional mode, not the product's main claim. Matched benchmarks against plain Codex have not shown a general cost or speed advantage, so prioritize correctness, recovery and delivery experience, and report cost per task as measured.
+
+## Purpose
 
 Using several models on one job means carrying context between tools, reconciling plans and deciding which results to trust. Mosaic keeps one versioned goal, bounded assignments, checks and review evidence so the user can see what was done and what remains uncertain. Useful checked results with less manual coordination are the goal; model activity alone is not success.
 
