@@ -476,3 +476,46 @@ for (const reviews of [1, 2]) test(`explicit stop can retire a rejected native c
   reopened.close();
  }
 });
+
+test('deadline expiry after partial closure does not re-block the retired candidate scope', async t => {
+ const f = await fixture(t, 'collaborative', {hostReview:true});
+ const taskRow = f.c.submitTask({goalId:f.g.id, ...task, actor:'codex', limits:{reviews:1}}, 'submit');
+ const native = await f.integration.startNative({taskId:taskRow.id, layout:'candidate_v1'}, 'start');
+ await writeFile(path.join(native.native.worktree, 'src/answer.mjs'), 'export const answer=42;\n');
+ await f.integration.finishNative({taskId:taskRow.id, summary:'Preserve the checked candidate'}, 'finish');
+ const [{binding}] = (await f.c.reviewService.inbox({goalId:f.g.id})).items;
+ const {ticketId} = await f.c.reviewService.reserve(binding, 'review');
+ await f.c.reviewService.submit({...binding, ticketId, verdict:{decision:'revise', feedback:'Needs revision.', findings:[{message:'Replace the hardcoded answer.', path:'src/answer.mjs', line:1}]}}, 'revise');
+ // A queued sibling that never starts is stopped with the goal. The deadline
+ // sweep later settles it as partial after the goal receipt already exists.
+ const sibling = f.c.submitTask({goalId:f.g.id, submissionId:'never-started', kind:'consult', actor:'deepseek', objective:'Explain the answer', acceptance:['Clear explanation']}, 'submit-sibling');
+ f.c.control({goalId:f.g.id, action:'stop'}, 'stop');
+ const receipt = new Goals(f.c).finalize({goalId:f.g.id, summary:'Retire the rejected change', partial:true}, 'retire');
+ assert.equal(receipt.receipt.tasks.find(row => row.id === sibling.id).status, 'stopped');
+ const {deadline} = f.c.getGoal(f.g.id);
+ const later = new Coordinator({root:path.join(f.root, 'state'), selectedHost:'codex', now:() => deadline + 1});
+ try {
+  later.expireQuiescent();
+  assert.equal(later.getGoal(f.g.id).receiptHash, receipt.receiptHash);
+  assert.equal(later.getTask(sibling.id).status, 'stopped');
+  const next = later.preparePortableGoal({submissionId:'successor', mode:'codex_only', environment:'fixture', objective:'Compute the approved answer', acceptance:['Checks pass'], project:f.g.manifest.project}, 'prepare-successor');
+  const {capacitySnapshot, writeScopeWait} = await import('../src/harness/scheduling/capacity.mjs');
+  const preview = change => {
+   const snapshot = capacitySnapshot(later);
+   change?.(snapshot.tasks.find(row => row.id === sibling.id));
+   return writeScopeWait({goal:next, task:{id:'successor-preview', spec:later.getTask(taskRow.id).spec}, snapshot});
+  };
+  assert.equal(preview(), null);
+  // Records already settled by an earlier release remain verifiable.
+  const legacyExpiry = row => {row.status = 'partial'; row.reason = 'Original deadline reached; saved evidence retained';};
+  assert.equal(preview(legacyExpiry), null);
+  for (const change of [
+   row => {legacyExpiry(row); row.attempts++;},
+   row => {legacyExpiry(row); row.reason = 'Other reason';},
+   row => {legacyExpiry(row); row.executionActor = 'codex';},
+   row => {row.status = 'accepted';}
+  ]) assert.equal(preview(change)?.reasonCode, 'write_scope_busy');
+ } finally {
+  later.close();
+ }
+});

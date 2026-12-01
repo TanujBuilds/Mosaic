@@ -411,6 +411,8 @@ export class Coordinator {
  expireQuiescent(){return this.store.tx(()=>{
   for(const t of this.store.unfinishedTasks()){
    const g=this.store.get('goal',t.goalId),now=this.now();
+   // A finalized goal's receipt is immutable evidence; leave its tasks as recorded.
+   if(['completed','partial'].includes(g.status))continue;
    if(executionHolds(this,{goalId:g.id}).some(row=>!row.taskId||row.taskId===t.id)||t.owner||t.status==='legacy_reviewing'||t.executionActor==='codex'||g.integrationOwner===t.id)continue;
    if(now>=Math.min(g.deadline,t.deadline??g.deadline)){
     this.settleTask(t,'partial','Original deadline reached; saved evidence retained','task.expired');

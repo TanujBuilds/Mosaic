@@ -59,6 +59,14 @@ export function readRetirementReview(c, goal, ticketId) {
 }
 
 const closedStatuses = new Set(['accepted','partial','failed','cancelled','stopped','blocked']);
+export const deadlineReachedReason = 'Original deadline reached; saved evidence retained';
+// Earlier releases let the deadline sweep settle an idle stopped or blocked
+// task after its goal was finalized. Only the status and reason changed; every
+// other receipt field must still match exactly.
+function expiredAfterClosure(row, task) {
+ return ['stopped','blocked'].includes(row?.status) && task.status === 'partial'
+  && task.reason === deadlineReachedReason && task.executionActor !== 'codex';
+}
 export function finalizedTaskReceipt(task) {
  return {
   id:task.id, hash:task.hash, status:task.status, goalVersion:task.goalVersion,
@@ -81,6 +89,7 @@ export function finalizedTaskSetMatches(goal, tasks) {
    || !task.spec || task.hash !== digest(task.spec) || task.result === undefined
    || (task.memory != null && (!Array.isArray(task.memory) || task.memory.some(entry => !entry)))) return false;
   const expected = finalizedTaskReceipt(task);
+  if (expiredAfterClosure(row, task)) expected.status = row.status;
   return Object.keys(expected).every(key => Object.hasOwn(row,key) && isDeepStrictEqual(row[key],expected[key]));
  });
 }
