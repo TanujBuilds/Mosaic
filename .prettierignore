@@ -1,0 +1,17 @@
+node_modules/
+.data/
+# Byte-sensitive inputs: fixtures, recorded evidence and generated research data.
+test/fixtures/
+docs/
+**/*.md
+**/*.json
+**/*.yml
+**/*.py
+**/*.c
+**/*.html
+**/*.css
+# Approvals bind a hash of these exact source bytes (native check implementation).
+# Reformatting them would invalidate saved approvals; change them only deliberately.
+src/project/check-backends/
+src/project/sandbox.mjs
+src/project/contracts.mjs
