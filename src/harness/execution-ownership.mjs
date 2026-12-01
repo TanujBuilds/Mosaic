@@ -130,13 +130,12 @@ export function executionApproval(c, {goalId, revisionId}, {ignoreRequestId} = {
     goal.integrationOwner ||
     goal.integrationPending ||
     c.store
-      .all('task')
+      .tasksForGoal(goalId)
       .some(
         t =>
-          t.goalId === goalId &&
-          (t.owner ||
-            t.native?.writerActive ||
-            ['running', 'uncertain', 'taking_over', 'codex_active', 'legacy_reviewing'].includes(t.status)),
+          t.owner ||
+          t.native?.writerActive ||
+          ['running', 'uncertain', 'taking_over', 'codex_active', 'legacy_reviewing'].includes(t.status),
       ) ||
     ['running', 'uncertain'].includes(c.store.maybe('planning', goalId)?.status) ||
     executionHolds(c, {goalId}).some(row => row.id !== ignoreRequestId)

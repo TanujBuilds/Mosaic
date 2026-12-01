@@ -98,9 +98,7 @@ export function routeDecision(c, goal, task, observation) {
 export function previewRoute(c, {goalId, task}) {
   const goal = c.store.get('goal', goalId);
   assertRoutingApproval(goal);
-  const saved = c.store
-    .all('task')
-    .find(t => t.goalId === goalId && t.spec.submissionId === task.submissionId);
+  const saved = c.store.tasksForGoal(goalId).find(t => t.spec.submissionId === task.submissionId);
   const spec = normalizeTask(task, saved ? taskRoutingManifest(c, goal, saved) : goal.manifest, c.registry, {
     checkRoutingEligibility: false,
     existingTask: saved,

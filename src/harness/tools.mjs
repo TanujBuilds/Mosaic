@@ -862,7 +862,7 @@ export class Dispatcher {
     );
     add('queue_get', 'Inspect execution queue and separate review inbox.', {goalId: str}, [], false, i => {
       const p = c.effectivePriorities(),
-        tasks = c.store.all('task').filter(t => !i.goalId || t.goalId === i.goalId);
+        tasks = i.goalId ? c.store.tasksForGoal(i.goalId) : c.store.all('task');
       return {
         execution: tasks
           .filter(t =>

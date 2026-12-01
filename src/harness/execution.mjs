@@ -235,21 +235,20 @@ export function assertExecutionConfiguration(c) {
   const held = goal =>
     ['draft', 'active', 'paused', 'stopped'].includes(goal.status) ||
     c.store
-      .all('task')
+      .tasksForGoal(goal.id)
       .some(
         task =>
-          task.goalId === goal.id &&
-          (task.owner ||
-            task.native?.writerActive ||
-            [
-              'running',
-              'uncertain',
-              'taking_over',
-              'codex_active',
-              'legacy_reviewing',
-              'awaiting_review',
-              'ready_to_integrate',
-            ].includes(task.status)),
+          task.owner ||
+          task.native?.writerActive ||
+          [
+            'running',
+            'uncertain',
+            'taking_over',
+            'codex_active',
+            'legacy_reviewing',
+            'awaiting_review',
+            'ready_to_integrate',
+          ].includes(task.status),
       ) ||
     goal.integrationOwner ||
     goal.integrationPending ||

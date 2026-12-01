@@ -184,7 +184,11 @@ export function unresolvedQuestions(c, {goalId}) {
     const matches = task =>
       (goalId === undefined || task.goalId === goalId) &&
       ['awaiting_user', 'awaiting_supervisor'].includes(task.status);
-    for (const task of records.matching('task', matches)) {
+    const where = {
+      status: ['awaiting_user', 'awaiting_supervisor'],
+      ...(goalId === undefined ? {} : {goalId}),
+    };
+    for (const task of records.matching('task', matches, {where})) {
       if (!goals.has(task.goalId)) goals.set(task.goalId, records.entry('goal', task.goalId)?.value);
       const question = currentQuestion(goals.get(task.goalId), task);
       if (question) questions.push({taskId: task.id, goalId: task.goalId, status: task.status, question});
@@ -196,14 +200,16 @@ export function unresolvedQuestions(c, {goalId}) {
 function readInbox(c, records, goalId, actor, subjectId, itemId) {
   const scopedGoal = goalId === null ? null : records.entry('goal', goalId);
   if (goalId !== null && !scopedGoal) return {items: [], hasMore: false};
-  const selected = (kind, matches) =>
+  const selected = (kind, matches, where) =>
     subjectId === null
-      ? records.matching(kind, matches, {newest: true, positioned: true})
+      ? records.matching(kind, matches, {newest: true, positioned: true, where})
       : [records.entry(kind, subjectId, matches)];
   const visibleGoal = goal =>
     goal.status === 'draft' ||
     (['paused', 'stopped'].includes(goal.status) && (subjectId !== null || hasControlIdentity(goal)));
-  const goalRows = scopedGoal ? [scopedGoal] : selected('goal', visibleGoal);
+  const goalRows = scopedGoal
+    ? [scopedGoal]
+    : selected('goal', visibleGoal, {status: ['draft', 'paused', 'stopped']});
   const rows = [];
   for (const row of goalRows) {
     if (row && visibleGoal(row.value) && (subjectId === null || row.value.id === subjectId)) {
@@ -216,7 +222,8 @@ function readInbox(c, records, goalId, actor, subjectId, itemId) {
     inboxTaskStatuses.has(task.status) &&
     (actor === null || (task.executionActor ?? task.spec.actor) === actor);
   let taskCount = 0;
-  for (const row of selected('task', matches)) {
+  const taskFilter = {status: [...inboxTaskStatuses], ...(goalId === null ? {} : {goalId})};
+  for (const row of selected('task', matches, taskFilter)) {
     if (!row) continue;
     const task = row.value;
     const goal = (scopedGoal ?? records.entry('goal', task.goalId))?.value;
@@ -348,7 +355,7 @@ function readOwnerGoalView(c, goalId, records) {
     Array.isArray(project?.checks) &&
     Buffer.byteLength(JSON.stringify([project.readPaths, project.writePaths, checks])) <= maxScopeBytes;
   const selected = [];
-  for (const task of records.matching('task', task => task.goalId === goal.id)) {
+  for (const task of records.matching('task', task => task.goalId === goal.id, {where: {goalId: goal.id}})) {
     selected.push(task);
     if (selected.length === 101) break;
   }
@@ -359,7 +366,7 @@ function readOwnerGoalView(c, goalId, records) {
     for (const operation of records.matching(
       'operation',
       op => op.name === 'task_integrate' && wanted.has(op.taskId),
-      {newest: true},
+      {newest: true, where: {taskId: [...wanted]}},
     )) {
       operations.set(operation.taskId, {id: operation.id, status: operation.status});
       wanted.delete(operation.taskId);

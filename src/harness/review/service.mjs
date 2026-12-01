@@ -138,12 +138,10 @@ export class ReviewService {
     if (cursor !== undefined && (typeof cursor !== 'string' || !/^\d{1,10}$/.test(cursor)))
       throw Error('Invalid review inbox cursor');
     const after = Number(cursor ?? 0),
-      tasks = this.c.store
-        .all('task')
+      tasks = (goalId ? this.c.store.tasksForGoal(goalId) : this.c.store.all('task'))
         .filter(
           t =>
             t.sequence > after &&
-            (!goalId || t.goalId === goalId) &&
             t.status === 'awaiting_review' &&
             this.c.store.get('goal', t.goalId).manifest.reviewPolicy,
         )

@@ -79,9 +79,8 @@ export function validateOvernightGraph(tasks, manifest) {
 export function effectiveIntegrationChecks(c, task, manifest) {
   if (!isOvernightV2(manifest) || task.spec.role === 'final') return manifest.project.checks;
   const ids = new Set([...manifest.overnightPolicy.preflightCheckIds, ...task.spec.permissions.checks]);
-  for (const t of c.store.all('task'))
-    if (t.goalId === task.goalId && t.status === 'accepted' && t.integration)
-      for (const id of t.spec.permissions.checks) ids.add(id);
+  for (const t of c.store.tasksForGoal(task.goalId))
+    if (t.status === 'accepted' && t.integration) for (const id of t.spec.permissions.checks) ids.add(id);
   return manifest.project.checks.filter(check => ids.has(check.id));
 }
 export const preflightIdentity = (g, runtimeIdentity, inventory, dependencies) =>

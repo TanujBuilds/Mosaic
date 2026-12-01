@@ -177,11 +177,8 @@ export class OvernightPreflight {
       (original.integrationOwner ||
         original.integrationPending ||
         c.store
-          .all('task')
-          .some(
-            t =>
-              t.goalId === goalId && (t.owner || t.native?.writerActive || t.status === 'legacy_reviewing'),
-          ) ||
+          .tasksForGoal(goalId)
+          .some(t => t.owner || t.native?.writerActive || t.status === 'legacy_reviewing') ||
         ['running', 'uncertain'].includes(c.store.maybe('planning', goalId)?.status))
     )
       throw Error('Revised preflight requires verified quiescent owners');
