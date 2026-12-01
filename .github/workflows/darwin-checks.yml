@@ -39,6 +39,11 @@ jobs:
           git config --global user.name 'Mosaic qualification'
           git config --global user.email 'qualification@example.invalid'
           git config --global init.defaultBranch main
+      - name: Install the pinned Codex CLI for the legacy sandbox backend
+        run: |
+          npm install -g --prefix "$RUNNER_TEMP/codex" @openai/codex@0.171.0 --ignore-scripts --no-audit --no-fund
+          echo "$RUNNER_TEMP/codex/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/codex/bin/codex" --version
       - name: Provision qualification inputs from public bytes
         run: node scripts/prepare-darwin-tests.mjs --dir /private/tmp/mosaic-darwin
       - name: Run the darwin-required suite
