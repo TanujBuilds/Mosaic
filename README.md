@@ -34,7 +34,7 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm test
 ```
 
-On a Mac, `npm run test:darwin` adds the sandbox, installer and packaging tests. The [development guide](docs/DEVELOPMENT.md) covers prerequisites and test selection. `node src/demo.mjs` still runs the original text-handoff demo with fake models. It predates the coding workflow and is not how Mosaic works today.
+On a Mac, `npm run test:darwin` adds the sandbox, installer and packaging tests. The [development guide](docs/DEVELOPMENT.md) covers prerequisites and test selection.
 
 ## Choose a setup path
 

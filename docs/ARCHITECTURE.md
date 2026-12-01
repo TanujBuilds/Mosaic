@@ -64,9 +64,7 @@ Current real-host portable registration is manual/unprobed. The generic host ada
 
 ## Separate generations and installations
 
-The original [`src/coordinator.mjs`](../src/coordinator.mjs), [`src/store.mjs`](../src/store.mjs) and [`src/demo.mjs`](../src/demo.mjs) use a JSONL text-handoff contract. [`src/live.mjs`](../src/live.mjs) adds the original live terminal adapters. The demo uses fake responses and applies no task edits or coding checks.
-
-The preserved [`src/project/`](../src/project) runner and [`src/project-cli.mjs`](../src/project-cli.mjs) provide the legacy staged overnight workflow, with its own journal, worktree and protected checks. [`src/task-queue-cli.mjs`](../src/task-queue-cli.mjs) sequences approved legacy coding jobs. These remain available source paths; they are not the current SQLite coordinator's universal interface.
+The October text-handoff demo, the staged overnight runner (`src/project-cli.mjs`, its runner and task queue) and its dashboard were removed on November 30, 2026; git history before that date keeps them. [`src/project/`](../src/project) still provides the journal, workspace, Git and protected-check modules the coordinator uses.
 
 The opt-in four-mode core uses `frontier-harness`. Portable beta uses a separate `mosaic-beta` bridge, configuration and state. Its observer can read either service, but observing both does not merge goals, approvals or budgets. Research modules and historical packets remain in source; research is parked in this coding-core scope and reading them grants no dispatch authority.
 

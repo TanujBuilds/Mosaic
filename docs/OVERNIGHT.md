@@ -1,5 +1,7 @@
 # Overnight coding on the Mac
 
+> **Historical.** The code this page describes (the text-handoff demo, staged overnight runner and task queue) was removed on November 30, 2026. Git history before that date keeps it. The current coordinator's overnight mode is documented in [the coding core](MOSAIC_CODING_CORE.md).
+
 ## What this adds
 
 A large request becomes one approved, ordered plan. **DeepSeek writes the plan and does the implementation** through the existing single service across both Sparks; the Mac coordinator owns permissions, edits, checks, attempts, deadlines, checkpoint commits and the event history. By default, **Codex reviews finished evidence** after checks pass, at most two calls per stage. The owner may explicitly request one pre-stage guidance call. Codex does not write routine assignments or edit code.
