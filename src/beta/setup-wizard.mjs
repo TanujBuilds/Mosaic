@@ -227,7 +227,7 @@ export async function collectPortableSetup(
 ) {
   if (!choose)
     output.write(
-      "Mosaic runs coding tasks from your coding app's chat. Most people use the coding app only. A worker is an optional model server you already run; task context you approve is sent to it. Remote and hosted endpoints send it off this Mac. Review in your coding app may use its cloud service, even with a local worker.\n",
+      "Mosaic runs coding tasks from your coding app's chat. Most people use the coding app only. A worker is an optional model server you already run; approved task context is sent to it. Remote and hosted endpoints send it off this Mac. Review in your coding app may use its cloud service, even with a local worker.\n",
     );
   if (existingSettings)
     output.write(

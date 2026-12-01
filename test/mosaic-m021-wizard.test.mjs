@@ -134,7 +134,7 @@ for (const [choice, location, url] of [
     assert.equal(result.settings.providers[0].transport, 'openai-chat');
     assert.equal(result.settings.workerLocation, undefined);
     assert.equal(result.settings.providers[0].location, undefined);
-    assert.match(io.text(), /task context you approve is sent to it/);
+    assert.match(io.text(), /approved task context is sent to it/);
     assert.match(io.text(), /Remote and hosted endpoints send it off this Mac/);
     assert.match(io.text(), /may use its cloud service, even with a local worker/);
     assert.match(io.text(), /cloud service/);
