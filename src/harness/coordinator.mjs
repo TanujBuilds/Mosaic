@@ -932,10 +932,7 @@ export class Coordinator {
       ...g,
       ...(isOvernightV2(g.manifest) ? {overnightRun: this.store.maybe('overnight_run', id) ?? null} : {}),
       planning: planning ? {...planning, spent: this.store.spent(id).model ?? 0} : null,
-      tasks: this.store
-        .all('task')
-        .filter(t => t.goalId === id)
-        .map(t => this.getTask(t.id)),
+      tasks: this.store.tasksForGoal(id).map(t => this.getTask(t.id)),
       reviewerRuns: this.store.all('reviewer').filter(r => r.goalId === id),
     };
   }
@@ -1077,7 +1074,7 @@ export class Coordinator {
         if (duplicate.hash !== hash) throw Error('Submission conflict');
         return this.getTask(duplicate.id);
       }
-      const existing = this.store.all('task').filter(t => t.goalId === goalId);
+      const existing = this.store.tasksForGoal(goalId);
       if (existing.length >= g.manifest.limits.maxTasks) throw Error('Goal task cap reached');
       if (spec.kind === 'learning' && existing.some(t => t.spec.kind === 'learning'))
         throw Error('Learning assignment limit reached');
@@ -1099,7 +1096,7 @@ export class Coordinator {
         hash,
         ...(providerBinding ? {providerBinding} : {}),
         status: spec.actor === 'codex' ? 'codex_ready' : 'queued',
-        sequence: this.store.all('task').length + 1,
+        sequence: this.store.taskCount() + 1,
         createdAt: this.now(),
         startedAt: null,
         deadline: null,
@@ -1893,9 +1890,7 @@ export class Coordinator {
       if (input.action === 'resume' && g.status === 'draft' && isOvernightV2(g.manifest))
         throw Error('Use exact goal_activate after successful preflight');
       if (input.action === 'resume' && this.now() >= g.deadline) throw Error('Original deadline exceeded');
-      const targets = this.store
-        .all('task')
-        .filter(t => (input.goalId ? t.goalId === g.id : t.id === input.taskId));
+      const targets = input.goalId ? this.store.tasksForGoal(g.id) : [this.store.get('task', input.taskId)];
       if (input.goalId) {
         if (['completed', 'partial'].includes(g.status)) throw Error('Goal is terminal');
         g.status = input.action === 'resume' ? 'active' : input.action === 'stop' ? 'stopped' : 'paused';

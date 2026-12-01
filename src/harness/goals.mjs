@@ -21,8 +21,7 @@ function quiescent(c, goalId, {finalizingPartial = false} = {}) {
     return false;
   if (finalizingPartial && hasPendingReview(c, goal)) return false;
   const retiringStoppedReview = finalizingPartial && goal.status === 'stopped';
-  return !c.store.all('task').some(task => {
-    if (task.goalId !== goalId) return false;
+  return !c.store.tasksForGoal(goalId).some(task => {
     if (task.owner || task.native?.writerActive || ['codex_active', 'legacy_reviewing'].includes(task.status))
       return true;
     if (task.executionActor !== 'codex' || !['paused', 'stopped'].includes(task.status)) return false;
@@ -77,7 +76,7 @@ export class Goals {
       assertCapacityConfiguration(this.c, manifest);
       if (manifest.environment !== g.manifest.environment)
         throw Error('Execution environment cannot change after approval');
-      if (g.integration || this.c.store.all('task').some(t => t.goalId === g.id && t.startedAt)) {
+      if (g.integration || this.c.store.tasksForGoal(g.id).some(t => t.startedAt)) {
         if (
           manifest.project?.repo !== g.manifest.project?.repo ||
           manifest.project?.baseCommit !== g.manifest.project?.baseCommit
@@ -203,7 +202,7 @@ export class Goals {
       }
       for (const [name, limit] of Object.entries(spec.limits))
         if (limit > t.spec.limits[name]) throw Error('Rebind cannot refresh assignment limits');
-      const tasks = this.c.store.all('task').filter(x => x.goalId === g.id),
+      const tasks = this.c.store.tasksForGoal(g.id),
         links = this.c.store.all('help_link').filter(l => l.goalId === g.id && l.status === 'waiting'),
         graph = new Map(
           tasks.map(x => [
@@ -378,7 +377,7 @@ export class Goals {
       text(input.summary, 'summary', 12000);
       if (g.status === 'draft' || ['completed', 'partial'].includes(g.status))
         throw Error('Goal is not ready for finalization');
-      const tasks = this.c.store.all('task').filter(t => t.goalId === g.id);
+      const tasks = this.c.store.tasksForGoal(g.id);
       const emptyStopped = this.c.beta && g.status === 'stopped' && input.partial === true && !tasks.length;
       if (
         (!tasks.length && !emptyStopped) ||

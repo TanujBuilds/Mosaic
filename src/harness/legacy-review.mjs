@@ -216,9 +216,7 @@ export class LegacyReview {
   }
   async stageEvidence(task, g, checks) {
     const c = this.c,
-      accepted = c.store
-        .all('task')
-        .filter(t => t.goalId === g.id && t.status === 'accepted' && t.integration),
+      accepted = c.store.tasksForGoal(g.id).filter(t => t.status === 'accepted' && t.integration),
       acceptedStages = [];
     for (const t of accepted) {
       const journal = await new Journal(path.join(c.store.root, 'coding'), t.id).load(),

@@ -113,7 +113,7 @@ export class WorkflowRecipes {
         'The preserved integration workspace is retired. Use a separately approved goal.',
       );
     }
-    const taskCount = this.c.store.all('task').filter(task => task.goalId === goalId).length;
+    const taskCount = this.c.store.tasksForGoal(goalId).length;
     const remainingTaskSlots = Math.max(0, goal.manifest.limits.maxTasks - taskCount);
     if (resolvedDefinition.tasks.length > remainingTaskSlots)
       report('task_cap', 'Goal task cap reached for this workflow.');

@@ -60,7 +60,7 @@ function checkGroup(c, input, ordered, goal, hash) {
   }
 
   const errors = [];
-  const existing = c.store.all('task').filter(task => task.goalId === goal.id);
+  const existing = c.store.tasksForGoal(goal.id);
   if (existing.length + ordered.length > goal.manifest.limits.maxTasks) {
     errors.push(diagnostic('goal_task_cap', 'Goal task cap reached'));
   }

@@ -6,6 +6,28 @@ import {canonical, digest, identifier} from './contracts.mjs';
 
 export const taskEventLookupId = '+task_id';
 export const taskGoalId = "CASE WHEN json_valid(data) THEN json_extract(data,'$.goalId') END";
+// SQLite and JSON.parse read a record differently only when SQLite rejects it (for
+// example nesting deeper than 1000) or a top-level key contains an escaped NUL. A
+// JSON-path filter must keep those rows as candidates and leave the decision to JS.
+export const escapedNul = "instr(data,'\\u0000')>0";
+export const unreadableJson = 'NOT json_valid(data)';
+// Escaped NUL bytes inside values (for example binary diffs) are harmless; only a
+// top-level key containing NUL changes how a JSON path resolves.
+const nulTopLevelKey =
+  'CASE WHEN json_valid(data) THEN EXISTS (SELECT 1 FROM json_each(records.data) WHERE instr(key, char(0)) > 0) ELSE 0 END';
+// Rowids of `kind` records whose `expression` may equal one of `count` bound values.
+// Each branch can use an index: the expression index, records_json_unreadable and
+// records_escaped_nul. Callers still decode each row and compare in JS.
+export function candidateRowids(kind, expression, count) {
+  if (!/^[a-z_]+$/u.test(kind)) throw Error('Invalid record kind');
+  const from = `SELECT rowid FROM records WHERE kind='${kind}' AND `;
+  return (
+    `${from}(${expression}) IN (${Array(count).fill('?').join(',')}) ` +
+    `UNION ${from}${unreadableJson} UNION ${from}${escapedNul} AND ${nulTopLevelKey}`
+  );
+}
+// Same expression delivery-records.mjs builds for an operation taskId filter.
+export const operationTaskId = "CASE WHEN json_valid(data) THEN json_extract(data,'$.taskId') END";
 export const terminalTaskStatuses = Object.freeze(['accepted', 'failed', 'partial', 'cancelled']);
 // The partial index keeps historical task payloads off the scheduling path.
 // Include malformed or missing status data so the scheduler still sees it.
@@ -36,6 +58,9 @@ export class Store {
    CREATE INDEX IF NOT EXISTS records_kind ON records(kind);
    CREATE INDEX IF NOT EXISTS records_unfinished_tasks ON records(kind) WHERE ${unfinishedTask};
    CREATE INDEX IF NOT EXISTS records_task_goal ON records(${taskGoalId}) WHERE kind='task';
+   CREATE INDEX IF NOT EXISTS records_operation_task ON records(${operationTaskId}) WHERE kind='operation';
+   CREATE INDEX IF NOT EXISTS records_escaped_nul ON records(kind) WHERE ${escapedNul};
+   CREATE INDEX IF NOT EXISTS records_json_unreadable ON records(kind) WHERE ${unreadableJson};
    CREATE TABLE IF NOT EXISTS submissions(kind TEXT NOT NULL,scope TEXT NOT NULL,key TEXT NOT NULL,id TEXT NOT NULL,hash TEXT NOT NULL,PRIMARY KEY(kind,scope,key));
    CREATE TABLE IF NOT EXISTS commands(key TEXT PRIMARY KEY,hash TEXT NOT NULL,result TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,goal_id TEXT,task_id TEXT,type TEXT NOT NULL,data TEXT NOT NULL);
@@ -54,6 +79,11 @@ export class Store {
     this.readUnfinishedTasks = this.db.prepare(
       `SELECT data FROM records INDEXED BY records_unfinished_tasks WHERE ${unfinishedTask} ORDER BY rowid`,
     );
+    // Indexed candidates only, so it does not decode every task.
+    this.readTasksForGoal = this.db.prepare(
+      `SELECT data FROM records WHERE rowid IN (${candidateRowids('task', taskGoalId, 1)}) ORDER BY rowid`,
+    );
+    this.readTaskCount = this.db.prepare("SELECT COUNT(*) AS n FROM records WHERE kind='task'");
   }
   close() {
     if (this.db) {
@@ -125,6 +155,16 @@ export class Store {
       .prepare('SELECT data FROM records WHERE kind=? ORDER BY rowid')
       .all(kind)
       .map(r => JSON.parse(r.data));
+  }
+  // Same rows and order as all('task').filter(t => t.goalId === goalId).
+  tasksForGoal(goalId) {
+    return this.readTasksForGoal
+      .all(goalId)
+      .map(row => JSON.parse(row.data))
+      .filter(task => task.goalId === goalId);
+  }
+  taskCount() {
+    return Number(this.readTaskCount.get().n);
   }
   hasTasksForGoal(goalId) {
     return Boolean(this.readHasTasksForGoal.get(goalId));

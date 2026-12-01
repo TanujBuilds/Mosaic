@@ -1,6 +1,7 @@
 import {lstatSync, realpathSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {identifier} from './contracts.mjs';
+import {candidateRowids, taskGoalId} from './store.mjs';
 
 // JSON.parse keeps the last occurrence of a duplicate object key. On validated JSON,
 // every object member has exactly one colon outside a string. A mismatch with the
@@ -72,14 +73,37 @@ function deliveryRecords(db) {
     return record.value;
   }
 
-  function* matching(kind, matches, {before, newest = false, positioned = false} = {}) {
+  // `where` narrows rows in SQLite before decoding: {field: value} or {field: [values]}.
+  // It keeps every row SQLite cannot read the same way as JSON.parse (see
+  // candidateRowids), so `matches`, which must check the same fields, still decides.
+  function* matching(kind, matches, {before, newest = false, positioned = false, where = {}} = {}) {
+    // Inline the kind so SQLite can match the partial indexes on records.
+    if (!/^[a-z_]+$/u.test(kind)) throw Error('Invalid delivery record kind.');
+    const clauses = [],
+      params = [];
+    for (const [field, value] of Object.entries(where)) {
+      if (!/^[A-Za-z]+$/u.test(field)) throw Error('Invalid delivery record filter.');
+      // The task goal expression matches the records_task_goal index.
+      const expression =
+        kind === 'task' && field === 'goalId'
+          ? taskGoalId
+          : `CASE WHEN json_valid(data) THEN json_extract(data,'$.${field}') END`;
+      const values = Array.isArray(value) ? value : [value];
+      if (!values.length) return;
+      clauses.push(`rowid IN (${candidateRowids(kind, expression, values.length)})`);
+      params.push(...values);
+    }
+    if (before !== undefined) {
+      clauses.push('rowid<?');
+      params.push(before);
+    }
     const statement = db.prepare(
-      'SELECT id,data,rowid AS position FROM records WHERE kind=?' +
-        (before === undefined ? '' : ' AND rowid<?') +
+      `SELECT id,data,rowid AS position FROM records WHERE kind='${kind}'` +
+        clauses.map(clause => ' AND ' + clause).join('') +
         ' ORDER BY rowid ' +
         (newest ? 'DESC' : 'ASC'),
     );
-    for (const row of statement.iterate(kind, ...(before === undefined ? [] : [before]))) {
+    for (const row of statement.iterate(...params)) {
       const value = decode(row, kind, matches);
       if (value) yield positioned ? {position: row.position, value} : value;
     }
@@ -231,7 +255,7 @@ export function goalDeliveryResult(db, id) {
     const goal = records.one('goal', id);
     const bound = hasDeliveryProject(goal);
     const tasks = [];
-    for (const task of records.matching('task', task => task.goalId === id)) {
+    for (const task of records.matching('task', task => task.goalId === id, {where: {goalId: id}})) {
       const delivery = bound ? savedDelivery(goal, task) : null;
       if (delivery) task.integration = {...task.integration, ...delivery};
       else delete task.integration;
