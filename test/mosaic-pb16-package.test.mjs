@@ -4,7 +4,7 @@ import {mkdtemp, realpath, readFile, writeFile, copyFile, chmod, mkdir, rm, syml
 import path from 'node:path';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
-import {execFile} from 'node:child_process';
+import {execFile, execFileSync} from 'node:child_process';
 import {promisify} from 'node:util';
 import {digest} from '../src/harness/contracts.mjs';
 import {verifyPackage} from '../src/harness/package.mjs';
@@ -19,7 +19,14 @@ const repo = path.resolve(import.meta.dirname, '..');
 const supported = process.platform === 'darwin' && process.arch === 'arm64';
 const required = process.env.MOSAIC_REQUIRE_NATIVE === '1',
   node = process.env.MOSAIC_NATIVE_TEST_NODE;
-const release = NATIVE_NODE_RELEASES[process.versions.node] ?? CURRENT_NODE_RELEASE;
+// The pinned release the fork-only test Node reports, not the Node running the tests.
+const release =
+  (node &&
+    process.platform === 'darwin' &&
+    NATIVE_NODE_RELEASES[
+      execFileSync(node, ['-p', 'process.versions.node'], {encoding: 'utf8', timeout: 5000}).trim()
+    ]) ||
+  CURRENT_NODE_RELEASE;
 const source = {version: release.version, url: release.sourceUrl, sha256: release.sourceSha256};
 const patch = {
   sha256: release.patchSha256,

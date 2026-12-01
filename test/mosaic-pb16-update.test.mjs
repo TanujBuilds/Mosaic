@@ -16,7 +16,9 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {spawnSync, spawn} from 'node:child_process';
+import {execFileSync, spawnSync, spawn} from 'node:child_process';
+import {NATIVE_NODE_RELEASES} from '../src/project/check-backends/native-node-releases.mjs';
+import {nativeImplementationSources} from '../src/project/check-backends/darwin-seatbelt-v2-node-24223.mjs';
 import {once} from 'node:events';
 import {client} from '../src/beta/client.mjs';
 import {assertMaintenanceIdle} from '../src/beta/service.mjs';
@@ -377,6 +379,10 @@ async function nativeUpdateFixture(t) {
     materialized = path.join(f.root, 'built-node');
   await copyFile(process.env.MOSAIC_NATIVE_TEST_NODE, materialized);
   await chmod(materialized, 0o755);
+  const testRelease =
+    NATIVE_NODE_RELEASES[
+      execFileSync(materialized, ['-p', 'process.versions.node'], {encoding: 'utf8', timeout: 5000}).trim()
+    ];
   const license =
     process.env.MOSAIC_NATIVE_TEST_LICENSE ??
     path.resolve(process.env.MOSAIC_NATIVE_TEST_NODE, '../../../LICENSE');
@@ -384,20 +390,17 @@ async function nativeUpdateFixture(t) {
     builtNode: materialized,
     builtNodeSha256: hash(await readFile(materialized)),
     nodeLicense: license,
-    nodeSource: {
-      version: '24.22.0',
-      url: 'https://nodejs.org/dist/v24.22.0/node-v24.22.0.tar.xz',
-      sha256: '41f97cff2c666f1f8293dc5f85c65e8dd605c16b43fd9febd49ede32ee1e0329',
-    },
+    nodeSource: {version: testRelease.version, url: testRelease.sourceUrl, sha256: testRelease.sourceSha256},
     nodePatch: {
-      sha256: '840109e32a582faf92ed07f75987c6eb03c9b5659cf74b2f5231ac1e72594741',
+      sha256: testRelease.patchSha256,
       description:
         'Disable the Apple posix_spawn branch before file actions; use the existing libuv fork path.',
     },
     outputDir: path.join(f.root, 'artifact'),
   });
   const implementation = {};
-  for (const source of nativeSources)
+  // The source closure Mosaic hashes for the fork-only test Node's release.
+  for (const source of nativeImplementationSources(testRelease.version))
     implementation[source] = await readFile(
       new URL('../src/project/check-backends/' + source, import.meta.url),
     );

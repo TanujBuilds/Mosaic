@@ -4,6 +4,16 @@ This is the process used for beta .296 and .297. The public installer (`install.
 
 Replace `NNN` with the new beta number and `PPP` with the current public one.
 
+[`scripts/release.mjs`](../scripts/release.mjs) runs the mechanical steps; the sections below say what each one does and what stays a human gate.
+
+| Step | Command |
+| --- | --- |
+| 1. Build | `node scripts/release.mjs build --version NNN --out /private/tmp/mosaic-NNN` |
+| 2. Qualify | Manual: tests, scripted journey, upgrade, signed-in host journeys |
+| 3. Pin | `node scripts/release.mjs pin --candidate /private/tmp/mosaic-NNN/mosaic-beta-0.1.0-beta.NNN-darwin-arm64.candidate.json` |
+| 4. Publish | `node scripts/release.mjs publish --candidate …candidate.json` (on the pushed pin commit; needs `gh` signed in) |
+| 5. Verify | `node scripts/release.mjs verify --version NNN` (after merging) |
+
 ## 1. Build the candidate from `main`
 
 1. Start from an up-to-date `main` with no uncommitted changes. The candidate manifest records the commit and fails closed on a dirty tree.
@@ -25,7 +35,7 @@ Replace `NNN` with the new beta number and `PPP` with the current public one.
 
 Run every isolated install under `/private/tmp`. The installer refuses a test home inside sensitive folders such as `~/Documents`. Never install over your personal setup: the background service name `com.mosaic.beta` is shared.
 
-- [ ] `npm test` passes on the release commit.
+- [ ] `npm test` passes on the release commit, and the **Apple Silicon qualification** workflow (the full `npm run test:darwin` suite) is green on it.
 - [ ] Scripted installed journey passes in an isolated home (`./install --home DIR --no-path`): reject a candidate, stop, restart the coordinator, close the old goal as partial, then land a same-file replacement as exactly one reviewed commit. Check that the original checkout and the rejected candidate are unchanged.
 - [ ] Upgrade from the current public archive in an isolated home keeps the settings bytes and retains the previous version.
 - [ ] Signed-in host journey through Codex on this exact archive. Record the host, the sign-in kind, the model and the delivered branch and commit. A Claude Code journey is a separate qualification; record it separately.

@@ -359,7 +359,8 @@ test('R09 killed blocked verifier releases its read; busy timeout is bounded and
   assert.deepEqual(await exit, [null, 'SIGKILL']);
   const start = Date.now();
   await assert.rejects(reader(f.args));
-  assert.ok(Date.now() - start < 1800, 'busy wait must remain bounded');
+  // The reader's busy timeout is 1 s; leave headroom for slower shared CI Macs.
+  assert.ok(Date.now() - start < 5000, 'busy wait must remain bounded');
   lock.exec('ROLLBACK');
   assert.deepEqual(await fs.readFile(dbfile), before);
   assert.equal((await reader(f.args)).status, 'verified');

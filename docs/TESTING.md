@@ -33,9 +33,19 @@ Only the portable test child receives fallback Git author and committer metadata
 
 [The source workflow](../.github/workflows/source-checks.yml) runs on Ubuntu 24.04 with Node 24.22.0, exact-lock `npm ci --ignore-scripts`, an inventory report and `npm run test:source`. Actions are pinned to full immutable upstream commit SHAs. The workflow has read-only repository permissions, no retained Git credentials, a finite timeout and no publishing steps.
 
-A green run establishes that the reported portable selection passed in that GitHub runner at that commit. It does not establish Darwin sandbox containment, an installed Chromium lifecycle, actual coding-host discovery, live provider quality, three independent real model endpoints, clean-Mac installation or a public binary release. A workflow file alone is not a successful CI run. Local and GitHub results should be reported separately.
+A green run establishes that the reported portable selection passed in that GitHub runner at that commit. On its own it does not establish Darwin sandbox containment or an installed Chromium lifecycle; the separate [Apple Silicon qualification workflow](../.github/workflows/darwin-checks.yml) covers those with the full `darwin-required` suite. Neither establishes actual coding-host discovery, live provider quality, three independent real model endpoints, clean-Mac installation or a public binary release. A workflow file alone is not a successful CI run. Local and GitHub results should be reported separately.
 
 ## Required Darwin qualification
+
+One command provisions every input below from public bytes (the pinned public archive, a fresh build of this checkout as the update archive, the lockfile-pinned headless shell and the offline demo-project archive), then the suite runs with them:
+
+```sh
+node scripts/prepare-darwin-tests.mjs --dir /private/tmp/mosaic-darwin
+. /private/tmp/mosaic-darwin/env.sh && npm run test:darwin
+```
+
+The [Apple Silicon qualification workflow](../.github/workflows/darwin-checks.yml) runs exactly this on GitHub's macOS 26 runners for every pull request and every push to `main`. Unset `GIT_EDITOR` and other `GIT_*` variables first when running locally.
+
 
 ```sh
 npm run test:darwin -- --list
