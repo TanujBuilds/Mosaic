@@ -31,7 +31,7 @@ mkdirSync(dir, {recursive: true, mode: 0o700});
 // 1. The public archive the installer pins. On a release branch the pin names
 // an unpublished archive, so fall back to the one on the default branch.
 function pin(text) {
-  const version = text.match(/^my \$version = '(0\.1\.0-beta\.\d+)';$/m)?.[1];
+  const version = text.match(/^my \$version = '(\d+\.\d+\.\d+(?:-beta\.\d+)?)';$/m)?.[1];
   const digest = text.match(/^my \$archive_sha = '([0-9a-f]{64})';$/m)?.[1];
   if (!version || !digest) throw Error('Could not read the installer pin');
   return {version, digest};
@@ -95,8 +95,11 @@ const runtime = path.join(extracted, bundle, 'payload/runtime');
 const checkArtifact = path.join(runtime, 'check-artifact');
 const manifest = path.join(checkArtifact, 'artifact-manifest.json');
 
-// 3. The update archive: this checkout built as the next beta number.
-const next = publicPin.version.replace(/\d+$/, n => String(Number(n) + 1));
+// 3. The update archive: this checkout built as a newer version. A beta goes to
+// the next beta number; a public release X.Y.Z goes to X.Y.(Z+1)-beta.1.
+const next = /-beta\.\d+$/.test(publicPin.version)
+  ? publicPin.version.replace(/\d+$/, n => String(Number(n) + 1))
+  : publicPin.version.replace(/\d+$/, n => `${Number(n) + 1}-beta.1`);
 const pack = path.join(dir, 'pack');
 const update = path.join(pack, `mosaic-beta-${next}-darwin-arm64.tar.gz`);
 if (!existsSync(update)) {
