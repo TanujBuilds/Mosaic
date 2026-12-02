@@ -4,6 +4,8 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- `mosaic prune` removes installed versions nothing uses any more, after a preview. It always keeps the current version, the newest older one for `mosaic rollback`, and any version a saved setting, pending change or saved approval still names.
+- The full task queue (`queue_get` with no goal) reads only unfinished tasks instead of every past task.
 - `mosaic config` shows your settings in plain words, `mosaic config set KEY VALUE` changes one value after a preview, and `mosaic worker add kimi --model MODEL` adds a worker in one step (also glm, openrouter, openai, deepseek, ollama, lmstudio, custom). Changes save through the same crash-safe path as setup. See the [user guide](docs/USER_GUIDE.md).
 - Job scorecard: `mosaic scorecard` and `outcomes_report` with `format: scorecard` show, per coding job, the time, first-try checks and review, fix rounds and recorded worker usage. The coding app's own token use is shown as not recorded, not estimated. Coding apps are told to use it when you ask how a job went.
 - README and product page rewritten around the manager-and-workers direction; new short [user guide](docs/USER_GUIDE.md); old internal plans removed from `docs/`.

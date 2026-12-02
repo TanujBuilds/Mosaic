@@ -133,6 +133,7 @@ mosaic status --once     Print saved status and recent handoffs once
 mosaic off               Stop starting new work; running work and saved results stay
 mosaic on                Allow new work again with the same settings
 mosaic rollback VERSION  Switch to a compatible installed version
+mosaic prune             Remove installed versions nothing uses, after a preview
 mosaic recover           Resume an interrupted installation
 mosaic migrate           Preview a settings migration; ask before applying
 mosaic support-bundle --home ABS [--output ABS]  Preview or save redacted diagnostics
@@ -211,6 +212,14 @@ export async function main(args = process.argv.slice(2)) {
     throw Error('--source is only supported by the terminal observer and status');
   if (['act', 'repair', 'first-task', 'preset', 'queue', 'morning-report', 'scorecard'].includes(command))
     return runOwnerCommand(command, args);
+  if (command === 'prune') {
+    const [{runPrune}, {askSession}] = await Promise.all([import('./prune.mjs'), import('./setup.mjs')]);
+    const ok = await askSession(process.stdin, process.stdout, ask => runPrune(paths, args, {ask}), {
+      interruptMessage: 'Stopped. Nothing was removed.',
+    });
+    if (!ok) process.exitCode = 1;
+    return;
+  }
   if (command === 'config' || command === 'worker') {
     const {runConfigCommand} = await import('./config-command.mjs');
     if (!(await runConfigCommand(paths, command, args))) process.exitCode = 1;
