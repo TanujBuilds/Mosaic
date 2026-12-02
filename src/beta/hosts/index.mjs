@@ -147,7 +147,9 @@ export function formatHostReadiness(
       ? `registered with ${name}`
       : registration === 'fixture'
         ? 'registered in a test home only'
-        : `not registered with ${name} yet` +
+        : // Mosaic never reads the app's own settings, so it cannot see an entry
+          // added by hand or kept from an earlier install. Only a call confirms it.
+          `registration with ${name} not confirmed yet` +
           (instructions && instructions !== 'not recorded for this configuration'
             ? ` (setup instructions ${instructions})`
             : '');
@@ -167,7 +169,7 @@ export function formatHostReadiness(
     (registryAt || projectAt
       ? `Open your project in ${name} to use Mosaic.`
       : registration === 'unverified'
-        ? `Run mosaic connect to connect ${name}.`
+        ? `If ${name} already lists Mosaic, ask it to call connection_status. Otherwise run mosaic connect for the steps.`
         : `In ${name}, ask it to run Mosaic's registry_list tool once to confirm the connection.`);
   return (
     `${registration === 'unverified' ? 'CHECK' : 'OK'}  Coding app · ${name} ${configuration}, ${registered}.\n` +
