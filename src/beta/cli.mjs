@@ -440,7 +440,15 @@ export async function main(args = process.argv.slice(2)) {
           identity &&
           canAttributeCall(identity.hostId, request.clientName, kind) &&
           sameHostConnection(identity, await currentIdentity());
-        const result = await invoke(name, input);
+        const result =
+          name === 'task_integrate'
+            ? await (
+                await import('./landing-approval.mjs')
+              ).confirmLanding(input, request, {
+                invoke,
+                desktop: !paths.isolated && process.platform === 'darwin',
+              })
+            : await invoke(name, input);
         if (
           matching &&
           (kind === 'registry_call'

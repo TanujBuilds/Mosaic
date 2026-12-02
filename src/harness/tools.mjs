@@ -627,7 +627,7 @@ export class Dispatcher {
         'task_integrate',
         'accept',
         config.beta
-          ? 'Integrate a reviewed candidate after owner confirmation. Read owner_action_context with goalId and taskId first. On completion tell the user integration.branch and integration.commit together in chat.'
+          ? 'Land a reviewed candidate. Read owner_action_context with goalId and taskId first. Mosaic itself asks the user before landing (an approval form in this app, a Mac pop-up, or mosaic act in Terminal), so do not ask again in chat; follow the returned status and next. On completion tell the user integration.branch and integration.commit together in chat.'
           : 'Main operator integrates a reviewed, checked candidate.',
         {
           feedback: str,

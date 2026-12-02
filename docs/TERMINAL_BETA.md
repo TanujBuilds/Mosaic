@@ -88,6 +88,20 @@ respond to its prompts to reserve and save the Mosaic review. In Codex, choose
 **Allow** to authorize just the displayed call. Mosaic requires the saved review
 before it can integrate the candidate.
 
+Before a reviewed change lands, Mosaic asks you itself, even when your coding
+app asked first. It asks everywhere it can reach at once, and your first answer
+wins:
+
+- an approval form in your coding app, when the app supports MCP forms;
+- a Mosaic pop-up on your Mac (**Land** or **Not now**);
+- `mosaic act` in Terminal, which lists the change under Needs You.
+
+**Not now** leaves your project as it is. If you don't answer within about a
+minute, the coding app is told Mosaic is waiting. The pop-up stays open for 30
+minutes and the change stays ready in `mosaic act`. Installs made with `--home`
+(tests and qualification) show no pop-up; there, the app form is the only
+prompt, and without one the change lands as before.
+
 ### Decisions and overnight work
 
 Press **n** for **Needs You**, then select an item and press Enter to review it.
