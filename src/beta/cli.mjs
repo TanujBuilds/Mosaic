@@ -110,6 +110,8 @@ const help = `Mosaic
 mosaic                   Open setup, or watch your tasks once set up
 mosaic first-task [REPO] Try a guided first task in a project
 mosaic act               See what needs your decision
+mosaic config            See or change your settings in one place
+mosaic worker add TYPE   Add a worker, for example: mosaic worker add kimi --model MODEL
 mosaic connect           Connect your coding app
 mosaic doctor            Check that everything is working
 mosaic --version         Show the installed version
@@ -206,6 +208,11 @@ export async function main(args = process.argv.slice(2)) {
     throw Error('--source is only supported by the terminal observer and status');
   if (['act', 'repair', 'first-task', 'preset', 'queue', 'morning-report'].includes(command))
     return runOwnerCommand(command, args);
+  if (command === 'config' || command === 'worker') {
+    const {runConfigCommand} = await import('./config-command.mjs');
+    if (!(await runConfigCommand(paths, command, args))) process.exitCode = 1;
+    return;
+  }
   if (command === 'host-preview') {
     if (args.length !== 2 || args[0] !== '--host')
       throw Error('Use mosaic host-preview --host codex|claude-code|cursor|antigravity');
