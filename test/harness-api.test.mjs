@@ -223,3 +223,39 @@ test('a fifth registered research-only preset survives restart and cannot dispat
     400,
   );
 });
+
+test('browser login pauses after repeated wrong keys and keeps a bounded session list', async t => {
+  const {MAX_SESSIONS, LOGIN_FAILURES} = await import('../src/harness/api.mjs');
+  const f = await fixture(t);
+  const login = key =>
+    fetch(f.api.url + '/login', {
+      method: 'POST',
+      headers: {origin: f.api.url, 'content-type': 'application/x-www-form-urlencoded'},
+      body: new URLSearchParams({token: key}),
+      redirect: 'manual',
+    });
+  const cookies = [];
+  for (let i = 0; i < MAX_SESSIONS + 3; i++) {
+    const response = await login(f.token);
+    assert.equal(response.status, 303);
+    cookies.push(response.headers.get('set-cookie').split(';')[0]);
+  }
+  const live = cookie => fetch(f.api.url + '/api/session', {headers: {cookie}}).then(r => r.status);
+  assert.equal(await live(cookies[0]), 401, 'the oldest login is dropped past the limit');
+  assert.equal(await live(cookies.at(-1)), 200);
+  for (let i = 0; i < LOGIN_FAILURES; i++) assert.equal((await login('b'.repeat(64))).status, 401);
+  const paused = await login(f.token);
+  assert.equal(paused.status, 429, 'even the right key waits once the limit is hit');
+  assert.match((await paused.json()).error, /Wait \d+ minutes?/);
+  assert.equal(await live(cookies.at(-1)), 200, 'existing logins keep working');
+});
+
+test('error messages keep local paths out', async () => {
+  const {redactPaths} = await import('../src/harness/api.mjs');
+  const home = os.homedir();
+  const message = `ENOENT: no such file '${home}/Projects/app/src/a.mjs' and /private/tmp/x/y`;
+  assert.equal(redactPaths(message), `ENOENT: no such file '~/Projects/app/src/a.mjs' and /private/tmp/x/y`);
+  const full = redactPaths(message, {full: true});
+  assert.ok(!full.includes(home) && !full.includes('/private/tmp'), full);
+  assert.match(full, /no such file '\[path\]' and \[path\]/);
+});
