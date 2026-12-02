@@ -126,12 +126,15 @@ test('"Another review" is offered only while the approved plan has one left', as
     forgetPendingLandings();
     const c = coordinator({ctx});
     let seen;
-    const dialog = async (_text, _signal, options) => {
+    let seenText;
+    const dialog = async (text, _signal, options) => {
+      seenText = text;
       seen = options;
       return 'reject';
     };
     await confirmLanding(input, noApp, opts(c.invoke, {dialog}));
     assert.equal(seen.anotherReview, offered);
+    assert.equal(/will not land as it is/.test(seenText), offered);
   }
 });
 

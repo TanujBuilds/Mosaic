@@ -9,6 +9,10 @@ import {ElicitResultSchema, ErrorCode} from '@modelcontextprotocol/sdk/types.js'
 const DIALOG_SECONDS = 1800;
 const pending = new Map(); // integration binding -> shared decision
 
+// Another review uses the last review the approved plan allows. If it finds a
+// problem, this change cannot land as it is.
+const anotherReviewNote =
+  'Another review sends it for one more look before anything lands. If that review finds a problem, this change will not land as it is.';
 const short = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
 export function landingSummary(context) {
   const files = context.candidate.changedFiles ?? [],
@@ -88,7 +92,7 @@ async function appForm(request, text, signal, {anotherReview = false} = {}) {
                     anotherReview: {
                       type: 'boolean',
                       title: 'Get another review first',
-                      description: 'Yes sends the change for one more review before anything lands.',
+                      description: anotherReviewNote,
                     },
                   }
                 : {}),
@@ -179,7 +183,7 @@ export async function confirmLanding(
   let shared = pending.get(input.expectedIntegrationBinding);
   if (!shared) {
     const anotherReview = context.candidate.anotherReviewAvailable === true,
-      text = landingSummary(context),
+      text = landingSummary(context) + (anotherReview ? '\n\n' + anotherReviewNote : ''),
       stopDesktop = new AbortController(),
       stopForm = new AbortController();
     const channels = [];
