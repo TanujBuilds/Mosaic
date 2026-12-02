@@ -4,6 +4,16 @@ import {isEntry} from '../harness/entry.mjs';
 import path from 'node:path';
 
 // A catalog lookup needs no project. Require a concrete project or saved work reference.
+// Keys saved by an earlier version move into sealed form the next time Mosaic
+// opens. If the Keychain is unavailable they stay as they were; doctor says so.
+async function sealSavedKeys(paths) {
+  try {
+    const {credentialStorage, sealCredentialsAtRest} = await import('./settings.mjs');
+    if (credentialStorage(paths) === 'plain' && (await sealCredentialsAtRest(paths)))
+      process.stdout.write('Provider keys are now encrypted with a key in your login Keychain.\n');
+  } catch {}
+}
+
 function hasProjectReference(name, input) {
   if (name === 'owner_inbox' && typeof input?.itemId === 'string' && input.itemId.length > 0) return true;
   const refs = [
@@ -266,6 +276,7 @@ export async function main(args = process.argv.slice(2)) {
       return;
     }
   }
+  if (!command || command === 'doctor') await sealSavedKeys(paths);
   if (command === 'status' || !command) {
     if (args.length && !(args.length === 1 && args[0] === '--once'))
       throw Error('Use mosaic status [--once]');
@@ -285,6 +296,7 @@ export async function main(args = process.argv.slice(2)) {
   }
   if (command === 'rollback') {
     if (args.length !== 1) throw Error('Use mosaic rollback VERSION');
+    if (/^0\.1\./.test(args[0])) await (await import('./settings.mjs')).unsealCredentialsAtRest(paths);
     return (await import('./install.mjs')).rollbackVersion(paths, args[0]);
   }
   let providerDiagnostics = false;
@@ -349,6 +361,17 @@ export async function main(args = process.argv.slice(2)) {
         ? 'OK  Package integrity · installed version verified.\n'
         : 'CHECK  Package integrity · reinstall Mosaic Beta from a verified archive.\n',
     );
+    const keys = (await import('./settings.mjs')).credentialStorage(paths);
+    if (keys === 'sealed')
+      process.stdout.write(
+        'OK  Provider keys · encrypted; the key to open them is in your login Keychain.\n',
+      );
+    if (keys === 'plain') {
+      process.stdout.write(
+        'CHECK  Provider keys · still in a plain private file. Unlock your login Keychain and run mosaic doctor again.\n',
+      );
+      valid = false;
+    }
     if (!(await doctor(paths, process.stdout, {providers: providerDiagnostics})) || !valid)
       process.exitCode = 1;
     return;
