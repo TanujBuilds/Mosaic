@@ -391,3 +391,41 @@ test('commands explain themselves when not set up', async t => {
     /mosaic setup first/,
   );
 });
+
+test('old-format settings holding a key are never printed as JSON', async t => {
+  const paths = await fixture(t);
+  await writeFile(
+    paths.config,
+    JSON.stringify({
+      schema: 1,
+      host: {id: 'codex', options: {}},
+      codexPath: process.execPath,
+      worker: {
+        profile: {
+          baseUrl: 'http://127.0.0.1:1/v1',
+          model: 'fixture-model',
+          displayName: 'Old',
+          revision: 'r1',
+          streaming: false,
+        },
+        apiKey: 'dummy-legacy-secret-key',
+      },
+    }),
+    {mode: 0o600},
+  );
+  const run = io();
+  await assert.rejects(command(paths, 'config', ['--json'], run), /mosaic migrate/);
+  assert.doesNotMatch(run.text(), /dummy-legacy-secret-key/);
+  const shown = io();
+  await command(paths, 'config', [], shown);
+  assert.match(shown.text(), /old format/);
+  assert.doesNotMatch(shown.text(), /dummy-legacy-secret-key/);
+});
+
+test('a flag value cannot swallow another flag', async t => {
+  const paths = await fixture(t);
+  await assert.rejects(
+    command(paths, 'worker', ['add', 'kimi', '--model', 'm', '--name', '--key-stdin'], io()),
+    /--name needs a value/,
+  );
+});

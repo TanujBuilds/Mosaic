@@ -290,7 +290,7 @@ function parseFlags(args, allowed) {
     if (!allowed.includes(name)) throw Error(`Unknown option ${arg}`);
     if (['yes', 'no-key', 'key-stdin', 'json'].includes(name)) flags[name] = true;
     else {
-      if (i + 1 >= args.length) throw Error(`${arg} needs a value`);
+      if (i + 1 >= args.length || args[i + 1].startsWith('--')) throw Error(`${arg} needs a value`);
       flags[name] = args[++i];
     }
   }
@@ -368,6 +368,9 @@ export async function runConfig(paths, args, io) {
     const {readSettings, credentialStorage} = await import('./settings.mjs');
     const settings = await readSettings(paths);
     if (flags.json) {
+      // Old-format (schema 1) settings could hold a worker key; never print them.
+      if (settings && settings.schema !== 2)
+        throw Error('These settings use the old format. Run mosaic migrate first.');
       io.output.write(JSON.stringify(settings, null, 2) + '\n');
       return true;
     }
