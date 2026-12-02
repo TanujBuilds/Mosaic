@@ -558,3 +558,17 @@ test('SSE callbacks belong to the current request and credentials are redacted b
   assert.equal(server.calls.length, 2);
   assert.equal(server.calls[0].body.stream, true);
 });
+
+test('a plain-http remote worker is refused with a concrete fix and no address', async () => {
+  const {RemoteProviderTransportError, workerEndpoint} = await import('../src/harness/worker-profile.mjs');
+  assert.throws(
+    () => workerEndpoint('http://private-worker.invalid:8888/v1'),
+    error =>
+      error instanceof RemoteProviderTransportError &&
+      /^HTTPS is required/.test(error.message) &&
+      error.message.includes('ssh -N -L 18888:WORKER-HOST:PORT') &&
+      error.message.includes('http://127.0.0.1:18888/v1') &&
+      !/private-worker|8888\/v1/.test(error.message.replace('127.0.0.1:18888/v1', '')),
+  );
+  assert.equal(workerEndpoint('http://127.0.0.1:18888/v1'), 'http://127.0.0.1:18888/v1');
+});
