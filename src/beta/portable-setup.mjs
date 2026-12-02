@@ -5,6 +5,7 @@ import {assertExecutionAvailable} from '../harness/execution.mjs';
 import {ProviderRegistry} from '../harness/providers/registry.mjs';
 import {digest} from '../harness/contracts.mjs';
 import {
+  normalizeCredentials,
   normalizeSettings,
   readCredentials,
   readSettings,
@@ -24,11 +25,14 @@ import {
   formatProviderDiagnostic,
 } from './provider-diagnostics.mjs';
 import {atomic, entry, hash, jsonFile, localDirectory, saveJson, shellQuote, withLock} from './files.mjs';
+import {credentialFileValue} from './credential-vault.mjs';
 const fingerprint = value => hash(canonical(value));
 const yes = value => /^y(es)?$/i.test(value);
 const credentialFile = paths => path.join(paths.configDir, 'credentials.json');
 const receiptFile = paths => path.join(paths.configDir, 'portable-binding.json');
 const stagedCredentialsFile = paths => path.join(paths.configDir, 'setup-credentials.json');
+// The staged file may be sealed (see credential-vault.mjs); compare its opened value.
+const stagedCredentials = raw => (raw ? normalizeCredentials(raw) : null);
 const checkExecution = settings =>
   assertExecutionAvailable({executionPolicy: {version: 1, ...settings.execution}}, settings);
 async function hostIo(paths, {codexRegistrations, codexPath} = {}) {
@@ -182,7 +186,7 @@ export async function applyPortableWorkerRepair(paths, change, options = {}) {
       previousCredentialsHash: fingerprint(previousCredentials),
       credentialsHash: fingerprint(nextCredentials),
     };
-    await saveJson(stagedCredentialsFile(paths), nextCredentials);
+    await saveJson(stagedCredentialsFile(paths), credentialFileValue(paths, nextCredentials));
     await saveJson(paths.setupIntent, intent);
     await options.afterStep?.('intent');
     return apply(paths, intent, {...options, repairAlreadyStopped: true});
@@ -262,7 +266,8 @@ async function apply(
     throw Error('Setup settings changed; newer configuration is preserved');
   if (![intent.previousCredentialsHash, intent.credentialsHash].includes(fingerprint(credentials)))
     throw Error('Setup credentials changed; newer credentials are preserved');
-  const staged = await jsonFile(stagedCredentialsFile(paths), {privateFile: true});
+  const stagedRaw = await jsonFile(stagedCredentialsFile(paths), {privateFile: true}),
+    staged = stagedCredentials(stagedRaw);
   if (staged && fingerprint(staged) !== intent.credentialsHash)
     throw Error('Pending credential identity changed');
   await validateSettingsCredentials(paths, settings, staged ?? credentials);
@@ -279,7 +284,8 @@ async function apply(
     if (fingerprint(await jsonFile(paths.setupIntent, {privateFile: true})) !== fingerprint(intent))
       throw Error('Pending setup changed during apply; newer intent is preserved.');
     if (
-      fingerprint(await jsonFile(stagedCredentialsFile(paths), {privateFile: true})) !== fingerprint(staged)
+      fingerprint(await jsonFile(stagedCredentialsFile(paths), {privateFile: true})) !==
+      fingerprint(stagedRaw)
     )
       throw Error('Pending credentials changed during apply; newer credentials are preserved.');
     await assertRepairBinding(paths, intent, {codexRegistrations});
@@ -297,7 +303,7 @@ async function apply(
   // nor host receipt ever contains bearer values.
   if (fingerprint(credentials) !== intent.credentialsHash) {
     if (!staged) throw Error('Pending credentials unavailable');
-    await saveJson(credentialFile(paths), staged);
+    await saveJson(credentialFile(paths), credentialFileValue(paths, stagedRaw));
     currentCredentialsHash = intent.credentialsHash;
   }
   await afterStep('credentials');
@@ -346,7 +352,7 @@ async function assertReadySnapshot(paths, intent) {
     );
   if (fingerprint(await jsonFile(paths.setupIntent, {privateFile: true})) !== fingerprint(intent))
     throw Error('Pending setup changed during readiness; newer intent is preserved.');
-  const staged = await jsonFile(stagedCredentialsFile(paths), {privateFile: true});
+  const staged = stagedCredentials(await jsonFile(stagedCredentialsFile(paths), {privateFile: true}));
   if (staged && fingerprint(staged) !== intent.credentialsHash)
     throw Error('Pending credentials changed during readiness; newer credentials are preserved.');
 }
@@ -592,7 +598,7 @@ export async function setupPortable(
           previousCredentialsHash: fingerprint(credentials),
           credentialsHash: fingerprint(nextCredentials),
         };
-        await saveJson(stagedCredentialsFile(paths), nextCredentials);
+        await saveJson(stagedCredentialsFile(paths), credentialFileValue(paths, nextCredentials));
         await saveJson(paths.setupIntent, intent);
         await afterStep?.('intent');
         return apply(paths, intent, {afterStep, verifyExecution, codexRegistrations, lifecycle});

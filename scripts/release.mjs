@@ -1,18 +1,20 @@
 #!/usr/bin/env node
-// The Mac terminal beta release steps from docs/RELEASE_CHECKLIST.md, as commands.
+// The Mac release steps from docs/RELEASE_CHECKLIST.md, as commands.
 //
 //   node scripts/release.mjs build   --version NNN --out DIR   Build the candidate from this clean checkout
 //   node scripts/release.mjs pin     --candidate FILE          Point installer, README and tests at it
 //   node scripts/release.mjs publish --candidate FILE [--commit SHA]  Draft, upload, verify digest, publish
 //   node scripts/release.mjs verify  [--version NNN]           Check the public side anonymously
 //
-// NNN is the beta number (298) or the full version (0.1.0-beta.298). Qualification
+// NNN is the full version: 0.2.0 for a public release, 0.2.0-beta.1 for a
+// pre-release before it. Versions must go up. Qualification
 // (tests, journeys, signed-in host runs) stays a human gate between build and pin.
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {compareVersions, isPrerelease, VERSION, versionLabel} from './lib/release-version.mjs';
 
 const REPO = 'TanujBuilds/Mosaic';
 const DOWNLOAD = `https://github.com/${REPO}/releases/download`;
@@ -31,15 +33,14 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const sh = (cmd, argv, opts = {}) =>
   execFileSync(cmd, argv, {encoding: 'utf8', maxBuffer: 64 << 20, ...opts}).trim();
 const fullVersion = value => {
-  if (/^\d+$/.test(value ?? '')) return `0.1.0-beta.${value}`;
-  if (/^0\.1\.0-beta\.\d+$/.test(value ?? '')) return value;
-  fail('Give --version as a beta number (298) or 0.1.0-beta.298');
+  if (VERSION.test(value ?? '')) return value;
+  fail('Give --version as X.Y.Z (0.2.0) or X.Y.Z-beta.N (0.2.0-beta.1)');
 };
 const stem = version => `mosaic-beta-${version}-darwin-arm64`;
 
 // The installer's pin, read from install.sh text.
 const PIN = {
-  version: /^my \$version = '(0\.1\.0-beta\.\d+)';$/m,
+  version: /^my \$version = '(\d+\.\d+\.\d+(?:-beta\.\d+)?)';$/m,
   archiveSha: /^my \$archive_sha = '([0-9a-f]{64})';$/m,
   archiveBytes: /^my \$archive_bytes = (\d+);$/m,
   manifestSha: /^my \$manifest_sha = '([0-9a-f]{64})';$/m,
@@ -95,7 +96,8 @@ async function build() {
   if (sh('git', ['status', '--porcelain']))
     fail('Commit or remove local changes first; the candidate records the tree');
   const current = readPin(readFileSync('install.sh', 'utf8'));
-  if (current.version === version) fail(`${version} is already the pinned public version`);
+  if (compareVersions(version, current.version) <= 0)
+    fail(`${version} must be newer than the pinned public version ${current.version}`);
   say(
     `building ${version} from ${sh('git', ['rev-parse', 'HEAD'])} with runtime inputs from ${current.version}`,
   );
@@ -156,8 +158,8 @@ function pin() {
   const {pin: next} = readCandidate(option('--candidate'));
   const installer = readFileSync('install.sh', 'utf8');
   const old = readPin(installer);
-  if (old.version === next.version) fail(`install.sh already pins ${next.version}`);
-  const short = v => v.replace(/^0\.1\.0-beta\./, '');
+  if (compareVersions(next.version, old.version) <= 0)
+    fail(`${next.version} must be newer than the pinned ${old.version}`);
   const swaps = [
     [old.version, next.version],
     [old.archiveSha, next.archiveSha],
@@ -186,9 +188,9 @@ function pin() {
     'README.md',
     [
       [old.version, next.version],
-      [`Beta .${short(old.version)} `, `Beta .${short(next.version)} `],
+      [`Mosaic ${versionLabel(old.version)} release`, `Mosaic ${versionLabel(next.version)} release`],
     ],
-    [old.version],
+    [old.version, `Mosaic ${versionLabel(old.version)} release`],
   );
   edit('.github/scripts/installer-smoke.exp', [[old.version, next.version]], [old.version]);
   edit(
@@ -205,7 +207,7 @@ function pin() {
     'next: node --test test/release-bootstrap.test.mjs test/release-guide.test.mjs test/release-host-onboarding.test.mjs',
   );
   say(
-    'then commit "Pin the tested Mac terminal beta", push, open a pull request and wait for the installer workflow',
+    'then commit "Pin the tested Mac release", push, open a pull request and wait for the installer workflow',
   );
 }
 
@@ -233,7 +235,7 @@ async function publish() {
     const sumFile = path.join(work, `${stem(version)}.tar.gz.sha256`);
     writeFileSync(sumFile, `${candidate.pin.archiveSha}  ${stem(version)}.tar.gz\n`);
     if (!release) {
-      say(`creating draft prerelease ${tag} at ${commit}`);
+      say(`creating draft ${isPrerelease(version) ? 'pre-release' : 'release'} ${tag} at ${commit}`);
       sh('gh', [
         'release',
         'create',
@@ -241,14 +243,14 @@ async function publish() {
         '--repo',
         REPO,
         '--draft',
-        '--prerelease',
+        ...(isPrerelease(version) ? ['--prerelease'] : []),
         '--target',
         commit,
         '--title',
-        `Mosaic Beta .${version.split('.').at(-1)}`,
+        `Mosaic ${versionLabel(version)}`,
         '--notes',
         option('--notes') ??
-          `Mosaic Beta ${version} for Apple Silicon Macs. Install with the command in the README.`,
+          `Mosaic ${version} for Apple Silicon Macs. Install with the command in the README.`,
       ]);
     }
     for (const file of [candidate.archive, sumFile, installer]) {
@@ -283,7 +285,15 @@ async function publish() {
     if (release.target_commitish !== commit)
       fail(`Draft targets ${release.target_commitish}, expected ${commit}`);
     say('draft digests match; publishing');
-    sh('gh', ['release', 'edit', tag, '--repo', REPO, '--draft=false', '--prerelease']);
+    sh('gh', [
+      'release',
+      'edit',
+      tag,
+      '--repo',
+      REPO,
+      '--draft=false',
+      ...(isPrerelease(version) ? ['--prerelease'] : ['--prerelease=false', '--latest']),
+    ]);
   } finally {
     rmSync(work, {recursive: true, force: true});
   }
@@ -336,7 +346,8 @@ if (!commands[command]) {
   console.error(
     readFileSync(new URL(import.meta.url), 'utf8')
       .split('\n')
-      .slice(1, 10)
+      .slice(1)
+      .filter((line, i, all) => all.slice(0, i + 1).every(l => l.startsWith('//')))
       .join('\n')
       .replace(/^\/\/ ?/gm, ''),
   );

@@ -15,6 +15,7 @@ import {normalizeExecutionPolicy, normalizeNativeCheckRuntime} from '../harness/
 import {workerProfile} from '../harness/worker-profile.mjs';
 import {normalizeHostSettings} from './hosts/index.mjs';
 import {entry, hash, jsonFile, saveJson, withLock} from './files.mjs';
+import {credentialFileValue, isSealed, openCredentialFile, usesKeychain} from './credential-vault.mjs';
 const fingerprint = value => hash(canonical(value));
 const credentialsFile = paths => path.join(paths.configDir, 'credentials.json');
 const migrationFile = paths => path.join(paths.configDir, 'migration-intent.json');
@@ -40,6 +41,7 @@ function absolute(value) {
   return value;
 }
 export function normalizeCredentials(raw) {
+  if (isSealed(raw)) raw = openCredentialFile(raw);
   object(raw, ['schema', 'entries'], 'private credentials');
   if (raw.schema !== 1) throw Error('Invalid private credential schema');
   object(raw.entries, Object.keys(raw.entries ?? {}), 'private credential entries', []);
@@ -346,6 +348,40 @@ export function readCredentialsSync(paths) {
 export async function readCredentials(paths) {
   return readCredentialsSync(paths);
 }
+// 'sealed', 'plain' (keys in a plain private file), 'none' (no keys saved) or
+// 'isolated' (an isolated --home, which never uses the Keychain).
+export function credentialStorage(paths) {
+  if (!usesKeychain(paths)) return 'isolated';
+  const raw = privateJsonSync(paths, credentialsFile(paths));
+  if (isSealed(raw)) return 'sealed';
+  return raw && Object.keys(normalizeCredentials(raw).entries).length ? 'plain' : 'none';
+}
+// Move keys saved by an earlier version from the plain file into sealed form.
+// Skipped while a setup, repair or migration is pending; those finish first.
+export async function sealCredentialsAtRest(paths) {
+  if (!usesKeychain(paths)) return false;
+  return withLock(paths, async () => {
+    if ((await entry(paths.setupIntent)) || privateJsonSync(paths, migrationFile(paths))) return false;
+    const raw = privateJsonSync(paths, credentialsFile(paths));
+    if (!raw || isSealed(raw)) return false;
+    const credentials = normalizeCredentials(raw);
+    if (!Object.keys(credentials.entries).length) return false;
+    await saveJson(credentialsFile(paths), credentialFileValue(paths, credentials));
+    return true;
+  });
+}
+// Versions before 0.2.0 read only the plain file. Rolling back to one puts the
+// keys back in plain form first, so the older version keeps working.
+export async function unsealCredentialsAtRest(paths) {
+  return withLock(paths, async () => {
+    if (await entry(paths.setupIntent))
+      throw Error('Finish the pending setup or repair before rolling back to an older version.');
+    const raw = privateJsonSync(paths, credentialsFile(paths));
+    if (!isSealed(raw)) return false;
+    await saveJson(credentialsFile(paths), normalizeCredentials(raw));
+    return true;
+  });
+}
 export function validateSettingsCredentialsSync(
   paths,
   settings,
@@ -493,6 +529,7 @@ function assertApprovedMigration(intent, snapshot, {create = false} = {}) {
 }
 async function saveMigrationStep(paths, snapshot, key, value) {
   assertMigrationSnapshot(paths, snapshot);
+  if (key === 'credentials') value = credentialFileValue(paths, value);
   await saveJson(migrationFiles(paths)[key], value);
   snapshot[key] = structuredClone(value);
   assertMigrationSnapshot(paths, snapshot);
