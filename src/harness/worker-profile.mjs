@@ -26,7 +26,7 @@ export class RemoteProviderTransportError extends Error {
     super(
       'HTTPS is required for remote API base URLs: a worker on another machine uses plain http. ' +
         'Use its HTTPS address, or run an encrypted tunnel such as ' +
-        'ssh -N -L 18888:WORKER-HOST:PORT USER@SSH-HOST and use http://127.0.0.1:18888/v1 instead.',
+        'ssh -N -L 18888:WORKER-HOST:PORT USER@SSH-HOST and use a loopback URL such as http://127.0.0.1:18888/v1 instead.',
     );
   }
 }
