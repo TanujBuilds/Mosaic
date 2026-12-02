@@ -1,6 +1,6 @@
 # Mosaic roadmap
 
-Last updated: December 1, 2026. Current public release: **0.1.0-beta.297**.
+Last updated: December 1, 2026. Current public release: **0.1.0-beta.297**. Next: **0.2.0**.
 
 This is the single list of planned work. Every item has an ID (R1, R2, …) so it can be picked up by name ("work on R12"). When an item ships, its status changes here in the same pull request. `npm run roadmap:board` turns this file into a kanban board page.
 
@@ -17,6 +17,27 @@ This is the single list of planned work. Every item has an ID (R1, R2, …) so i
 - **Setup is easy:** one simple way to configure Mosaic, not a pile of wizards.
 - **Mac only for now,** working in every major coding app, each one tested for real.
 - **Free and open source (MIT).** Success means daily personal use, real outside users, and a strong portfolio piece.
+
+## Overnight runs
+
+Work is packed into big batches sized for one night. Before bed, open Claude Code in the Mosaic folder and type `/overnight`. Claude picks the first night below that isn't done, builds every item in it on its own branch, runs the tests, and opens one pull request with a morning report. If every check passes, it merges. If it runs out of usage before finishing, the work so far is saved on the branch and the next `/overnight` picks up from there.
+
+Some work can't happen while you sleep, because it needs you signed in to a coding app, clicking a Mac prompt, or approving a public release. Those are the **With you** steps, done in a short daytime session.
+
+| Night | What gets built | Status |
+| --- | --- | --- |
+| N1 | **Finish 0.2.0 code:** easy configuration and `mosaic worker add` (R12), new README and docs (R20) | Next |
+| You | Sign in and test Cursor, Grok Build and Antigravity (R13–R15); check the Keychain and landing pop-up on a real install; publish 0.2.0 | Later |
+| N2 | **The scorecard:** per-job usage, first-try quality and fix rounds (R21), answerable in chat (R26) | Later |
+| N3 | **Prove it on big jobs:** run the large-task benchmark on the live DeepSeek service (R22), then build the "should I use Mosaic?" advisor from the results (R23) | Later |
+| N4 | **Smarter review and rescue:** review on request (R24) and capped frontier rescue for stuck workers (R25). Ends with 0.3.0 ready | Later |
+| N5 | **Lean, part 1:** slimmer storage with a migration (R28), pruning (R29), faster views (R30), side-by-side test installs (R32) | Later |
+| N6 | **Lean, part 2:** remove the remaining parked features (R31); one-runtime investigation (R27). Ends with 0.4.0 ready | Later |
+| N7 | **Team mode, part 1:** the manager proposes a split you approve once (R33), ready-made worker profiles (R35) | Later |
+| N8 | **Team mode, part 2:** two or three workers in parallel, combined into one reviewed commit (R34), live team view (R37) | Later |
+| You | Live proof with three real workers (R36); publish 0.5.0 | Later |
+
+Each night is a guess at what fits in one run. If a night finishes early, the run starts on the next one; if it runs long, the next night continues it.
 
 ## How version numbers work
 
@@ -63,15 +84,15 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | ID | Item | Status |
 | --- | --- | --- |
 | R10 | Release script plus Mac tests running in CI, so a release is one command instead of loose local scripts (#33) | Done |
-| R11 | New version numbers: switch from `beta.N` to `0.2.0` / `0.2.0-beta.N` in the installer, package and release checks (#35) | In progress |
+| R11 | New version numbers: switch from `beta.N` to `0.2.0` / `0.2.0-beta.N` in the installer, package and release checks (#35) | Done |
 | R12 | Easy configuration: one `mosaic config` command and one settings file a person can read, replacing the separate setup flows. Adding a worker is one step (for example `mosaic worker add kimi`) | Next |
 | R13 | Cursor qualified end to end, with its own release-gate journey | Next |
 | R14 | Grok Build: check whether it can connect to Mosaic; if yes, qualify it like R13 | Next |
 | R15 | Antigravity qualified end to end (best effort; can slip to 0.2.x) | Next |
-| R16 | Provider API keys stored in the macOS Keychain instead of a plain file | Next |
-| R17 | Ask you directly before a reviewed change lands, instead of trusting the coding app to ask | Next |
-| R18 | Small security hardening: clean up old browser logins, limit login attempts, keep local paths out of error messages | Next |
-| R19 | Remove the easy parked features: backlogs, and the deep-research skill moved to its own repo | Next |
+| R16 | Provider API keys stored in the macOS Keychain instead of a plain file: encrypted, with the key in the Keychain (#36) | Done |
+| R17 | Ask you directly before a reviewed change lands, instead of trusting the coding app to ask: a Mac pop-up or the app's own form (#37) | Done |
+| R18 | Small security hardening: clean up old browser logins, limit login attempts, keep local paths out of error messages (#38) | Done |
+| R19 | Parked features review: backlogs stay, because team mode (R33) reuses them; removing deep-research is tied into tests and release evidence, so it moved into R31 | Done |
 | R20 | Docs for the new direction: rewrite the README and product page around the vision above, keep a short user guide and architecture page, move internal plans out of the public repo | Next |
 
 **Done when:**
@@ -82,37 +103,37 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 
 ---
 
-## 0.3.0 · Lean and solid · Later
+## 0.3.0 · Savings meter · Later
+
+**Goal:** show, with honest numbers, whether Mosaic saves your frontier usage and whether the cheap workers' code is any good, then help you decide when to use it. This comes before team mode on purpose: without it nobody can tell whether Mosaic beats using the frontier model alone.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| R21 | Job scorecard: for every job, how much frontier usage it took (next to an estimate for doing it in the plain coding app), whether the worker's first try passed checks and review, how many fix rounds it needed, and how long it took. Shown in chat, the terminal and the Mac app | Later |
+| R22 | Big-task benchmark: rerun the comparison on large multi-file jobs, measuring usage-window share rather than dollars. Past benchmarks used tiny tasks, where plain Codex wins | Later |
+| R23 | "Should I use Mosaic for this?" advisor: recommends Mosaic or the plain app for a task, based on its size and past results | Later |
+| R24 | Review on request: outside overnight mode, Mosaic asks "want another review on this?" instead of always or never reviewing | Later |
+| R25 | Capped rescue: when a cheap worker is stuck, the frontier model steps in automatically up to a limit you set, and the report says what it spent | Later |
+| R26 | Chat-first experience: status, approvals, usage saved and "where's my commit" all answerable inside the chat | Later |
+
+**Done when:** on a real large task the meter shows a saving that someone else can reproduce, and the advisor's advice matches the measured results.
+
+---
+
+## 0.4.0 · Lean and solid · Later
 
 **Goal:** a smaller download, storage that stays small, and code that's easier to change safely.
 
 | ID | Item | Status |
 | --- | --- | --- |
-| R21 | One Node runtime instead of two (about 40% smaller download). Needs a provenance review, because the coordinator would then run on the self-built runtime | Later |
-| R22 | Slimmer storage: keep one copy of each task instead of up to four, and move run history into its own table, with a migration and replay tests | Later |
-| R23 | Prune old data: cached results for finished goals, and installed versions nothing uses any more | Later |
-| R24 | Stop the two remaining views from reading every past task (capacity check and full queue) | Later |
-| R25 | Remove the remaining parked features carefully (research missions, workflow recipes, learning) and shrink outcomes reporting to one summary. These are wired into tests and release evidence, so this is real work | Later |
-| R26 | Let a second or test install run next to the real one (unique background service name) | Later |
+| R27 | One Node runtime instead of two (about 40% smaller download). Needs a provenance review, because the coordinator would then run on the self-built runtime | Later |
+| R28 | Slimmer storage: keep one copy of each task instead of up to four, and move run history into its own table, with a migration and replay tests | Later |
+| R29 | Prune old data: cached results for finished goals, and installed versions nothing uses any more | Later |
+| R30 | Stop the two remaining views from reading every past task (capacity check and full queue) | Later |
+| R31 | Remove the remaining parked features carefully (research missions and the deep-research skill, workflow recipes, learning) and shrink outcomes reporting to one summary. These are wired into tests and release evidence, so this is real work | Later |
+| R32 | Let a second or test install run next to the real one (unique background service name) | Later |
 
 **Done when:** the download is clearly smaller, the database stops growing for finished work, and the parked features are gone without any release check failing.
-
----
-
-## 0.4.0 · Usage meter and advisor · Later
-
-**Goal:** show, with honest numbers, how much of your frontier usage Mosaic saves, and help you decide when to use it.
-
-| ID | Item | Status |
-| --- | --- | --- |
-| R27 | Usage meter: measure how much frontier usage each job used, compared with doing it in the plain coding app, and show it in chat, the terminal and the Mac app | Later |
-| R28 | Big-task benchmark: rerun the comparison on large multi-file jobs, measuring usage-window share rather than dollars. Past benchmarks used tiny tasks, where plain Codex wins | Later |
-| R29 | "Should I use Mosaic for this?" advisor: recommends Mosaic or the plain app for a task, based on its size and past results | Later |
-| R30 | Review on request: outside overnight mode, Mosaic asks "want another review on this?" instead of always or never reviewing | Later |
-| R31 | Capped rescue: when a cheap worker is stuck, the frontier model steps in automatically up to a limit you set, and the report says what it spent | Later |
-| R32 | Chat-first experience: status, approvals, usage saved and "where's my commit" all answerable inside the chat | Later |
-
-**Done when:** on a real large task the meter shows a saving that someone else can reproduce, and the advisor's advice matches the measured results.
 
 ---
 
