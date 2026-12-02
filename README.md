@@ -17,7 +17,7 @@ Mosaic's plan:
   - **Protected checks.** Workers can't edit the tests that judge them.
   - **Review.** Someone independent looks at the checked change.
   - **One clean commit.** It survives restarts and crashes.
-  - **A usage meter.** Planned, not built yet.
+  - **A usage meter.** A per-job scorecard exists; a measured saving does not yet.
 
 You stay in control. You approve the plan and the limits once, and you choose per task whether to use Mosaic at all.
 
@@ -30,11 +30,12 @@ Works today:
 - API keys kept in the macOS Keychain.
 - Mosaic asks you before a reviewed change lands.
 - `mosaic config` and `mosaic worker add` for easy setup. See the [user guide](docs/USER_GUIDE.md).
+- A job scorecard (`mosaic scorecard`, or ask in chat): time, first-try checks and review, fix rounds and recorded worker usage per job.
 
 Planned (see the [roadmap](docs/ROADMAP.md)):
 
 - Team mode: the manager splits a job, and two or three workers run in parallel.
-- A savings meter: per-job usage, first-try quality and fix rounds.
+- A savings meter that compares a job's usage against doing it in the plain coding app. That needs measured comparisons first.
 - Cursor, Grok Build and Antigravity tested end to end. Cursor and Antigravity can register Mosaic's connection, but their signed-in journeys are not qualified yet.
 
 Honest note on cost: matched benchmarks against plain Codex have not shown a general saving in cost or speed. Independent review also uses model calls. Mosaic's value today is safe, recoverable delivery. Don't expect a cheaper bill yet.

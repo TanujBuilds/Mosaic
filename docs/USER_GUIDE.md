@@ -87,6 +87,12 @@ If you have uncommitted work and want Mosaic to start from your last commit, run
 
 After review, say "Land the reviewed change and tell me the Git branch and commit." Then run `git show <commit>` in your project. If you reopen the app later, ask "Where is my commit?" An expired task keeps its original deadline.
 
+## See how jobs went: `mosaic scorecard`
+
+`mosaic scorecard` (or `mosaic scorecard GOAL_ID` for one goal) lists each coding job with how long it took, whether checks passed and review accepted on the first try, how many fix rounds it needed, and the worker tokens the provider reported. In your coding app you can just ask "How did that Mosaic job go?".
+
+Your coding app does not tell Mosaic how many of its own tokens it used, so the scorecard counts how often the app implemented or reviewed instead. It does not estimate a saving.
+
 ## Check and control
 
 ```sh

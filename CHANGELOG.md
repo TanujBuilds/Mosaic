@@ -4,6 +4,9 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- `mosaic config` shows your settings in plain words, `mosaic config set KEY VALUE` changes one value after a preview, and `mosaic worker add kimi --model MODEL` adds a worker in one step (also glm, openrouter, openai, deepseek, ollama, lmstudio, custom). Changes save through the same crash-safe path as setup. See the [user guide](docs/USER_GUIDE.md).
+- Job scorecard: `mosaic scorecard` and `outcomes_report` with `format: scorecard` show, per coding job, the time, first-try checks and review, fix rounds and recorded worker usage. The coding app's own token use is shown as not recorded, not estimated. Coding apps are told to use it when you ask how a job went.
+- README and product page rewritten around the manager-and-workers direction; new short [user guide](docs/USER_GUIDE.md); old internal plans removed from `docs/`.
 - Browser logins: expired sessions are dropped and at most 20 stay live; after 5 wrong connection keys in 15 minutes the login form pauses. Error replies show your home folder as `~`, and viewers see no local paths at all.
 - Mosaic asks you itself before a reviewed change lands: in your coding app's approval form, a Mac pop-up and `mosaic act`, and your first answer wins. A coding app calling `task_integrate` alone no longer lands a change. See the [terminal guide](docs/TERMINAL_BETA.md).
 - Provider API keys are encrypted at rest, with the key that opens them kept in the macOS login Keychain. Earlier plain key files are converted the next time you run `mosaic` or `mosaic doctor`, and `mosaic rollback` to a 0.1 version converts them back. See [provider flexibility](docs/MOSAIC_PROVIDER_FLEXIBILITY.md).

@@ -26,9 +26,9 @@ Some work can't happen while you sleep, because it needs you signed in to a codi
 
 | Night | What gets built | Status |
 | --- | --- | --- |
-| N1 | **Finish 0.2.0 code:** easy configuration and `mosaic worker add` (R12), new README and docs (R20) | Next |
+| N1 | **Finish 0.2.0 code:** easy configuration and `mosaic worker add` (R12), new README and docs (R20) | Done |
 | You | Sign in and test Cursor, Grok Build and Antigravity (R13–R15); check the Keychain and landing pop-up on a real install; publish 0.2.0 | Later |
-| N2 | **The scorecard:** per-job usage, first-try quality and fix rounds (R21), answerable in chat (R26) | Later |
+| N2 | **The scorecard:** per-job usage, first-try quality and fix rounds (R21), answerable in chat (R26) | Done (Mac app view waits for the Mac app) |
 | N3 | **Prove it on big jobs:** run the large-task benchmark on the live DeepSeek service (R22), then build the "should I use Mosaic?" advisor from the results (R23) | Later |
 | N4 | **Smarter review and rescue:** review on request (R24) and capped frontier rescue for stuck workers (R25). Ends with 0.3.0 ready | Later |
 | N5 | **Lean, part 1:** slimmer storage with a migration (R28), pruning (R29), faster views (R30), side-by-side test installs (R32) | Later |
@@ -85,7 +85,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | --- | --- | --- |
 | R10 | Release script plus Mac tests running in CI, so a release is one command instead of loose local scripts (#33) | Done |
 | R11 | New version numbers: switch from `beta.N` to `0.2.0` / `0.2.0-beta.N` in the installer, package and release checks (#35) | Done |
-| R12 | Easy configuration: one `mosaic config` command and one settings file a person can read, replacing the separate setup flows. Adding a worker is one step (for example `mosaic worker add kimi`) | Next |
+| R12 | Easy configuration: one `mosaic config` command and one settings file a person can read, replacing the separate setup flows. Adding a worker is one step (for example `mosaic worker add kimi`) | Done. `mosaic setup` stays as the guided first run; `mosaic repair` still handles a broken worker |
 | R13 | Cursor qualified end to end, with its own release-gate journey | Next |
 | R14 | Grok Build: check whether it can connect to Mosaic; if yes, qualify it like R13 | Next |
 | R15 | Antigravity qualified end to end (best effort; can slip to 0.2.x) | Next |
@@ -93,7 +93,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R17 | Ask you directly before a reviewed change lands, instead of trusting the coding app to ask: a Mac pop-up or the app's own form (#37) | Done |
 | R18 | Small security hardening: clean up old browser logins, limit login attempts, keep local paths out of error messages (#38) | Done |
 | R19 | Parked features review: backlogs stay, because team mode (R33) reuses them; removing deep-research is tied into tests and release evidence, so it moved into R31 | Done |
-| R20 | Docs for the new direction: rewrite the README and product page around the vision above, keep a short user guide and architecture page, move internal plans out of the public repo | Next |
+| R20 | Docs for the new direction: rewrite the README and product page around the vision above, keep a short user guide and architecture page, move internal plans out of the public repo | Done. Qualification records that the changelog links to stay for now |
 
 **Done when:**
 - `v0.2.0` is published as a normal (not pre-release) GitHub release, built by the release script.
@@ -109,12 +109,12 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 
 | ID | Item | Status |
 | --- | --- | --- |
-| R21 | Job scorecard: for every job, how much frontier usage it took (next to an estimate for doing it in the plain coding app), whether the worker's first try passed checks and review, how many fix rounds it needed, and how long it took. Shown in chat, the terminal and the Mac app | Later |
+| R21 | Job scorecard: for every job, how much frontier usage it took (next to an estimate for doing it in the plain coding app), whether the worker's first try passed checks and review, how many fix rounds it needed, and how long it took. Shown in chat, the terminal and the Mac app | In progress: done in chat and the terminal. Left: the Mac app view (the Mac app is not merged yet) and the plain-app estimate, which needs the R22 benchmark. Coding apps don't report their own token use, so the card counts their implementations and reviews instead |
 | R22 | Big-task benchmark: rerun the comparison on large multi-file jobs, measuring usage-window share rather than dollars. Past benchmarks used tiny tasks, where plain Codex wins | Later |
 | R23 | "Should I use Mosaic for this?" advisor: recommends Mosaic or the plain app for a task, based on its size and past results | Later |
 | R24 | Review on request: outside overnight mode, Mosaic asks "want another review on this?" instead of always or never reviewing | Later |
 | R25 | Capped rescue: when a cheap worker is stuck, the frontier model steps in automatically up to a limit you set, and the report says what it spent | Later |
-| R26 | Chat-first experience: status, approvals, usage saved and "where's my commit" all answerable inside the chat | Later |
+| R26 | Chat-first experience: status, approvals, usage saved and "where's my commit" all answerable inside the chat | Done for status, approvals, commits and per-job usage. "Usage saved" needs the R22 measurements |
 
 **Done when:** on a real large task the meter shows a saving that someone else can reproduce, and the advisor's advice matches the measured results.
 

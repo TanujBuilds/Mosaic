@@ -413,3 +413,11 @@ test('a reopened host can read multiple deliveries, an empty checkout and a hist
   const exact = await read('owner_action_context', {goalId, taskId: 'historical'});
   assert.deepEqual(exact.delivery, {branch: null, commit: historicalCommit});
 });
+
+test('chat instructions route status, commits and usage questions to existing tools', async () => {
+  const {pickerInstructions} = await import('../src/beta/workflow-picker.mjs');
+  assert.match(pickerInstructions, /project_pending/);
+  assert.match(pickerInstructions, /project_results/);
+  assert.match(pickerInstructions, /outcomes_report with format scorecard/);
+  assert.match(pickerInstructions, /token use is not recorded/);
+});
