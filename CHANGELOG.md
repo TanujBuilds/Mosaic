@@ -4,6 +4,7 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- New version numbers from 0.2.0: `X.Y.Z` for public releases and `X.Y.Z-beta.N` for pre-releases. The release script checks the shape, refuses a version that does not go up, and publishes `X.Y.Z` as a normal (latest) GitHub release. See the [release checklist](docs/RELEASE_CHECKLIST.md#version-numbers).
 - Checkpoint documentation follows verified acceptance; later source changes require their own qualification.
 
 ## Source checkpoint — November 17, 2026: owner workflow foundation
