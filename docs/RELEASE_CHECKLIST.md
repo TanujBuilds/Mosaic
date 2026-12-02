@@ -1,32 +1,38 @@
-# Release checklist: Apple Silicon terminal beta
+# Release checklist: Apple Silicon Mac
 
 This is the process used for beta .296 and .297. The public installer (`install.sh` on `main`) pins one exact archive, so a release is two steps: a pin commit on a release branch, then publication. The earlier November checklist for the personal research installation is in Git history before December 2026.
 
-Replace `NNN` with the new beta number and `PPP` with the current public one.
+Replace `VER` with the new version and `PPP` with the current public one.
+
+## Version numbers
+
+From 0.2.0 on, versions are `X.Y.Z` for a public release and `X.Y.Z-beta.N` for a pre-release before it: `0.2.0-beta.1`, `0.2.0-beta.2`, then `0.2.0`, then `0.2.1`. A pre-release is published as a GitHub pre-release; `X.Y.Z` is published as a normal release and marked latest. Versions must go up, and the release script refuses one that does not. Releases up to `0.1.0-beta.297` used the old beta numbering ("Beta .297").
+
+Do not use `-rc.N` or any other suffix. The onboarding guide shipped inside every archive, `install.sh` and the install receipts only accept the two shapes above, and the guide is hash-pinned. `test/release-version.test.mjs` checks this.
 
 [`scripts/release.mjs`](../scripts/release.mjs) runs the mechanical steps; the sections below say what each one does and what stays a human gate.
 
 | Step | Command |
 | --- | --- |
-| 1. Build | `node scripts/release.mjs build --version NNN --out /private/tmp/mosaic-NNN` |
+| 1. Build | `node scripts/release.mjs build --version VER --out /private/tmp/mosaic-VER` |
 | 2. Qualify | Manual: tests, scripted journey, upgrade, signed-in host journeys |
-| 3. Pin | `node scripts/release.mjs pin --candidate /private/tmp/mosaic-NNN/mosaic-beta-0.1.0-beta.NNN-darwin-arm64.candidate.json` |
+| 3. Pin | `node scripts/release.mjs pin --candidate /private/tmp/mosaic-VER/mosaic-beta-VER-darwin-arm64.candidate.json` |
 | 4. Publish | `node scripts/release.mjs publish --candidate …candidate.json` (on the pushed pin commit; needs `gh` signed in) |
-| 5. Verify | `node scripts/release.mjs verify --version NNN` (after merging) |
+| 5. Verify | `node scripts/release.mjs verify --version VER` (after merging) |
 
 ## 1. Build the candidate from `main`
 
 1. Start from an up-to-date `main` with no uncommitted changes. The candidate manifest records the commit and fails closed on a dirty tree.
 2. Take the runtime inputs from the **current public archive**. These are exactly what the clean-Mac workflow uses to rebuild:
    ```sh
-   tar -xpf mosaic-beta-0.1.0-beta.PPP-darwin-arm64.tar.gz \
-     mosaic-beta-0.1.0-beta.PPP-darwin-arm64/payload/runtime/bin/node \
-     mosaic-beta-0.1.0-beta.PPP-darwin-arm64/payload/runtime/NODE-LICENSE \
-     mosaic-beta-0.1.0-beta.PPP-darwin-arm64/payload/runtime/check-artifact
+   tar -xpf mosaic-beta-PPP-darwin-arm64.tar.gz \
+     mosaic-beta-PPP-darwin-arm64/payload/runtime/bin/node \
+     mosaic-beta-PPP-darwin-arm64/payload/runtime/NODE-LICENSE \
+     mosaic-beta-PPP-darwin-arm64/payload/runtime/check-artifact
    ```
 3. Build with `umask 022`:
    ```sh
-   node scripts/package-beta.mjs --version 0.1.0-beta.NNN --output OUT --offline \
+   node scripts/package-beta.mjs --version VER --output OUT --offline \
      --node RUNTIME/bin/node --node-license RUNTIME/NODE-LICENSE --check-artifact RUNTIME/check-artifact
    ```
 4. Record from `OUT/*.candidate.json`: the archive SHA-256, the archive byte size, `inventory.sha256` (the manifest pin) and `inventory.contentHash` (the content pin).
@@ -42,20 +48,20 @@ Run every isolated install under `/private/tmp`. The installer refuses a test ho
 
 ## 3. Pin and verify on a branch
 
-1. On a `release-NNN` branch, change exactly these values from `PPP` to `NNN`:
+1. On a `release-VER` branch, change exactly these values from `PPP` to `VER`:
    - `install.sh`: `$version`, `$archive_sha`, `$archive_bytes`, `$manifest_sha`, `$content_sha`. Leave the guide pins alone unless `distribution/onboarding/` changed; those files are pinned at a fixed revision and are excluded from formatting.
    - `README.md`: both release links.
    - `.github/scripts/installer-smoke.exp`: the versioned runtime path.
    - `test/release-bootstrap.test.mjs`: version, bytes, archive SHA-256 and manifest SHA-256.
 2. Run `node --test test/release-bootstrap.test.mjs test/release-guide.test.mjs test/release-host-onboarding.test.mjs`.
-3. Commit as "Pin the tested Mac terminal beta", push and open a pull request.
-4. The **Apple Silicon installer** workflow rebuilds the archive from source and must print `mosaic-beta-0.1.0-beta.NNN-darwin-arm64.tar.gz: OK`, then land a first task. Do not publish if the rebuilt bytes differ.
+3. Commit as "Pin the tested Mac release", push and open a pull request.
+4. The **Apple Silicon installer** workflow rebuilds the archive from source and must print `mosaic-beta-VER-darwin-arm64.tar.gz: OK`, then land a first task. Do not publish if the rebuilt bytes differ.
 
 ## 4. Publish, then merge
 
 Publish first. Merging first would point `main`'s installer at an archive that does not exist yet.
 
-1. Create a **draft** prerelease `v0.1.0-beta.NNN` targeting the full pin-commit SHA. Upload the archive, its `.sha256` file and `install.sh` from the pin commit, retrying the large upload if it times out.
+1. Create a **draft** release `vVER` (a pre-release when `VER` ends in `-beta.N`) targeting the full pin-commit SHA. Upload the archive, its `.sha256` file and `install.sh` from the pin commit, retrying the large upload if it times out.
 2. Check that GitHub reports the archive digest as `sha256:<archive SHA-256>`, then publish the draft.
 3. Merge the release pull request.
 
