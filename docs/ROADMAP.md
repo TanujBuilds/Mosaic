@@ -24,7 +24,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 
 - **Each release below bumps the middle number:** 0.2.0, 0.3.0, 0.4.0 and so on.
 - **Bug-fix-only releases bump the last number:** 0.2.1, 0.2.2.
-- **Test builds before a release** are `0.2.0-rc.1`, `0.2.0-rc.2` ("release candidate"). This replaces the old `beta.297` counter, which went up with every build and stopped meaning anything to users.
+- **Test builds before a release** are `0.2.0-beta.1`, `0.2.0-beta.2`. (Not `-rc.N`: the setup guide inside every install only accepts `-beta.N`, and it is locked.) This replaces the old `beta.297` counter, which went up with every build and stopped meaning anything to users.
 - **1.0.0 is a promise:** the vision is proven (manager plus team, with a usage meter that holds up), the main coding apps pass every release, and updates never break your settings or history without a migration. Until then, `0.x` means "usable, still changing."
 
 ## Status key
@@ -62,8 +62,8 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 
 | ID | Item | Status |
 | --- | --- | --- |
-| R10 | Release script plus Mac tests running in CI, so a release is one command instead of loose local scripts | In progress |
-| R11 | New version numbers: switch from `beta.N` to `0.2.0` / `0.2.0-rc.N` in the installer, package and release checks | Next |
+| R10 | Release script plus Mac tests running in CI, so a release is one command instead of loose local scripts (#33) | Done |
+| R11 | New version numbers: switch from `beta.N` to `0.2.0` / `0.2.0-beta.N` in the installer, package and release checks (#35) | In progress |
 | R12 | Easy configuration: one `mosaic config` command and one settings file a person can read, replacing the separate setup flows. Adding a worker is one step (for example `mosaic worker add kimi`) | Next |
 | R13 | Cursor qualified end to end, with its own release-gate journey | Next |
 | R14 | Grok Build: check whether it can connect to Mosaic; if yes, qualify it like R13 | Next |
