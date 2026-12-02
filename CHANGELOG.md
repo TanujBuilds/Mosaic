@@ -4,6 +4,7 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- Browser logins: expired sessions are dropped and at most 20 stay live; after 5 wrong connection keys in 15 minutes the login form pauses. Error replies show your home folder as `~`, and viewers see no local paths at all.
 - Checkpoint documentation follows verified acceptance; later source changes require their own qualification.
 
 ## Source checkpoint — November 17, 2026: owner workflow foundation

@@ -2,6 +2,7 @@ import http from 'node:http';
 import {readRequestBody as body} from './http-body.mjs';
 import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
+import os from 'node:os';
 import {OBSERVER_TOOLS} from './observer.mjs';
 const secret = () => randomBytes(32).toString('hex');
 const equal = (a, b) =>
@@ -10,6 +11,28 @@ const equal = (a, b) =>
     createHash('sha256').update(String(b)).digest(),
   );
 const problem = (status, message) => Object.assign(Error(message), {status});
+
+// Browser logins: at most MAX_SESSIONS live at once, expired ones are dropped,
+// and after LOGIN_FAILURES wrong keys in LOGIN_WINDOW_MS the login form pauses.
+export const MAX_SESSIONS = 20;
+export const LOGIN_FAILURES = 5;
+export const LOGIN_WINDOW_MS = 15 * 60000;
+const SESSION_MS = 8 * 3600000;
+
+// Error text can carry local file paths (for example from a failed read). The
+// operator sees the home folder as ~; viewers and unauthenticated callers see
+// no local paths at all.
+const HOME = os.homedir();
+export function redactPaths(message, {full = false} = {}) {
+  let text = String(message ?? '');
+  if (HOME && HOME !== '/') text = text.split(HOME).join('~');
+  if (full)
+    text = text.replace(
+      /(?:~|\/(?:Users|private|var|tmp|Volumes|home|opt|Library|System))(?:\/[^\s'"`,;)\]}]*)?/g,
+      '[path]',
+    );
+  return text;
+}
 
 export async function startApi({
   dispatcher,
@@ -44,6 +67,15 @@ export async function startApi({
     privateHosts.set(u.host, u.origin);
   }
   const sessions = new Map();
+  const failedLogins = [];
+  const pruneSessions = now => {
+    for (const [id, session] of sessions) if (session.expires < now) sessions.delete(id);
+    // Map keeps insertion order, so the first entries are the oldest logins.
+    for (const id of sessions.keys()) {
+      if (sessions.size < MAX_SESSIONS) break;
+      sessions.delete(id);
+    }
+  };
   let url;
   const requestOrigin = request => {
     const host = request.headers.host,
@@ -93,6 +125,7 @@ export async function startApi({
       "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     );
     response.setHeader('referrer-policy', 'no-referrer');
+    let role = null;
     try {
       const expectedOrigin = requestOrigin(request);
       const pathname = new URL(request.url, url).pathname;
@@ -119,15 +152,29 @@ export async function startApi({
       if (pathname === '/login' && request.method === 'POST') {
         if (request.headers.origin !== expectedOrigin)
           throw problem(403, 'Login requires same-origin submission');
+        const now = Date.now();
+        while (failedLogins.length && failedLogins[0] < now - LOGIN_WINDOW_MS) failedLogins.shift();
+        if (failedLogins.length >= LOGIN_FAILURES) {
+          const minutes = Math.ceil((failedLogins[0] + LOGIN_WINDOW_MS - now) / 60000);
+          throw problem(
+            429,
+            `Too many wrong connection keys. Wait ${minutes} minute${minutes === 1 ? '' : 's'} and try again.`,
+          );
+        }
         const supplied = new URLSearchParams(await body(request, 4096)).get('token'),
-          role = equal(supplied ?? '', token)
+          loginRole = equal(supplied ?? '', token)
             ? 'operator'
             : viewerToken && equal(supplied ?? '', viewerToken)
               ? 'viewer'
               : null;
-        if (!role) throw problem(401, 'Invalid connection key');
+        if (!loginRole) {
+          failedLogins.push(now);
+          throw problem(401, 'Invalid connection key');
+        }
+        failedLogins.length = 0;
+        pruneSessions(now);
         const id = secret();
-        sessions.set(id, {role, csrf: secret(), expires: Date.now() + 8 * 3600000});
+        sessions.set(id, {role: loginRole, csrf: secret(), expires: now + SESSION_MS});
         response.setHeader(
           'set-cookie',
           `frontier_session=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${expectedOrigin.startsWith('https:') ? '; Secure' : ''}`,
@@ -153,6 +200,7 @@ export async function startApi({
           ?.slice(17),
         session = cookie ? sessions.get(cookie) : null;
       if (headless && !bearer) throw problem(401, 'Authentication required');
+      if (!bearer && session && session.expires < Date.now()) sessions.delete(cookie);
       if (!bearer && (!session || session.expires < Date.now())) {
         if (pathname === '/' && request.method === 'GET') {
           response.writeHead(303, {location: '/login'});
@@ -161,7 +209,7 @@ export async function startApi({
         }
         throw problem(401, 'Authentication required');
       }
-      const role = bearerRole ?? session.role;
+      role = bearerRole ?? session.role;
       if (pathname === '/' && request.method === 'GET') {
         response.writeHead(303, {location: '/observer'});
         response.end();
@@ -228,7 +276,8 @@ export async function startApi({
       }
       throw problem(404, 'Unknown route');
     } catch (error) {
-      if (!response.headersSent) send(error.status ?? 400, {error: error.message});
+      if (!response.headersSent)
+        send(error.status ?? 400, {error: redactPaths(error.message, {full: role !== 'operator'})});
       else response.end();
     }
   });
