@@ -420,6 +420,9 @@ test('chat instructions route status, commits and usage questions to existing to
   assert.match(pickerInstructions, /project_results/);
   assert.match(pickerInstructions, /outcomes_report with format scorecard/);
   assert.match(pickerInstructions, /token use is not recorded/);
+  assert.match(pickerInstructions, /call task_review_again with candidate.binding/);
+  assert.match(pickerInstructions, /Never skip the review/);
+  assert.match(pickerInstructions, /two independent reviews in limits.reviewAgentRuns/);
   assert.match(pickerInstructions, /frontier model, are taking over with the same approved plan/);
   assert.match(pickerInstructions, /task_takeover with layout candidate_v1/);
   assert.match(pickerInstructions, /Never land it without review/);

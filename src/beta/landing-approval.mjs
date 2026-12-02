@@ -9,6 +9,10 @@ import {ElicitResultSchema, ErrorCode} from '@modelcontextprotocol/sdk/types.js'
 const DIALOG_SECONDS = 1800;
 const pending = new Map(); // integration binding -> shared decision
 
+// Another review uses the last review the approved plan allows. If it finds a
+// problem, this change cannot land as it is.
+const anotherReviewNote =
+  'Another review sends it for one more look before anything lands. If that review finds a problem, this change will not land as it is.';
 const short = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
 export function landingSummary(context) {
   const files = context.candidate.changedFiles ?? [],
@@ -40,11 +44,13 @@ function run(argv, signal) {
   });
 }
 
-// A Mac dialog with Land / Not now. Resolves 'approve', 'reject' or null.
-export async function macDialog(text, signal) {
+// A Mac dialog with Land / Not now, plus Another review when the approved plan
+// has one left. Resolves 'approve', 'reject', 'another_review' or null.
+export async function macDialog(text, signal, {anotherReview = false} = {}) {
+  const buttons = anotherReview ? '{"Not now", "Another review", "Land"}' : '{"Not now", "Land"}';
   const script = [
     'on run argv',
-    'display dialog (item 1 of argv) with title "Mosaic" buttons {"Not now", "Land"} default button "Land" cancel button "Not now" giving up after ((item 2 of argv) as integer) with icon note',
+    `display dialog (item 1 of argv) with title "Mosaic" buttons ${buttons} default button "Land" cancel button "Not now" giving up after ((item 2 of argv) as integer) with icon note`,
     'if gave up of result then return "timeout"',
     'return button returned of result',
     'end run',
@@ -52,6 +58,7 @@ export async function macDialog(text, signal) {
   const result = await run(['/usr/bin/osascript', '-e', script, text, String(DIALOG_SECONDS)], signal);
   if (result.aborted) return null;
   if (result.code === 0 && result.out === 'Land') return 'approve';
+  if (anotherReview && result.code === 0 && result.out === 'Another review') return 'another_review';
   if (result.code === 1) return 'reject'; // "Not now" is the cancel button
   return null;
 }
@@ -61,8 +68,9 @@ export async function macNotification(text) {
   await run(['/usr/bin/osascript', '-e', script, text]);
 }
 
-// The coding app's own approval form. Resolves 'approve', 'reject' or null.
-async function appForm(request, text, signal) {
+// The coding app's own approval form. Resolves 'approve', 'reject',
+// 'another_review' or null.
+async function appForm(request, text, signal, {anotherReview = false} = {}) {
   const capability = request.capabilities?.elicitation;
   if (!capability || (!capability.form && capability.url) || !request.sendRequest) return null;
   try {
@@ -79,6 +87,15 @@ async function appForm(request, text, signal) {
                 title: 'Land this change',
                 description: 'Yes lands the reviewed change as one commit. No leaves your project as it is.',
               },
+              ...(anotherReview
+                ? {
+                    anotherReview: {
+                      type: 'boolean',
+                      title: 'Get another review first',
+                      description: anotherReviewNote,
+                    },
+                  }
+                : {}),
             },
             required: ['land'],
           },
@@ -87,7 +104,10 @@ async function appForm(request, text, signal) {
       ElicitResultSchema,
       {signal},
     );
-    if (answer.action === 'accept') return answer.content?.land === true ? 'approve' : 'reject';
+    if (answer.action === 'accept') {
+      if (anotherReview && answer.content?.anotherReview === true) return 'another_review';
+      return answer.content?.land === true ? 'approve' : 'reject';
+    }
     if (answer.action === 'decline') return 'reject';
     return null; // dismissed: keep waiting for another answer
   } catch (error) {
@@ -121,6 +141,10 @@ function firstAnswer(attempts) {
 }
 
 const outcomes = {
+  another_review_refused: {
+    status: 'not_approved',
+    next: 'The user asked for another review, but Mosaic could not start one, so nothing was changed. Tell the user the reason in the error field. They can land the change later with mosaic act.',
+  },
   reject: {
     status: 'not_approved',
     next: 'The user chose not to land this change. Nothing was changed in their project. Ask what they want instead.',
@@ -158,7 +182,8 @@ export async function confirmLanding(
   if (!desktop && !request.capabilities?.elicitation) return invoke('task_integrate', input);
   let shared = pending.get(input.expectedIntegrationBinding);
   if (!shared) {
-    const text = landingSummary(context),
+    const anotherReview = context.candidate.anotherReviewAvailable === true,
+      text = landingSummary(context) + (anotherReview ? '\n\n' + anotherReviewNote : ''),
       stopDesktop = new AbortController(),
       stopForm = new AbortController();
     const channels = [];
@@ -170,18 +195,36 @@ export async function confirmLanding(
         'A reviewed change is ready to land. Answer the Mosaic pop-up, your coding app, or run mosaic act.',
       ).catch(() => {});
       channels.push(
-        dialog(text, stopDesktop.signal),
+        dialog(text, stopDesktop.signal, {anotherReview}),
         landedElsewhere(invoke, input.taskId, stopDesktop.signal, pollMs),
       );
     }
     channels.push(
-      appForm(request, text, AbortSignal.any([stopForm.signal, request.signal ?? stopForm.signal])),
+      appForm(request, text, AbortSignal.any([stopForm.signal, request.signal ?? stopForm.signal]), {
+        anotherReview,
+      }),
     );
     const decision = firstAnswer(channels).then(async answer => {
       stopDesktop.abort();
       stopForm.abort();
       pending.delete(input.expectedIntegrationBinding);
       clearTimeout(expiry);
+      if (answer === 'another_review')
+        return invoke('task_review_again', {
+          taskId: input.taskId,
+          expectedIntegrationBinding: input.expectedIntegrationBinding,
+          idempotencyKey: 'review-again-' + input.expectedIntegrationBinding.slice(0, 32),
+        }).then(
+          task => ({
+            status: 'another_review',
+            taskStatus: task?.status ?? null,
+            next: 'The user asked for another review before landing. Nothing landed. Continue with the review this task now awaits (review_inbox), then ask to land again when it passes.',
+          }),
+          error => ({
+            ...outcomes.another_review_refused,
+            error: String(error?.message ?? error).slice(0, 300),
+          }),
+        );
       if (answer !== 'approve') return outcomes[answer ?? 'expired'];
       return invoke('task_integrate', {
         ...input,

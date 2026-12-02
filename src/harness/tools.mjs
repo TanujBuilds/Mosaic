@@ -557,6 +557,14 @@ export class Dispatcher {
       true,
       (i, k) => c.review(i, k),
     );
+    add(
+      'task_review_again',
+      'When the user asks for another review before landing, send an accepted change back for one more review of the same candidate. Copy candidate.binding from owner_action_context. Refused once landing started or when the approved plan has no review left.',
+      {taskId: str, expectedIntegrationBinding: str},
+      ['taskId', 'expectedIntegrationBinding'],
+      true,
+      (i, k) => c.reviewService.requestAnother(i, k),
+    );
     const modelSchema = {
         type: 'object',
         properties: {requested: {anyOf: [str, {type: 'null'}]}, resolved: {anyOf: [str, {type: 'null'}]}},
