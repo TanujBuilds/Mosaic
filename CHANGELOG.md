@@ -4,6 +4,7 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- Provider API keys are encrypted at rest, with the key that opens them kept in the macOS login Keychain. Earlier plain key files are converted the next time you run `mosaic` or `mosaic doctor`, and `mosaic rollback` to a 0.1 version converts them back. See [provider flexibility](docs/MOSAIC_PROVIDER_FLEXIBILITY.md).
 - Checkpoint documentation follows verified acceptance; later source changes require their own qualification.
 
 ## Source checkpoint — November 17, 2026: owner workflow foundation
