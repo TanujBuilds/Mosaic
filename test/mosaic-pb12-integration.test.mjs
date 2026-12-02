@@ -711,3 +711,62 @@ test(
     assert.equal((await f.invoke('outcomes_report', {goalId: f.goal.id})).counts.usefulAccepted, 1);
   },
 );
+
+test('the owner can ask for another review of an accepted change, within the approved budget', async t => {
+  const f = await fixture(t, true);
+  await acceptReview(f);
+  const ids = {goalId: f.goal.id, taskId: f.task.id};
+  const first = (await f.invoke('owner_action_context', ids)).candidate;
+  assert.equal(first.anotherReviewAvailable, true);
+  await assert.rejects(
+    f.mutate('task_review_again', {taskId: f.task.id, expectedIntegrationBinding: 'a'.repeat(64)}),
+    /differs from the one shown/,
+  );
+  const again = await f.mutate('task_review_again', {
+    taskId: f.task.id,
+    expectedIntegrationBinding: first.binding,
+  });
+  assert.equal(again.status, 'awaiting_review');
+  assert.equal(again.reviewAcceptance, undefined);
+  assert.equal((await f.invoke('owner_action_context', ids)).candidate, undefined, 'nothing can land now');
+  assert.equal(
+    f
+      .current()
+      .store.events(0, 2000)
+      .filter(e => e.type === 'review.another_requested' && e.task_id === f.task.id).length,
+    1,
+  );
+
+  // The second review uses the last review the approved plan allows.
+  const item = await row(f),
+    ticket = await f.mutate('review_reserve', binding(item));
+  await f.mutate('review_submit', {
+    ...binding(item),
+    ticketId: ticket.ticketId,
+    verdict: {decision: 'accept', feedback: 'Second look also passes', findings: []},
+  });
+  const second = (await f.invoke('owner_action_context', ids)).candidate;
+  assert.equal(second.anotherReviewAvailable, false);
+  await assert.rejects(
+    f.mutate('task_review_again', {taskId: f.task.id, expectedIntegrationBinding: second.binding}),
+    /no review left/,
+  );
+  const landed = await f.operation('task_integrate', {
+    taskId: f.task.id,
+    feedback: 'Owner confirmed after two reviews',
+    expectedIntegrationBinding: second.binding,
+  });
+  assert.equal(
+    await git(
+      f.repo,
+      'rev-list',
+      '--count',
+      f.goal.manifest.project.baseCommit + '..' + landed.integration.commit,
+    ),
+    '1',
+  );
+  await assert.rejects(
+    f.mutate('task_review_again', {taskId: f.task.id, expectedIntegrationBinding: second.binding}),
+    /has not landed/,
+  );
+});

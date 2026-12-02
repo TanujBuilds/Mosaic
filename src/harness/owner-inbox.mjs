@@ -150,6 +150,12 @@ function readActionContext(c, goalId, taskId, records) {
       checks: task.result.checks?.map(({id, passed, code}) => ({id, passed, code})),
       review: task.reviewAcceptance ?? task.legacyDecision ?? task.feedback?.at(-1),
     };
+    // R24: the owner may ask for one more review while the approved plan has one left.
+    if (goal.manifest.reviewPolicy && task.reviewAcceptance)
+      scope.candidate.anotherReviewAvailable =
+        task.reviews < task.spec.limits.reviews &&
+        c.reviewService.budget(goal).remaining > 0 &&
+        goal.integrationPending?.taskId !== task.id;
   }
   return scope;
 }
