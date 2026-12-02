@@ -113,7 +113,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R22 | Big-task benchmark: rerun the comparison on large multi-file jobs, measuring usage-window share rather than dollars. Past benchmarks used tiny tasks, where plain Codex wins | Later |
 | R23 | "Should I use Mosaic for this?" advisor: recommends Mosaic or the plain app for a task, based on its size and past results | Later |
 | R24 | Review on request: outside overnight mode, Mosaic asks "want another review on this?" instead of always or never reviewing | Later |
-| R25 | Capped rescue: when a cheap worker is stuck, the frontier model steps in automatically up to a limit you set, and the report says what it spent | Later |
+| R25 | Capped rescue: when a cheap worker is stuck, the frontier model steps in automatically up to a limit you set, and the report says what it spent. *Owner decision 2026-12-02: Mosaic tells you the frontier model is taking over, then it continues with the same approved plan and the normal review. Done: the owner inbox calls a stuck worker's job takeable, coding apps are told to announce the takeover and use `task_takeover`, and the scorecard shows takeovers. Left: a spending limit, which needs the coding app's usage, and Mosaic can't see that yet.* | In progress |
 | R26 | Chat-first experience: status, approvals, usage saved and "where's my commit" all answerable inside the chat. *Answerable now: status, approvals, commits and per-job usage. "Usage saved" needs the R22 measurements.* | Done |
 
 **Done when:** on a real large task the meter shows a saving that someone else can reproduce, and the advisor's advice matches the measured results.

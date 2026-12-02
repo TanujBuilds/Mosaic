@@ -318,7 +318,22 @@ function renderInboxItem(c, goal, task) {
     task,
     task.status === 'uncertain'
       ? 'Execution ownership is uncertain. Inspect saved evidence before recovery.'
-      : 'Work is blocked. Inspect the saved task evidence.',
+      : canTakeOver(goal, task)
+        ? 'The worker is stuck. Your coding app can take over its saved work with the same approved plan and review.'
+        : 'Work is blocked. Inspect the saved task evidence.',
+  );
+}
+
+// A stuck worker's coding task that the coding app may take over (R25): the
+// approved mode includes the coding app, and the work is not already native.
+function canTakeOver(goal, task) {
+  return (
+    task.status === 'blocked' &&
+    task.spec.kind === 'coding' &&
+    task.spec.actor === 'deepseek' &&
+    !task.owner &&
+    !task.native &&
+    goal.manifest.mode?.actors?.includes('codex') === true
   );
 }
 
