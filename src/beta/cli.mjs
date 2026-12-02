@@ -124,6 +124,9 @@ mosaic setup             Change the coding app, workers or review settings
 mosaic repair            Diagnose a connection, or repair with --worker ID
 mosaic queue [GOAL_ID]   Inspect an approved workload and its dependencies
 mosaic morning-report [GOAL_ID]  Inspect saved results and recorded usage
+mosaic scorecard [GOAL_ID]  Per job: time, first-try results, fix rounds and usage
+mosaic config set KEY VALUE  Change one setting (mosaic config help lists them)
+mosaic worker list|remove ID  See or remove workers
 mosaic preset            Show, save or clear project suggestions
 mosaic doctor --providers  Also ask each worker for its model list (no inference)
 mosaic status --once     Print saved status and recent handoffs once
@@ -200,13 +203,13 @@ export async function main(args = process.argv.slice(2)) {
           ? await (await import('./project-presets.mjs')).runProjectPreset(...commandArgs)
           : await (
               await import('./queue.mjs')
-            )[name === 'queue' ? 'runQueue' : 'runMorningReport'](...commandArgs);
+            )[{queue: 'runQueue', scorecard: 'runScorecard'}[name] ?? 'runMorningReport'](...commandArgs);
     if (typeof result === 'number' && result !== 0) process.exitCode = result;
   };
 
   if (sourceIndex !== -1 && command && command !== 'status')
     throw Error('--source is only supported by the terminal observer and status');
-  if (['act', 'repair', 'first-task', 'preset', 'queue', 'morning-report'].includes(command))
+  if (['act', 'repair', 'first-task', 'preset', 'queue', 'morning-report', 'scorecard'].includes(command))
     return runOwnerCommand(command, args);
   if (command === 'config' || command === 'worker') {
     const {runConfigCommand} = await import('./config-command.mjs');

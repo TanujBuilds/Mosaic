@@ -275,3 +275,16 @@ export async function runMorningReport(paths, args = [], options = {}) {
   output.write(lines.join('\n') + '\n');
   return 0;
 }
+
+export async function runScorecard(paths, args = [], options = {}) {
+  if (args.length > 1) throw Error('Use mosaic scorecard [GOAL_ID].');
+  const invoke = options.invoke ?? client(paths);
+  const output = options.output ?? process.stdout;
+  const {text} = await invoke('outcomes_report', {
+    ...(args[0] ? {goalId: args[0]} : {}),
+    limit: 100,
+    format: 'scorecard',
+  });
+  output.write(text);
+  return 0;
+}
