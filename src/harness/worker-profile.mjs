@@ -20,10 +20,13 @@ export function isLoopbackProvider(url) {
   );
 }
 
+// The message never names the address: errors can reach logs and receipts.
 export class RemoteProviderTransportError extends Error {
   constructor() {
     super(
-      'HTTPS is required for remote API base URLs. Use an HTTPS endpoint or an encrypted forward with a loopback URL.',
+      'HTTPS is required for remote API base URLs: a worker on another machine uses plain http. ' +
+        'Use its HTTPS address, or run an encrypted tunnel such as ' +
+        'ssh -N -L 18888:WORKER-HOST:PORT USER@SSH-HOST and use http://127.0.0.1:18888/v1 instead.',
     );
   }
 }
