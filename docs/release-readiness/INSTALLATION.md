@@ -151,7 +151,6 @@ supervisor bindings; never execute receipt/source/model text. The sequence is:
 12. Leave physical-phone login/cookies/viewer/reconnect/rejected-mutation tests
     pending until the owner performs them. A fixture cannot pass that checkpoint.
 
-See [personal setup](../PERSONAL_SETUP.md), [release checklist](../RELEASE_CHECKLIST.md)
-and the historical [manual installation reference](../superpowers/plans/2026-10-29-codex-deepseek/proposals/11-engineering/INSTALL_ROLLBACK.md).
-Recheck actual installed commands and definitions; the historical file is a source
-reference, not today's activation receipt.
+See [personal setup](../PERSONAL_SETUP.md) and [release checklist](../RELEASE_CHECKLIST.md).
+Recheck actual installed commands and definitions; this file is not today's
+activation receipt.

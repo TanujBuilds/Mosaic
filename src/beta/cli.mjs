@@ -110,6 +110,8 @@ const help = `Mosaic
 mosaic                   Open setup, or watch your tasks once set up
 mosaic first-task [REPO] Try a guided first task in a project
 mosaic act               See what needs your decision
+mosaic config            See or change your settings in one place
+mosaic worker add TYPE   Add a worker, for example: mosaic worker add kimi --model MODEL
 mosaic connect           Connect your coding app
 mosaic doctor            Check that everything is working
 mosaic --version         Show the installed version
@@ -122,12 +124,16 @@ mosaic setup             Change the coding app, workers or review settings
 mosaic repair            Diagnose a connection, or repair with --worker ID
 mosaic queue [GOAL_ID]   Inspect an approved workload and its dependencies
 mosaic morning-report [GOAL_ID]  Inspect saved results and recorded usage
+mosaic scorecard [GOAL_ID]  Per job: time, first-try results, fix rounds and usage
+mosaic config set KEY VALUE  Change one setting (mosaic config help lists them)
+mosaic worker list|remove ID  See or remove workers
 mosaic preset            Show, save or clear project suggestions
 mosaic doctor --providers  Also ask each worker for its model list (no inference)
 mosaic status --once     Print saved status and recent handoffs once
 mosaic off               Stop starting new work; running work and saved results stay
 mosaic on                Allow new work again with the same settings
 mosaic rollback VERSION  Switch to a compatible installed version
+mosaic prune             Remove installed versions nothing uses, after a preview
 mosaic recover           Resume an interrupted installation
 mosaic migrate           Preview a settings migration; ask before applying
 mosaic support-bundle --home ABS [--output ABS]  Preview or save redacted diagnostics
@@ -198,14 +204,27 @@ export async function main(args = process.argv.slice(2)) {
           ? await (await import('./project-presets.mjs')).runProjectPreset(...commandArgs)
           : await (
               await import('./queue.mjs')
-            )[name === 'queue' ? 'runQueue' : 'runMorningReport'](...commandArgs);
+            )[{queue: 'runQueue', scorecard: 'runScorecard'}[name] ?? 'runMorningReport'](...commandArgs);
     if (typeof result === 'number' && result !== 0) process.exitCode = result;
   };
 
   if (sourceIndex !== -1 && command && command !== 'status')
     throw Error('--source is only supported by the terminal observer and status');
-  if (['act', 'repair', 'first-task', 'preset', 'queue', 'morning-report'].includes(command))
+  if (['act', 'repair', 'first-task', 'preset', 'queue', 'morning-report', 'scorecard'].includes(command))
     return runOwnerCommand(command, args);
+  if (command === 'prune') {
+    const [{runPrune}, {askSession}] = await Promise.all([import('./prune.mjs'), import('./setup.mjs')]);
+    const ok = await askSession(process.stdin, process.stdout, ask => runPrune(paths, args, {ask}), {
+      interruptMessage: 'Stopped. Nothing was removed.',
+    });
+    if (!ok) process.exitCode = 1;
+    return;
+  }
+  if (command === 'config' || command === 'worker') {
+    const {runConfigCommand} = await import('./config-command.mjs');
+    if (!(await runConfigCommand(paths, command, args))) process.exitCode = 1;
+    return;
+  }
   if (command === 'host-preview') {
     if (args.length !== 2 || args[0] !== '--host')
       throw Error('Use mosaic host-preview --host codex|claude-code|cursor|antigravity');

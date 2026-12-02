@@ -91,3 +91,39 @@ test('delivery record filters match an unfiltered scan and still reject duplicat
     /Invalid delivery record filter/,
   );
 });
+
+test('queue priorities from unfinished tasks match a full scan for every unfinished task', async t => {
+  const {Coordinator} = await import('../src/harness/coordinator.mjs');
+  const root = await mkdtemp(path.join(os.tmpdir(), 'mosaic-queue-priorities-'));
+  const c = new Coordinator({root});
+  t.after(async () => {
+    c.close();
+    await rm(root, {recursive: true, force: true});
+  });
+  const row = (id, status, priority, dependsOn = []) => ({
+    id,
+    goalId: goalA,
+    status,
+    spec: {kind: 'coding', priority, dependsOn},
+  });
+  // A blocking task raises its unfinished dependency, including through another
+  // unfinished task, but a finished task in the middle stops the chain.
+  for (const value of [
+    row('dep-deep', 'queued', 'background'),
+    row('dep', 'suspended', 'background', ['dep-deep']),
+    row('top', 'queued', 'blocking', ['dep']),
+    row('done-mid', 'accepted', 'background', ['behind-done']),
+    row('behind-done', 'queued', 'background'),
+    row('wants-done', 'running', 'blocking', ['done-mid']),
+    row('old', 'failed', 'blocking', ['loose']),
+    row('loose', 'queued', 'normal'),
+  ])
+    c.store.put('task', value);
+  const unfinished = c.store.unfinishedTasks();
+  const full = c.effectivePriorities(c.store.all('task')),
+    fast = c.effectivePriorities(unfinished);
+  for (const task of unfinished) assert.equal(fast.get(task.id), full.get(task.id), task.id);
+  assert.equal(fast.get('dep-deep'), fast.get('top'));
+  assert.ok(fast.get('behind-done') < fast.get('wants-done'));
+  assert.ok(fast.get('loose') < full.get('old'));
+});

@@ -861,8 +861,11 @@ export class Dispatcher {
       (i, k) => c.setPriority(i, k),
     );
     add('queue_get', 'Inspect execution queue and separate review inbox.', {goalId: str}, [], false, i => {
-      const p = c.effectivePriorities(),
-        tasks = i.goalId ? c.store.tasksForGoal(i.goalId) : c.store.all('task');
+      // Both lists hold only unfinished tasks, and a finished task never raises
+      // another's priority, so neither needs to decode past work.
+      const unfinished = c.store.unfinishedTasks(),
+        p = c.effectivePriorities(unfinished),
+        tasks = i.goalId ? c.store.tasksForGoal(i.goalId) : unfinished;
       return {
         execution: tasks
           .filter(t =>
