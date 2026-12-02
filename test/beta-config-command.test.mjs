@@ -260,7 +260,7 @@ test('formatConfig reads like a summary, not JSON, and names no key', () => {
   const text = formatConfig(settings(), {file: '/fixture/settings.json', keys: 'sealed'});
   assert.match(text, /Coding app {5}Cursor/);
   assert.match(text, /local \[default, planner\]/);
-  assert.match(text, /on this Mac · key not needed/);
+  assert.match(text, /local address \(this Mac or a tunnel\) · key not needed/);
   assert.match(text, /Settings file {2}\/fixture\/settings\.json/);
   assert.match(text, /login Keychain/);
   assert.match(formatConfig(null), /mosaic setup/);

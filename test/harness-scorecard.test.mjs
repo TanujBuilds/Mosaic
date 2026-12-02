@@ -136,3 +136,38 @@ test('mosaic scorecard asks the coordinator for the scorecard and prints its tex
   assert.equal(printed, 'card\n');
   await assert.rejects(runScorecard({}, ['a', 'b'], {invoke: async () => ({})}), /mosaic scorecard/);
 });
+
+test('a job the coding app took over from a stuck worker says so', () => {
+  const card = buildScorecard({
+    generatedAt: new Date(5000).toISOString(),
+    goals: [],
+    tasks: [task('t', {status: 'awaiting_review'})],
+    events: [
+      event(1, 't', 'attempt.started', {attempt: 1}),
+      event(2, 't', 'checks.failed', {attempt: 1}),
+      event(3, 't', 'task.blocked', {reason: 'Original review, attempt or request budget exhausted'}),
+      event(4, 't', 'task.taken_over', {reason: 'Worker got stuck on the parser'}),
+      event(5, 't', 'task.native_started', {}),
+    ],
+    requests: [],
+    evidence: [],
+  });
+  const [job] = card.jobs;
+  assert.deepEqual(job.takenOver, {reason: 'Worker got stuck on the parser'});
+  assert.equal(job.implementedBy, 'coding_app');
+  assert.equal(card.totals.takenOver, 1);
+  const text = renderScorecard(card);
+  assert.match(text, /1 job · 0 landed · 1 taken over by your coding app/);
+  assert.match(text, /done by a worker, then your coding app took over/);
+  assert.match(text, /Why it took over: Worker got stuck on the parser/);
+});
+
+test('the owner inbox says a stuck worker can be taken over by the coding app', async t => {
+  const {stateRoot, goalId} = await createOutcomeDemo(temp(t));
+  const c = new Coordinator({root: stateRoot});
+  t.after(() => c.close());
+  const {ownerInbox} = await import('../src/harness/owner-inbox.mjs');
+  const blocker = ownerInbox(c, {goalId}).items.find(item => item.kind === 'blocker');
+  assert.match(blocker.detail, /^The worker is stuck\. Your coding app can take over/);
+  assert.equal(blocker.action, null, 'mosaic act has no takeover action; the coding app does it');
+});
