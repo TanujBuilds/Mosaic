@@ -229,7 +229,7 @@ export function formatConfig(settings, {file, keys} = {}) {
     lines.push(`  ${p.id}${tags.length ? ` [${tags.join(', ')}]` : ''}`);
     lines.push(`      ${p.displayName} · ${p.model}`);
     lines.push(
-      `      ${p.baseUrl} · ${isLoopbackProvider(p.baseUrl) ? 'on this Mac' : 'off this Mac'} · key ${p.credentialRef ? 'saved' : 'not needed'} · up to ${p.concurrency} at once`,
+      `      ${p.baseUrl} · ${isLoopbackProvider(p.baseUrl) ? 'local address (this Mac or a tunnel)' : 'off this Mac'} · key ${p.credentialRef ? 'saved' : 'not needed'} · up to ${p.concurrency} at once`,
     );
   }
   if (file) lines.push('', `Settings file  ${file}`);
@@ -251,7 +251,9 @@ export function describeChange(before, after) {
     if (!was.has(p.id))
       lines.push(
         `+ Add worker ${p.id}: ${p.displayName}, model ${p.model}, at ${p.baseUrl}` +
-          (isLoopbackProvider(p.baseUrl) ? ' (on this Mac)' : ' (task context leaves this Mac)'),
+          (isLoopbackProvider(p.baseUrl)
+            ? ' (local address: this Mac or a tunnel)'
+            : ' (task context leaves this Mac)'),
       );
   for (const p of before.providers) if (!now.has(p.id)) lines.push(`- Remove ${p.id} (${p.displayName})`);
   for (const p of after.providers) {
