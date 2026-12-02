@@ -6,6 +6,7 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 - Mosaic asks you itself before a reviewed change lands: in your coding app's approval form, a Mac pop-up and `mosaic act`, and your first answer wins. A coding app calling `task_integrate` alone no longer lands a change. See the [terminal guide](docs/TERMINAL_BETA.md).
 - Provider API keys are encrypted at rest, with the key that opens them kept in the macOS login Keychain. Earlier plain key files are converted the next time you run `mosaic` or `mosaic doctor`, and `mosaic rollback` to a 0.1 version converts them back. See [provider flexibility](docs/MOSAIC_PROVIDER_FLEXIBILITY.md).
+- New version numbers from 0.2.0: `X.Y.Z` for public releases and `X.Y.Z-beta.N` for pre-releases. The release script checks the shape, refuses a version that does not go up, and publishes `X.Y.Z` as a normal (latest) GitHub release. See the [release checklist](docs/RELEASE_CHECKLIST.md#version-numbers).
 - Checkpoint documentation follows verified acceptance; later source changes require their own qualification.
 
 ## Source checkpoint — November 17, 2026: owner workflow foundation
