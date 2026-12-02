@@ -59,6 +59,8 @@ function jobRow(task, events, requests, timing, outcome) {
   const nativeImplementation =
     task.spec?.actor === 'codex' || history.some(e => e.type === 'task.native_started');
   const appReviews = reviews.filter(r => r.source === 'host').length;
+  // The worker got stuck and the coding app (the frontier model) took over its saved work.
+  const takeover = history.find(e => e.type === 'task.taken_over');
   const commit = task.integration?.commit ?? null;
   return {
     id: task.id,
@@ -70,6 +72,9 @@ function jobRow(task, events, requests, timing, outcome) {
     elapsedMs: isCount(timing?.wallElapsedMs) ? timing.wallElapsedMs : null,
     implementedBy: nativeImplementation ? 'coding_app' : task.spec?.actor ? 'worker' : null,
     workerId: outcome?.worker?.providerId ?? null,
+    takenOver: takeover
+      ? {reason: typeof takeover.data?.reason === 'string' ? takeover.data.reason.slice(0, 200) : null}
+      : null,
     attempts: isCount(task.attempts) ? task.attempts : null,
     firstTry: {
       checksPassed: checksFirstTry,
@@ -134,6 +139,7 @@ export function buildScorecard(snapshot) {
     totals: {
       jobs: jobs.length,
       landed: jobs.filter(j => j.landed).length,
+      takenOver: jobs.filter(j => j.takenOver).length,
       checksPassedFirstTry: rate(jobs, j => j.firstTry.checksPassed),
       reviewAcceptedFirstTry: rate(jobs, j => j.firstTry.reviewAccepted),
       fixRounds: jobs.reduce((total, j) => total + j.fixRounds, 0),
@@ -169,14 +175,15 @@ export function renderScorecard(card) {
   const t = card.totals;
   const lines = [
     'Mosaic job scorecard',
-    `${t.jobs} job${t.jobs === 1 ? '' : 's'} · ${t.landed} landed · checks passed first try ${t.checksPassedFirstTry.yes}/${t.checksPassedFirstTry.of} · review accepted first try ${t.reviewAcceptedFirstTry.yes}/${t.reviewAcceptedFirstTry.of} · ${t.fixRounds} fix round${t.fixRounds === 1 ? '' : 's'}`,
+    `${t.jobs} job${t.jobs === 1 ? '' : 's'} · ${t.landed} landed${t.takenOver ? ` · ${t.takenOver} taken over by your coding app` : ''} · checks passed first try ${t.checksPassedFirstTry.yes}/${t.checksPassedFirstTry.of} · review accepted first try ${t.reviewAcceptedFirstTry.yes}/${t.reviewAcceptedFirstTry.of} · ${t.fixRounds} fix round${t.fixRounds === 1 ? '' : 's'}`,
     '',
   ];
   for (const job of card.jobs) {
     lines.push(`${job.objective ?? job.id} [${job.id}]`);
     lines.push(
-      `  ${job.landed ? `Landed ${job.commit.slice(0, 12)}` : job.status} · ${minutes(job.elapsedMs)} · done by ${job.implementedBy === 'coding_app' ? 'your coding app' : job.workerId ? `worker ${job.workerId}` : 'a worker'}`,
+      `  ${job.landed ? `Landed ${job.commit.slice(0, 12)}` : job.status} · ${minutes(job.elapsedMs)} · done by ${job.takenOver ? `${job.workerId ? `worker ${job.workerId}` : 'a worker'}, then your coding app took over` : job.implementedBy === 'coding_app' ? 'your coding app' : job.workerId ? `worker ${job.workerId}` : 'a worker'}`,
     );
+    if (job.takenOver?.reason) lines.push(`  Why it took over: ${job.takenOver.reason}`);
     lines.push(
       `  First try: checks ${yesNo(job.firstTry.checksPassed)}, review ${yesNo(job.firstTry.reviewAccepted)} · fix rounds ${job.fixRounds} (${job.checkFailures} check, ${job.reviews.revisions} review)`,
     );
