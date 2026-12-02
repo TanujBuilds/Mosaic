@@ -1,7 +1,6 @@
 # Harness verification
 
-Current collaboration evidence and remaining gates are tracked in
-[the engineering status](superpowers/plans/2026-10-29-codex-deepseek/ENGINEERING_STATUS.md).
+Earlier engineering status notes were removed from the tree and remain in Git history.
 The following 2026-10-28 results describe the earlier harness revision; they do
 not certify the current candidate or supersede later failed collaboration pilots.
 

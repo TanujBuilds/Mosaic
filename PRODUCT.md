@@ -1,34 +1,40 @@
-# Frontier Orchestrator
+# Mosaic
 
-## Platform
+## What it is
 
-Local web interface and a Mac coordinator, with an existing distributed local
-DeepSeek service. The Codex conversation remains the primary supervision surface.
+Mosaic is a local tool for solo developers on a Mac. It sits behind your coding app (Claude Code, Codex and similar) and takes a request from your project chat to one reviewed Git commit.
 
-## Confirmed purpose and users
+## Who it is for
 
-The owner approves an outcome, scope, mode and budget once. A durable coordinator
-assigns bounded work, preserves evidence and spending, and exposes decisions that
-need attention. Useful tested results matter more than model utilization.
+Developers who keep hitting the usage limits of frontier models. A lot of their work could be done by cheaper models, but doing that by hand is painful and the output is hard to trust.
 
-The optional harness supports collaborative, DeepSeek-only, Codex-only and legacy
-overnight-review presets. Existing authored workflows keep their original roles.
-The public contract is [docs/HARNESS.md](docs/HARNESS.md); earlier workflow context
-is in [docs/PRODUCT_CONTEXT.md](docs/PRODUCT_CONTEXT.md).
+## The idea
 
-## Confirmed constraints
+Your frontier model becomes the manager. It hands pieces of a job to cheaper workers (a local model, or a hosted one such as Kimi, GLM or OpenRouter). Mosaic adds the safety:
 
-The local model service and its runtime are external dependencies. No model
-configuration changes, public hosting, publication or unrestricted self-modification
-are part of this build. Automatic adaptation is limited to managed memory and
-protected, evaluated procedures. Private configuration stays outside tracked files.
+- each worker gets its own copy of the code
+- protected checks that workers cannot edit
+- independent review of the checked change
+- one clean commit that survives interruption and restart
+- a usage meter (planned)
 
-The dashboard must expose actual backend state, distinguish fixtures from live
-work, support keyboard access and reduced motion, and fit desktop and mobile web.
-The owner selected the existing dark Carbon/Nunito visual system.
+You approve the plan and limits once. You decide per task whether to use Mosaic. Workers are bring-your-own.
 
-## Verification status
+## Where it stands
 
-The harness is under implementation. Local fixtures and API smoke evidence do not
-establish completion of the live pilots, independent deployment or Spark research
-gates. Consult the implementation ledger and verification receipt for measured state.
+Today: reviewed delivery with Codex and Claude Code, one API worker, keys in the macOS Keychain, a prompt before a change lands, and `mosaic config` / `mosaic worker add` for setup.
+
+Planned: team mode (several workers in parallel, combined into one commit) and a savings meter. See the [roadmap](docs/ROADMAP.md).
+
+Mosaic does not claim to save usage yet. Benchmarks so far have not shown a general saving. The value today is delivery you can trust and recover.
+
+## Constraints
+
+- Mac only for now (Apple Silicon, macOS 26 or later).
+- Model text is a proposal. It never approves a command, file edit, spend or mode change. The coordinator owns approvals, limits and recovery.
+- Mosaic does not install or tune model servers. It connects to one that is already running.
+- Keys, personal paths and raw logs stay out of tracked files.
+
+## Read more
+
+[README](README.md) · [User guide](docs/USER_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Product context](docs/PRODUCT_CONTEXT.md)
