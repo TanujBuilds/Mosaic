@@ -50,7 +50,7 @@ mosaic worker add TYPE [--model MODEL] [--id ID] [--name NAME] [--url URL] [--no
 
 Types: `kimi`, `glm`, `openrouter`, `openai`, `deepseek`, `ollama`, `lmstudio`, `custom`.
 
-- `--model` is the model name your service uses. Hosted types suggest one when you leave it out, and `--model` always overrides it. Suggestions (checked against each provider's docs on 2026-12-03, so they can age): `kimi` kimi-k3.1-pro, `glm` glm-5.4, `openai` gpt-6.2-sol, `deepseek` deepseek-flash, `openrouter` moonshotai/kimi-k3.1-pro. `ollama`, `lmstudio` and `custom` have none, so they need `--model`.
+- `--model` is the model name your service uses. Hosted types suggest one when you leave it out, and `--model` always overrides it. Suggestions (checked against each provider's docs on 2026-12-03, so they can age): `kimi` kimi-k3.1-pro, `openai` gpt-6.2-sol, `deepseek` deepseek-flash, `openrouter` moonshotai/kimi-k3.1-pro. `glm`, `ollama`, `lmstudio` and `custom` have none, so they need `--model`.
 - A suggested type also sets how many tasks the worker runs at once (2 hosted, 1 local) and its token limits. The preview says when a suggested model is used.
 - Hosted types ask for an API key, hidden as you type. The key goes into the macOS Keychain, not the settings file.
 - `--key-stdin` reads the key from standard input instead. Add `--yes` with it, because stdin can't also answer the prompt.

@@ -27,7 +27,9 @@ export const workerPresets = {
     displayName: 'GLM',
     baseUrl: hosted('Z.ai GLM').baseUrl,
     key: true,
-    suggested: {model: 'glm-5.4', concurrency: 2, maxContextTokens: 1000000, maxOutputTokens: 12000},
+    // No suggested model: in December 2026 Z.ai served its newest GLM models on
+    // the Coding Plan endpoint, and pay-as-you-go support was unconfirmed.
+    suggested: {concurrency: 2, maxOutputTokens: 12000},
   },
   openrouter: {
     displayName: 'OpenRouter',
@@ -367,7 +369,7 @@ mosaic worker remove ID [--yes]
 
 Types: ${Object.keys(workerPresets).join(', ')}
   Without --model, these use a suggested model: ${presetsWithModels()}.
-  --model always wins. ollama, lmstudio and custom need --model (it depends on what you have loaded).
+  --model always wins. glm, ollama, lmstudio and custom need --model.
   Hosted types ask for an API key, hidden as you type (or read it from stdin with --key-stdin).
   ollama and lmstudio point at the usual address on this Mac and need no key.
   custom needs --url with any OpenAI-compatible API base URL.
