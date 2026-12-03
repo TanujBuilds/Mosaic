@@ -130,7 +130,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R28 | Slimmer storage: keep one copy of each task instead of up to four, and move run history into its own table, with a migration and replay tests | Later |
 | R29 | Prune old data: cached results for finished goals, and installed versions nothing uses any more. *`mosaic prune` removes installed versions nothing uses, after a preview. Left: cached results for finished goals, which goes with the storage work in R28.* | In progress |
 | R30 | Stop the two remaining views from reading every past task (capacity check and full queue). *The full queue now reads only unfinished tasks. Left: the capacity check, which sits on the write-scope safety path and needs its own careful change.* | In progress |
-| R31 | Remove the remaining parked features carefully (research missions and the deep-research skill, workflow recipes, learning) and shrink outcomes reporting to one summary. These are wired into tests and release evidence, so this is real work | Later |
+| R31 | Remove the remaining parked features carefully (research missions and the deep-research skill, workflow recipes, learning) and shrink outcomes reporting to one summary. These are wired into tests and release evidence, so this is real work. *Workflow recipes are removed; saved recipe runs still show in the backlog. Left: learning, then research and the outcomes report.* | In progress |
 | R32 | Let a second or test install run next to the real one (unique background service name) | Later |
 
 **Done when:** the download is clearly smaller, the database stops growing for finished work, and the parked features are gone without any release check failing.
