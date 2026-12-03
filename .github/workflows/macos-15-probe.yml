@@ -58,6 +58,32 @@ jobs:
         id: prepare
         continue-on-error: true
         run: node scripts/prepare-darwin-tests.mjs --dir /private/tmp/mosaic-darwin
+      - name: Shipped and rebuilt check binaries on macOS 15
+        id: binaries
+        if: steps.prepare.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          . /private/tmp/mosaic-darwin/env.sh
+          artifact="$(dirname "$MOSAIC_NATIVE_ARTIFACT_MANIFEST")"
+          {
+            echo "### Minimum macOS of shipped binaries"
+            for f in "$artifact/node" "$artifact/mosaic-check-supervisor" "$(command -v node)"; do
+              echo "- $(basename "$(dirname "$f")")/$(basename "$f"): $(otool -l "$f" | grep -A3 LC_BUILD_VERSION | awk '/minos/ {print $2; exit}')"
+            done
+            echo "### Shipped supervisor probe"
+            echo '```'
+            "$artifact/mosaic-check-supervisor" --probe "$artifact/node" 2>&1 || echo "exit $?"
+            echo '```'
+            out="$RUNNER_TEMP/supervisor-15"
+            /usr/bin/clang -std=c11 -O2 -Wall -Wextra -Werror -mmacosx-version-min=15.0 \
+              src/project/check-backends/native-supervisor.c -o "$out"
+            echo "### Supervisor built with the release flags"
+            echo "- minos: $(otool -l "$out" | grep -A3 LC_BUILD_VERSION | awk '/minos/ {print $2; exit}')"
+            echo '```'
+            "$out" --probe "$artifact/node" 2>&1 || echo "exit $?"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Darwin-required suite
         id: darwin
         if: steps.prepare.outcome == 'success'
@@ -74,6 +100,7 @@ jobs:
             echo "## macOS 15 probe"
             echo "- portable: ${{ steps.portable.outcome }}"
             echo "- prepare: ${{ steps.prepare.outcome }}"
+            echo "- binaries: ${{ steps.binaries.outcome }}"
             echo "- darwin: ${{ steps.darwin.outcome }}"
             for f in portable darwin; do
               [ -f "$RUNNER_TEMP/$f.log" ] || continue

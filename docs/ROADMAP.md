@@ -175,7 +175,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | --- | --- | --- |
 | R43 | Type checking across the codebase, file by file (TypeScript-level safety without a rewrite) | Later |
 | R44 | Support repos that use Git LFS | Later |
-| R45 | Support macOS 15. *A macOS 15 probe workflow runs the Mac suite there. First run (Dec 2026, macOS 15.8.2): the portable and Mac suites passed. Left: an owner decision to lower the installer's macOS 26 floor, then qualify a release on macOS 15.* | In progress |
+| R45 | Support macOS 15. *A macOS 15 probe workflow runs the Mac suite there. First run (Dec 2026, macOS 15.8.2): the portable and Mac suites passed. The shipped check supervisor was built for macOS 26 only; the artifact build now targets macOS 15, and the release checklist has the steps to lower the floor. Left: a release with a rebuilt check artifact, on which the owner lowers the installer's macOS 26 floor.* | In progress |
 | R46 | Replace the MCP library with a small in-house layer (smaller, fewer dependencies) | Later |
 | R47 | Windows and Linux | Later |
 

@@ -15,7 +15,9 @@ const trustedSource = fileURLToPath(
   new URL('../src/project/check-backends/native-supervisor.c', import.meta.url),
 );
 const compiler = '/usr/bin/clang';
-const flags = ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror'];
+// The deployment target keeps the supervisor loadable on macOS 15 (R45); without
+// it clang uses the build machine's macOS version.
+const flags = ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-mmacosx-version-min=15.0'];
 
 function checkKeys(value, allowed, label) {
   if (

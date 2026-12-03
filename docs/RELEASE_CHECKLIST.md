@@ -57,6 +57,15 @@ Run every isolated install under `/private/tmp`. The installer refuses a test ho
 3. Commit as "Pin the tested Mac release", push and open a pull request.
 4. The **Apple Silicon installer** workflow rebuilds the archive from source and must print `mosaic-beta-VER-darwin-arm64.tar.gz: OK`, then land a first task. Do not publish if the rebuilt bytes differ.
 
+### Lowering the macOS floor to 15 (R45, owner decision)
+
+`install.sh` on `main` is what the README runs, so its macOS floor applies to the release it pins. Lower it only on the release branch of a release whose check artifact was rebuilt with `scripts/build-native-check-artifact.mjs` after December 2026 (its supervisor targets macOS 15; `otool -l mosaic-check-supervisor | grep minos` prints `15.0`). Archives up to .297 carry a supervisor built for macOS 26.
+
+1. Rebuild the check artifact (see [NATIVE_CHECK_ARTIFACT.md](NATIVE_CHECK_ARTIFACT.md)) and build the candidate with it.
+2. In `install.sh`, change the `>= 26` check and its message to 15. In `test/release-bootstrap.test.mjs`, change the floor test's refused versions and message to match.
+3. Run the **macOS 15 probe** workflow by hand on the release branch and the scripted installed journey on a macOS 15 Mac or VM.
+4. Update the README, `docs/USER_GUIDE.md` and `docs/TESTING.md` wording from macOS 26 to macOS 15.
+
 ## 4. Publish, then merge
 
 Publish first. Merging first would point `main`'s installer at an archive that does not exist yet.
