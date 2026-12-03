@@ -1,5 +1,5 @@
 import path from 'node:path';
-import {ElicitResultSchema, ErrorCode} from '@modelcontextprotocol/sdk/types.js';
+import {elicitResult, ErrorCode} from '../harness/mcp-protocol.mjs';
 import {keys} from '../harness/contracts.mjs';
 import {getHost} from './hosts/index.mjs';
 
@@ -165,7 +165,7 @@ export async function chooseWorkflow(input, request, {readSettings, readPreset})
           },
         },
       },
-      ElicitResultSchema,
+      elicitResult,
       {signal: request.signal},
     );
   } catch (error) {

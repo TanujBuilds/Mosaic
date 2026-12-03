@@ -4,7 +4,7 @@
 // Terminal) and the first answer wins. The model never answers these: the form
 // and the pop-up are drawn by the app and macOS, not by chat text.
 import {spawn} from 'node:child_process';
-import {ElicitResultSchema, ErrorCode} from '@modelcontextprotocol/sdk/types.js';
+import {elicitResult, ErrorCode} from '../harness/mcp-protocol.mjs';
 
 const DIALOG_SECONDS = 1800;
 const pending = new Map(); // integration binding -> shared decision
@@ -101,7 +101,7 @@ async function appForm(request, text, signal, {anotherReview = false} = {}) {
           },
         },
       },
-      ElicitResultSchema,
+      elicitResult,
       {signal},
     );
     if (answer.action === 'accept') {
