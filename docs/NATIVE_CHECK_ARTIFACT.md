@@ -5,7 +5,7 @@ Darwin arm64 backend revision 2 uses a separate Node build and the trusted C sup
 The build script packages explicitly supplied local material. It does not download
 Node, build Node, install dependencies or accept worker-generated C/flags. It
 compiles only `src/project/check-backends/native-supervisor.c` using
-`/usr/bin/clang -std=c11 -O2 -Wall -Wextra -Werror`. Build output must be a fresh
+`/usr/bin/clang -std=c11 -O2 -Wall -Wextra -Werror -mmacosx-version-min=15.0`. The deployment target lets the supervisor load on macOS 15; artifacts built before December 2026 used the build machine's macOS version (26.0). Build output must be a fresh
 folder below a canonical, owned, non-group/world-writable parent. Failures remove
 only the fresh output created by that invocation; existing output is never replaced.
 
