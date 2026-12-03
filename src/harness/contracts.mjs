@@ -153,6 +153,13 @@ export const goalInputSchema = objectSchema(
       hours: {type: 'integer', minimum: 1, maximum: 24},
       maxTasks: {type: 'integer', minimum: 1, maximum: 100},
       reviewAgentRuns: {type: 'integer', minimum: 0, maximum: 10},
+      takeovers: {
+        type: 'integer',
+        minimum: 0,
+        maximum: 10,
+        description:
+          'How many times the coding app may take over a stuck worker’s saved work in this goal. Omit for no limit.',
+      },
       taskLimits: {
         ...taskCeilingsInputSchema,
         description:
@@ -702,7 +709,8 @@ export function normalizeGoal(raw, registry = new Registry(), providerRegistry, 
     reviewAgentRuns: reviewPolicy ? 2 : mode.review === 'operator' ? 2 : 0,
     ...raw.limits,
   };
-  if (raw.limits) keys(raw.limits, ['hours', 'maxTasks', 'reviewAgentRuns', 'taskLimits'], 'goal limits');
+  if (raw.limits)
+    keys(raw.limits, ['hours', 'maxTasks', 'reviewAgentRuns', 'takeovers', 'taskLimits'], 'goal limits');
   if (Object.hasOwn(limits, 'taskLimits')) {
     keys(limits.taskLimits, Object.keys(TASK_LIMITS), 'goal task limits');
     const ceilings = {};
@@ -721,6 +729,8 @@ export function normalizeGoal(raw, registry = new Registry(), providerRegistry, 
   integer(limits.hours, 'hours', 1, 24);
   integer(limits.maxTasks, 'maxTasks', 1, 100);
   integer(limits.reviewAgentRuns, 'reviewAgentRuns', 0, 10);
+  // Optional (R25): plans approved before the limit existed have no limit.
+  if (Object.hasOwn(limits, 'takeovers')) integer(limits.takeovers, 'takeovers', 0, 10);
   if (!reviewPolicy && mode.review !== 'operator' && limits.reviewAgentRuns)
     throw Error('Mode prohibits Codex review agents');
   let project = null,

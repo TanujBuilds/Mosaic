@@ -234,7 +234,7 @@ function inspectInput(raw, registry, c) {
   }
 
   const limits = object(raw.limits) ? raw.limits : {};
-  fields(raw.limits, ['hours', 'maxTasks', 'reviewAgentRuns', 'taskLimits'], 'limits');
+  fields(raw.limits, ['hours', 'maxTasks', 'reviewAgentRuns', 'takeovers', 'taskLimits'], 'limits');
   const maxTasks = isOvernightV2({mode}) ? 10 : 100;
   const maxReviewers = mode && mode.review !== 'operator' && !raw.reviewPolicy && !c?.selectedHost ? 0 : 10;
   for (const [name, min, max] of [
@@ -249,6 +249,13 @@ function inspectInput(raw, registry, c) {
       `Explicitly set ${name} to ${min === max ? min : `${min}–${max}`}.`,
     );
   }
+  if (
+    Object.hasOwn(limits, 'takeovers') &&
+    !(Number.isInteger(limits.takeovers) && limits.takeovers >= 0 && limits.takeovers <= 10)
+  )
+    issues.push(
+      issue('invalid_input', 'limits.takeovers', 'Set takeovers to 0–10, or leave it out for no limit.'),
+    );
   if (isOvernightV2({mode})) {
     const policy = object(raw.overnightPolicy) ? raw.overnightPolicy : {};
     need(

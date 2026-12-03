@@ -89,6 +89,7 @@ export function assignmentSummary(manifest) {
       hours: limits.hours,
       maxTasks: limits.maxTasks,
       reviewAgentRuns: limits.reviewAgentRuns,
+      ...(Number.isInteger(limits.takeovers) ? {takeovers: limits.takeovers} : {}),
       coding: {...codingDefaults, ...limits.taskLimits?.coding},
       ...(overnight
         ? {
