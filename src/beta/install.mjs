@@ -534,7 +534,7 @@ export async function recoverInstallation(paths, {lifecycle: injected} = {}) {
 export async function install(
   paths,
   payload,
-  {noPath = false, afterStep = () => {}, lifecycle: injected} = {},
+  {noPath = false, service = false, afterStep = () => {}, lifecycle: injected} = {},
 ) {
   if (typeof afterStep !== 'function') throw Error('Installation step observer must be a function');
   const lifecycle = lifecycleFor(paths, injected),
@@ -548,6 +548,9 @@ export async function install(
     if (await entry(transactionFile(paths)))
       throw Error('Installation recovery became pending. Run mosaic recover before retrying.');
     await assertNoConfigurationMaintenance(paths);
+    // Opt in before the install steps so they register this home's own service.
+    if (service && paths.isolated && !(await entry(paths.serviceOptIn)))
+      await saveJson(paths.serviceOptIn, {schema: 1, service: true});
     const old = await installedLauncher(paths);
     await assertStateCompatibility(paths, manifest);
     if (old.receipt?.version === version && old.receipt.contentHash !== manifest.contentHash)
@@ -706,11 +709,15 @@ async function main() {
   while (args.length) {
     const flag = args.shift();
     if (flag === '--help') {
-      process.stdout.write('Usage: ./install [--no-path] [--home ISOLATED_DIRECTORY]\n');
+      process.stdout.write('Usage: ./install [--no-path] [--home ISOLATED_DIRECTORY [--service]]\n');
       return;
     }
     if (flag === '--no-path' && !opts.noPath) {
       opts.noPath = true;
+      continue;
+    }
+    if (flag === '--service' && !opts.service) {
+      opts.service = true;
       continue;
     }
     if (flag === '--home' && !opts.home && args[0]) {
@@ -719,6 +726,7 @@ async function main() {
     }
     throw Error('Use ./install --help for options');
   }
+  if (opts.service && !opts.home) throw Error('--service applies only to an isolated --home install');
   const paths = locations(opts.home ?? currentHome(), !!opts.home);
   const payload = fileURLToPath(new URL('../../../', import.meta.url));
   await install(paths, payload, opts);

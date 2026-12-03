@@ -39,6 +39,7 @@ import {
   assertSettingsMaintenanceAllowed,
   assertBetaStartupReady,
   launchAgent,
+  usesLaunchd,
   startLaunchAgent,
   stopForMaintenance,
   verifyLaunchAgent,
@@ -523,7 +524,7 @@ async function applySetup(paths, intent, registrations, {recovering = false, lif
     mcpHash: fingerprint(saved),
     skillHash: hash(skill),
     codex,
-    ...(!paths.isolated ? {launchAgentHash: hash(launchAgent(paths))} : {}),
+    ...((await usesLaunchd(paths)) ? {launchAgentHash: hash(launchAgent(paths))} : {}),
   });
   return intent;
 }
@@ -659,7 +660,7 @@ export async function setup(paths, options = {}) {
       ? `Isolated MCP: ${paths.isolatedMcp} → ${shellQuote(launcher)} mcp`
       : `Codex MCP: ${shellQuote(codex)} mcp add mosaic-beta -- ${shellQuote(launcher)} mcp`;
     output.write(`\nPrivate settings: ${config}\n${registrationPreview}\nSkill: ${skillFile}\n`);
-    if (!paths.isolated) output.write(`LaunchAgent: ${plist}\n`);
+    if (await usesLaunchd(paths)) output.write(`LaunchAgent: ${plist}\n`);
     output.write(
       worker
         ? `Worker: ${worker.profile.displayName} · ${worker.profile.baseUrl} · ${worker.profile.model} · ${responseMode(worker.profile)} · ${requiresAdvertisedModel(worker.profile) ? 'advertised model required' : 'manual model selection'}\n`
@@ -820,7 +821,7 @@ export async function doctor(paths, output = process.stdout, options = {}) {
     check(
       'Coordinator',
       false,
-      paths.isolated
+      paths.isolated && !(await usesLaunchd(paths))
         ? 'Start the isolated instance with mosaic serve.'
         : 'Run mosaic setup to repair the LaunchAgent.',
     );

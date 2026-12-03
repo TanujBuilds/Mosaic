@@ -131,7 +131,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R29 | Prune old data: cached results for finished goals, and installed versions nothing uses any more. *`mosaic prune` removes installed versions nothing uses, after a preview. Left: cached results for finished goals, which goes with the storage work in R28.* | In progress |
 | R30 | Stop the two remaining views from reading every past task (capacity check and full queue). *The full queue reads only unfinished tasks. The capacity check reads unfinished tasks, finished tasks that may still be writing, and per-goal lists on demand; it falls back to reading every task if any stored task row is not in the exact form Mosaic writes. A randomized test checks its decisions match a full scan.* | Done |
 | R31 | Remove the remaining parked features carefully (research missions and the deep-research skill, workflow recipes, learning) and shrink outcomes reporting to one summary. These are wired into tests and release evidence, so this is real work | Later |
-| R32 | Let a second or test install run next to the real one (unique background service name) | Later |
+| R32 | Let a second or test install run next to the real one (unique background service name). *An install with `--home` gets its own background service name from its folder, and can opt in to running as a background service with `--service`. The real install keeps `com.mosaic.beta` and its exact service file.* | Done |
 
 **Done when:** the download is clearly smaller, the database stops growing for finished work, and the parked features are gone without any release check failing.
 
