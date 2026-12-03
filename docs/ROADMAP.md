@@ -163,7 +163,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R39 | Every supported coding app passes its journey test on every release | Later |
 | R40 | One monitoring view, shared by the terminal and the Mac menu-bar app; retire the duplicate observers | Later |
 | R41 | Mac app signed and notarized so it opens without warnings (needs a paid Apple Developer account) | Later |
-| R42 | Launch: README story, video and posts | Later |
+| R42 | Launch: README story, video and posts. *Drafts in `docs/drafts/`: a story-first README opening, a two-minute video script, and Show HN, X and Reddit posts. Nothing is posted. Left: the R22 benchmark numbers in the marked slots, then the owner edits and posts.* | In progress |
 
 **Done when:** all of 0.2–0.5 are done, and an outside user has reproduced a usage saving on their own project.
 

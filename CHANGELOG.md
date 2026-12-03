@@ -4,6 +4,7 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- Launch drafts (README opening, video script, posts) are in `docs/drafts/`. Nothing has been posted.
 - The native check supervisor is now built for macOS 15 and later (it was built for macOS 26 only). The macOS 15 probe also checks the shipped binaries. The installer still requires macOS 26 until a release ships the rebuilt supervisor; the release checklist says how to lower it.
 - A macOS 15 probe workflow runs the Mac test suite on macOS 15 to show what still needs macOS 26. It only gathers evidence; the installer still requires macOS 26.
 - Another review before landing: the landing pop-up and your coding app's approval form offer "Another review" while the approved plan has a review left. Asking in chat works too (`task_review_again`). Every change is still reviewed at least once; nothing can skip review. New drafts now budget two reviews so a correction or an extra review fits.
