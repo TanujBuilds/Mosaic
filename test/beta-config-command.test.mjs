@@ -122,7 +122,7 @@ test('addWorker adds a hosted worker with a private key reference and its own sl
   assert.equal(kimi.model, 'kimi-k2');
   assert.deepEqual(
     after.capacityGroups.find(g => g.id === 'kimi'),
-    {id: 'kimi', limit: 1},
+    {id: 'kimi', limit: workerPresets.kimi.suggested.concurrency},
   );
   // The existing default stays the default.
   assert.equal(after.defaults.workerId, 'local');
@@ -151,7 +151,10 @@ test('a second profile on the same address shares the service slots', () => {
 });
 
 test('addWorker refuses unclear input with a plain reason', () => {
-  assert.throws(() => addWorker(settings(), {preset: 'kimi'}), /--model/);
+  assert.throws(
+    () => addWorker(settings(), {preset: 'ollama'}),
+    /--model.*Presets with suggestions: kimi \(kimi-k3\.1-pro\)/,
+  );
   assert.throws(() => addWorker(settings(), {preset: 'custom', model: 'm'}), /--url/);
   assert.throws(() => addWorker(settings(), {preset: 'nope', model: 'm'}), /Unknown worker type/);
   assert.throws(() => addWorker(settings(), {preset: 'kimi', model: 'm', id: 'local'}), /already exists/);
@@ -428,4 +431,41 @@ test('a flag value cannot swallow another flag', async t => {
     command(paths, 'worker', ['add', 'kimi', '--model', 'm', '--name', '--key-stdin'], io()),
     /--name needs a value/,
   );
+});
+
+test('addWorker uses the suggested model, concurrency and limits; --model overrides the model only', () => {
+  const kimi = workerPresets.kimi.suggested;
+  const {settings: after, usedSuggestedModel} = addWorker(settings(), {preset: 'kimi'});
+  const added = after.providers.find(p => p.id === 'kimi');
+  assert.equal(usedSuggestedModel, true);
+  assert.equal(added.model, kimi.model);
+  assert.equal(added.concurrency, kimi.concurrency);
+  assert.equal(added.maxContextTokens, kimi.maxContextTokens);
+  assert.equal(added.maxOutputTokens, kimi.maxOutputTokens);
+  assert.equal(after.capacityGroups.find(g => g.id === 'kimi').limit, kimi.concurrency);
+  const chosen = addWorker(settings(), {preset: 'kimi', model: 'my-model'});
+  assert.equal(chosen.usedSuggestedModel, false);
+  const mine = chosen.settings.providers.find(p => p.id === 'kimi');
+  assert.equal(mine.model, 'my-model');
+  assert.equal(mine.concurrency, kimi.concurrency);
+});
+
+test('every suggested block stays inside the settings bounds', () => {
+  for (const [name, preset] of Object.entries(workerPresets)) {
+    if (!preset.suggested) continue;
+    const {settings: after} = addWorker(settings(), {
+      preset: name,
+      model: preset.suggested.model ?? 'm',
+      credentialRefs: [],
+    });
+    assert.ok(after.providers.find(p => p.id === name).concurrency <= 4, name);
+  }
+});
+
+test('mosaic worker add without --model says it used the suggested model', async t => {
+  const paths = await fixture(t);
+  const run = {...io(), input: Readable.from(['dummy-kimi-key\n'])};
+  assert.equal(await command(paths, 'worker', ['add', 'kimi', '--key-stdin', '--yes'], run), true);
+  assert.match(run.text(), /Using the suggested model kimi-k3\.1-pro; pass --model to choose another/);
+  assert.equal((await readSettings(paths)).providers.find(p => p.id === 'kimi').model, 'kimi-k3.1-pro');
 });

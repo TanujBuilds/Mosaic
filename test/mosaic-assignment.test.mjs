@@ -779,6 +779,49 @@ test('a fresh assignment key cannot return a revised active goal as prepared', a
   await assert.rejects(access(service.codexMarker), {code: 'ENOENT'});
 });
 
+test('a Git LFS checkout prepares without ever starting git-lfs (read-only LFS)', async t => {
+  const service = await coordinator(t);
+  const repo = await repository(service);
+  const pointer = 'version https://git-lfs.github.com/spec/v1\noid sha256:' + '0'.repeat(64) + '\nsize 5\n';
+  await writeFile(path.join(repo.root, 'logo.bin'), pointer);
+  await writeFile(path.join(repo.root, '.gitattributes'), 'logo.bin filter=lfs diff=lfs merge=lfs -text\n');
+  await repo.git('add', '.gitattributes', 'logo.bin');
+  await repo.git('commit', '-m', 'Track a logo with Git LFS');
+  const script = path.join(service.root, 'fake-git-lfs');
+  const marker = path.join(service.root, 'fake-git-lfs-ran');
+  await writeFile(script, `#!/bin/sh\nprintf ran >> '${marker}'\ncat\n`, {mode: 0o700});
+  for (const key of ['clean', 'smudge', 'process'])
+    await repo.git('config', '--local', `filter.lfs.${key}`, script);
+  await repo.git('config', '--local', 'filter.lfs.required', 'true');
+  const changedTime = new Date(Date.now() - 60_000);
+  await utimes(path.join(repo.root, 'logo.bin'), changedTime, changedTime);
+  const before = await repositoryBytes(repo.root);
+  const prepared = await service.call('assignment_prepare', {
+    idempotencyKey: 'read-only-lfs',
+    manifest: assignment(repo),
+  });
+  assert.equal(prepared.status, 'prepared', JSON.stringify(prepared));
+  await assert.rejects(access(marker), {code: 'ENOENT'});
+  assert.deepEqual(await repositoryBytes(repo.root), before);
+});
+
+test('a Git filter other than LFS is still refused', async t => {
+  const service = await coordinator(t);
+  const repo = await repository(service);
+  await writeFile(path.join(repo.root, '.gitattributes'), 'src/export.mjs filter=crypt\n');
+  await repo.git('add', '.gitattributes');
+  await repo.git('commit', '-m', 'Add a crypt filter attribute');
+  const result = await service.call('assignment_prepare', {
+    idempotencyKey: 'other-filter',
+    manifest: assignment(repo),
+  });
+  assert.equal(result.status, 'needs_input');
+  assert.ok(
+    result.issues.some(issue => issue.code === 'unsupported_git_filter'),
+    JSON.stringify(result),
+  );
+});
+
 for (const configScope of ['local', 'global']) {
   test(`a ${configScope} clean filter cannot hide a dirty checkout when raw bytes match HEAD`, async t => {
     const service = await coordinator(t);

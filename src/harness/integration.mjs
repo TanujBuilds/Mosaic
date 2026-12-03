@@ -1,4 +1,4 @@
-import {predecessorRequestHeld} from './retired-native.mjs';
+import {predecessorRequestHeld, snapshotTasksOf} from './retired-native.mjs';
 import {integrationBinding} from './owner-inbox.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHash} from 'node:crypto';
@@ -100,8 +100,59 @@ function gitBlobId(bytes) {
   return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 }
 
+// Read-only Git LFS (R44): every LFS-tracked file must keep exactly the
+// pointer blob of the approved base. A new or edited LFS file never lands.
+async function assertLfsUnchanged(workspace, batch, raw, lfs) {
+  const base = approvedBase(workspace);
+  const files = batch.filter(file => lfs.has(file));
+  const stored = new Map();
+  if (base)
+    for (const entry of (await git(workspace.root, 'ls-tree', '-z', base, '--', ...files))
+      .split('\0')
+      .filter(Boolean)) {
+      const tab = entry.indexOf('\t'),
+        [mode, type, id] = entry.slice(0, tab).split(' ');
+      if (type === 'blob' && mode !== '120000') stored.set(entry.slice(tab + 1), id);
+    }
+  for (const file of files)
+    if (stored.get(file) !== raw[batch.indexOf(file)])
+      throw Error(
+        'Git LFS file ' +
+          file +
+          ' changed. Mosaic keeps LFS files read-only, so this change cannot land; edit LFS files yourself.',
+      );
+}
+
+const approvedBase = workspace => {
+  const base = workspace.manifest?.baseCommit;
+  return typeof base === 'string' && /^[0-9a-f]{40}$/.test(base) ? base : null;
+};
+
+// A deleted file is absent from the snapshot, so look for LFS files of the
+// approved base that are gone. Workers cannot edit .gitattributes (a protected
+// path), so the worktree's attributes are the base's.
+async function assertLfsKept(workspace, snapshot) {
+  const base = approvedBase(workspace);
+  if (!base) return;
+  const missing = (await git(workspace.root, 'ls-tree', '-r', '-z', '--name-only', base))
+    .split('\0')
+    .filter(file => file && !Object.hasOwn(snapshot, file) && checkedPath(workspace, file));
+  for (let start = 0; start < missing.length; start += 32) {
+    const batch = missing.slice(start, start + 32);
+    const attributes = (await git(workspace.root, 'check-attr', '-z', 'filter', '--', ...batch)).split('\0');
+    for (let i = 1; i + 1 < attributes.length; i += 3)
+      if (attributes[i] === 'filter' && attributes[i + 1] === 'lfs')
+        throw Error(
+          'Git LFS file ' +
+            attributes[i - 1] +
+            ' was deleted. Mosaic keeps LFS files read-only, so this change cannot land; edit LFS files yourself.',
+        );
+  }
+}
+
 async function checkedBlobIds(workspace, snapshot, modes, {beforeCommit = false} = {}) {
   await assertCheckoutConfig(workspace, beforeCommit);
+  if (beforeCommit) await assertLfsKept(workspace, snapshot);
   const files = [...modes.keys()],
     ids = new Map();
   for (let start = 0; start < files.length; start += 32) {
@@ -109,10 +160,15 @@ async function checkedBlobIds(workspace, snapshot, modes, {beforeCommit = false}
     // --all reports even a driver literally named "unset" or "unspecified".
     // Inspect attributes without executing a clean or checkout conversion.
     const attributes = (await git(workspace.root, 'check-attr', '--all', '-z', '--', ...batch)).split('\0');
+    const lfs = new Set();
     for (let i = 1; i < attributes.length; i += 3) {
       const name = attributes[i],
         value = attributes[i + 1];
-      if (name === 'filter') throw Error('Git filter attribute prevents binding checked bytes to a commit');
+      // Mosaic's Git settings never run git-lfs, so an LFS file's checked
+      // bytes are its pointer. It must stay the approved base's pointer.
+      if (name === 'filter' && value === 'lfs') lfs.add(attributes[i - 1]);
+      else if (name === 'filter')
+        throw Error('Git filter attribute prevents binding checked bytes to a commit');
       if (
         name === 'ident' ||
         name === 'working-tree-encoding' ||
@@ -129,6 +185,7 @@ async function checkedBlobIds(workspace, snapshot, modes, {beforeCommit = false}
         throw Error('Workspace bytes changed after the protected check snapshot');
       raw.push(gitBlobId(bytes));
     }
+    if (lfs.size) await assertLfsUnchanged(workspace, batch, raw, lfs);
     if (beforeCommit) {
       const clean = (await git(workspace.root, 'hash-object', '--', ...batch)).split('\n');
       if (clean.length !== raw.length || raw.some((id, index) => id !== clean[index]))
@@ -604,6 +661,9 @@ export class Integration {
         verifiedHeads = new Set(),
         inertProofs = new Set(),
         snapshot = capacitySnapshot(this.c);
+      // The checks below await between reads. Load every task now, so they all
+      // describe the moment of this snapshot. Integration is not the hot path.
+      void snapshot.tasks;
       // Reversing an existing pinned import does not admit a new lineage.
       for (const other of repairPin ? [] : snapshot.goals) {
         if (
@@ -632,7 +692,7 @@ export class Integration {
         if (!other.integration) continue;
         const otherJournal = other.integration.journalId ?? other.id;
         if (otherJournal === journal.id || (journal.id === g.id && !other.integration.journalId)) continue;
-        if (snapshot.tasks.some(t => t.goalId === other.id && t.status === 'accepted' && t.integration))
+        if (snapshotTasksOf(snapshot, other.id).some(t => t.status === 'accepted' && t.integration))
           throw Error(
             'Incompatible independent integration state; source must incorporate finalized accepted heads before a newly approved successor base',
           );
@@ -685,7 +745,7 @@ export class Integration {
       inertProofs?.add(prior.id);
       return;
     }
-    const tasks = snapshot.tasks.filter(t => t.goalId === prior.id),
+    const tasks = snapshotTasksOf(snapshot, prior.id),
       receipt = prior.receipt;
     const held = predecessorRequestHeld(prior.id, tasks, snapshot);
     if (

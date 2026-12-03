@@ -129,9 +129,9 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R27 | One Node runtime instead of two (about 40% smaller download). Needs a provenance review, because the coordinator would then run on the self-built runtime | Later |
 | R28 | Slimmer storage: keep one copy of each task instead of up to four, and move run history into its own table, with a migration and replay tests | Later |
 | R29 | Prune old data: cached results for finished goals, and installed versions nothing uses any more. *`mosaic prune` removes installed versions nothing uses, after a preview. Left: cached results for finished goals, which goes with the storage work in R28.* | In progress |
-| R30 | Stop the two remaining views from reading every past task (capacity check and full queue). *The full queue now reads only unfinished tasks. Left: the capacity check, which sits on the write-scope safety path and needs its own careful change.* | In progress |
-| R31 | Remove the remaining parked features carefully (research missions and the deep-research skill, workflow recipes, learning) and shrink outcomes reporting to one summary. These are wired into tests and release evidence, so this is real work | Later |
-| R32 | Let a second or test install run next to the real one (unique background service name) | Later |
+| R30 | Stop the two remaining views from reading every past task (capacity check and full queue). *The full queue reads only unfinished tasks. The capacity check reads unfinished tasks, finished tasks that may still be writing, and per-goal lists on demand; it falls back to reading every task if any stored task row is not in the exact form Mosaic writes. A randomized test checks its decisions match a full scan.* | Done |
+| R31 | Remove the remaining parked features carefully (research missions and the deep-research skill, workflow recipes, learning) and shrink outcomes reporting to one summary. These are wired into tests and release evidence, so this is real work. *Workflow recipes are removed; saved recipe runs still show in the backlog. Left: learning, then research and the outcomes report.* | In progress |
+| R32 | Let a second or test install run next to the real one (unique background service name). *An install with `--home` gets its own background service name from its folder, and can opt in to running as a background service with `--service`. The real install keeps `com.mosaic.beta` and its exact service file.* | Done |
 
 **Done when:** the download is clearly smaller, the database stops growing for finished work, and the parked features are gone without any release check failing.
 
@@ -145,9 +145,9 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | --- | --- | --- |
 | R33 | The manager proposes a split: which pieces, and which worker takes each one. You approve once | Later |
 | R34 | Two or three workers run at the same time, each in its own copy of the repo, combined into one reviewed commit | Later |
-| R35 | Ready-made worker profiles: local DeepSeek, Kimi, GLM, OpenRouter, Ollama. Set up through R12. *`mosaic worker add` knows kimi, glm, openrouter, openai, deepseek (hosted), ollama and lmstudio. A local DeepSeek uses `custom --url`. Left: suggested models and limits per profile once team mode (R33, R34) needs them.* | In progress |
+| R35 | Ready-made worker profiles: local DeepSeek, Kimi, GLM, OpenRouter, Ollama. Set up through R12. *`mosaic worker add` knows kimi, glm, openrouter, openai, deepseek (hosted), ollama and lmstudio. A local DeepSeek uses `custom --url`. Each hosted type now suggests a model (checked against the provider's docs on 2026-12-03) and sets concurrency and token limits, so `mosaic worker add kimi` needs no `--model`. GLM has no suggestion because its newest models were on the Coding Plan endpoint only.* | Done |
 | R36 | Prove three real, separate workers live (the old M063 gate) | Later |
-| R37 | Team view: who is doing what, live, in the terminal and the Mac app | Later |
+| R37 | Team view: who is doing what, live, in the terminal and the Mac app. *Done in the terminal: `mosaic observe` has a Team section with each worker's running jobs against its limit, the coding app's jobs, and service slots in use. Left: the Mac app view (the Mac app is not merged yet).* | In progress |
 
 **Done when:** one real job runs with a manager plus three different cheap workers in parallel and lands one reviewed commit, with the usage meter showing the result.
 
@@ -174,7 +174,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | ID | Item | Status |
 | --- | --- | --- |
 | R43 | Type checking across the codebase, file by file (TypeScript-level safety without a rewrite) | Later |
-| R44 | Support repos that use Git LFS | Later |
+| R44 | Support repos that use Git LFS. *Owner decision 2026-12-03: read-only LFS. Mosaic's Git settings never run git-lfs, so workers and checks see pointer files, and a change that edits or deletes an LFS file does not land. Other filters are still refused.* | Done |
 | R45 | Support macOS 15. *A macOS 15 probe workflow runs the Mac suite there. First run (Dec 2026, macOS 15.8.2): the portable and Mac suites passed. The shipped check supervisor was built for macOS 26 only; the artifact build now targets macOS 15, and the release checklist has the steps to lower the floor. Left: a release with a rebuilt check artifact, on which the owner lowers the installer's macOS 26 floor.* | In progress |
 | R46 | Replace the MCP library with a small in-house layer (smaller, fewer dependencies) | Later |
 | R47 | Windows and Linux | Later |

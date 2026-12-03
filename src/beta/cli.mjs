@@ -111,7 +111,7 @@ mosaic                   Open setup, or watch your tasks once set up
 mosaic first-task [REPO] Try a guided first task in a project
 mosaic act               See what needs your decision
 mosaic config            See or change your settings in one place
-mosaic worker add TYPE   Add a worker, for example: mosaic worker add kimi --model MODEL
+mosaic worker add TYPE   Add a worker, for example: mosaic worker add kimi (suggested model; --model overrides)
 mosaic connect           Connect your coding app
 mosaic doctor            Check that everything is working
 mosaic --version         Show the installed version
