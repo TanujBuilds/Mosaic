@@ -39,7 +39,7 @@ This runs `tsc -p tsconfig.json` (`noEmit`, no output files) and also runs in th
 
 To opt a file in, add `// @ts-check` at the top and run `npm run typecheck`. Fix what it reports with JSDoc (`@param`, `@returns`, `@typedef`, `@type` casts) or a small, obviously safe code change. Do not change behaviour to satisfy the checker, and do not use `@ts-ignore` or `@ts-expect-error` without a one-line reason beside it. If a file needs a long list of annotations, leave it unchecked for now. The rule is JSDoc only: no `.ts` files, no build step.
 
-The check is not strict yet (`strict: false`). `typescript` and `@types/node` are exact-pinned development dependencies. The release archive installs with `npm ci --omit=dev`, so they are not shipped. Do not add `// @ts-check` to hash-pinned files (see [development setup](DEVELOPMENT.md) and the pinned-file tests): even a comment changes the pin.
+The check is not strict yet (`strict: false`). `typescript` and `@types/node` are exact-pinned development dependencies. The release archive installs with `npm ci --omit=dev`, so they are not shipped. Do not add `// @ts-check` to hash-pinned files (for example `src/project/check-backends/`, `src/project/sandbox.mjs` and `src/project/contracts.mjs`): even a comment changes the pin.
 
 ## What GitHub CI proves
 
