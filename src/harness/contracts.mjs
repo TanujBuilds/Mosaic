@@ -153,13 +153,6 @@ export const goalInputSchema = objectSchema(
       hours: {type: 'integer', minimum: 1, maximum: 24},
       maxTasks: {type: 'integer', minimum: 1, maximum: 100},
       reviewAgentRuns: {type: 'integer', minimum: 0, maximum: 10},
-      takeovers: {
-        type: 'integer',
-        minimum: 0,
-        maximum: 10,
-        description:
-          'How many times the coding app may take over a stuck worker’s saved work in this goal. Omit for no limit.',
-      },
       taskLimits: {
         ...taskCeilingsInputSchema,
         description:
@@ -361,6 +354,20 @@ export const goalDispatchInputSchema = {
   ...goalInputSchema,
   properties: {
     ...goalInputSchema.properties,
+    // goalInputSchema is frozen for released approvals; new limits extend it here.
+    limits: {
+      ...goalInputSchema.properties.limits,
+      properties: {
+        ...goalInputSchema.properties.limits.properties,
+        takeovers: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 10,
+          description:
+            'How many times the coding app may take over a stuck worker’s saved work in this goal. Omit for no limit.',
+        },
+      },
+    },
     project: projectDispatchInputSchema,
     executionPolicy: executionPolicyInputSchema,
     researchPolicy: researchPolicyInputSchema,
