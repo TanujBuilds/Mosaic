@@ -29,9 +29,21 @@ A filtered run is partial evidence, even if it exits successfully. The required 
 
 Only the portable test child receives fallback Git author and committer metadata (`Mosaic source fixtures <fixture@example.invalid>`) for disposable fixture commits. Explicit `GIT_AUTHOR_*` and `GIT_COMMITTER_*` values are preserved. The runner leaves Git configuration files unchanged, so portable tests can run without a personal Git identity.
 
+## Type checking
+
+```sh
+npm run typecheck
+```
+
+This runs `tsc -p tsconfig.json` (`noEmit`, no output files) and also runs in the portable source workflow after the format check. Type checking is gradual: `checkJs` is off, so only files whose first line is `// @ts-check` (after any `#!` line) are checked. Other `.mjs` files under `src/` and `scripts/` are read for imports but not checked.
+
+To opt a file in, add `// @ts-check` at the top and run `npm run typecheck`. Fix what it reports with JSDoc (`@param`, `@returns`, `@typedef`, `@type` casts) or a small, obviously safe code change. Do not change behaviour to satisfy the checker, and do not use `@ts-ignore` or `@ts-expect-error` without a one-line reason beside it. If a file needs a long list of annotations, leave it unchecked for now. The rule is JSDoc only: no `.ts` files, no build step.
+
+The check is not strict yet (`strict: false`). `typescript` and `@types/node` are exact-pinned development dependencies. The release archive installs with `npm ci --omit=dev`, so they are not shipped. Do not add `// @ts-check` to hash-pinned files (see [development setup](DEVELOPMENT.md) and the pinned-file tests): even a comment changes the pin.
+
 ## What GitHub CI proves
 
-[The source workflow](../.github/workflows/source-checks.yml) runs on Ubuntu 24.04 with Node 24.22.0, exact-lock `npm ci --ignore-scripts`, an inventory report and `npm run test:source`. Actions are pinned to full immutable upstream commit SHAs. The workflow has read-only repository permissions, no retained Git credentials, a finite timeout and no publishing steps.
+[The source workflow](../.github/workflows/source-checks.yml) runs on Ubuntu 24.04 with Node 24.22.0, exact-lock `npm ci --ignore-scripts`, the format and type checks, an inventory report and `npm run test:source`. Actions are pinned to full immutable upstream commit SHAs. The workflow has read-only repository permissions, no retained Git credentials, a finite timeout and no publishing steps.
 
 A green run establishes that the reported portable selection passed in that GitHub runner at that commit. On its own it does not establish Darwin sandbox containment or an installed Chromium lifecycle; the separate [Apple Silicon qualification workflow](../.github/workflows/darwin-checks.yml) covers those with the full `darwin-required` suite. Neither establishes actual coding-host discovery, live provider quality, three independent real model endpoints, clean-Mac installation or a public binary release. A workflow file alone is not a successful CI run. Local and GitHub results should be reported separately.
 
