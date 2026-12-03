@@ -494,7 +494,7 @@ test('unsupported default task capability rejects the entire submission before t
     g = await f.prepare();
   await f.activate(g);
   const before = counts(f.c);
-  for (const kind of ['consult', 'learning', 'research']) {
+  for (const kind of ['consult', 'research']) {
     await assert.rejects(
       f.submit(g, {...task, submissionId: 'unsupported-' + kind, kind}, 'unsupported-' + kind),
       /provider|capabilit|task kind/i,

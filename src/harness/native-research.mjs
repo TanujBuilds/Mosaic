@@ -34,7 +34,6 @@ export class NativeResearch {
         current.startedAt ??= this.c.now();
         current.deadline ??= Math.min(g.deadline, current.startedAt + current.spec.limits.seconds * 1000);
         this.c.store.put('task', current);
-        this.c.learning.pin(t.id);
       });
       t = this.c.getTask(t.id);
       const manifest = {

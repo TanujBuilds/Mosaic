@@ -13,7 +13,6 @@ import {CodingAdapter} from './coding.mjs';
 import {LocalProvider} from './provider.mjs';
 import {ResearchAdapter} from './research.mjs';
 import {Integration} from './integration.mjs';
-import {MaintenanceAdapter} from './maintenance.mjs';
 import {Planner} from './planning.mjs';
 import {OvernightLifecycle} from './overnight-lifecycle.mjs';
 import {LegacyReview} from './legacy-review.mjs';
@@ -55,7 +54,6 @@ export class Worker {
     });
     this.adapters = {
       coding: new CodingAdapter(this),
-      learning: new MaintenanceAdapter(this),
       ...(config.research ? {research: new ResearchAdapter(this)} : {}),
       ...adapters,
     };
@@ -569,7 +567,6 @@ export class Worker {
     context.owner = owner;
     context.adapters = {
       coding: new CodingAdapter(context),
-      learning: new MaintenanceAdapter(context),
       ...(this.config.research ? {research: new ResearchAdapter(context)} : {}),
       ...this.adapterOverrides,
     };

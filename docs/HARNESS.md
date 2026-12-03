@@ -49,26 +49,14 @@ without Codex. Collaborative runtime never spawns a Codex CLI supervisor.
 Overnight alone retains its legacy bounded CLI reviewer. Host Codex usage is
 reported as unknown unless supplied; helper zero calls does not mean free chat.
 
-## Learning
+## Outcomes
 
-Capture outcomes, failures, corrections, checks, feedback, versions, requests,
-time and reported usage. Distinguish observation, hypothesis and tested lesson.
-Project memory is isolated; general lessons contain sanitized reusable procedures,
-never private source, paths, endpoints or credentials. Uncertain scope stays local.
-FTS retrieval is capped at four items/8 KiB and recorded by ID/version per task.
-
-Only managed procedures automatically change. Recipes compose existing tools;
-authored skills, core code, permissions, checks and model configuration are not
-automatic learning targets. Core improvements are proposals. Promotion requires
-the original regression plus two held-out cases and protected boundary tests,
-with baseline comparison. Evaluation cases are not learner-writable. Pin procedure
-versions at task start; future regressions quarantine versions. Every promotion
-has hashes, evidence and rollback. Inspect/correct/disable/archive/rollback in UI.
-
-One learning task per goal counts toward ten, low priority, max ten minutes
-within goal deadline and six coordinator model requests including evaluation.
-Native Codex gets one proposal and one repair under its host budget. Respect mode;
-defer if no slot/budget; still record outcomes. No idle recurring learning loop.
+The coordinator records outcomes, failures, corrections, checks, feedback, versions,
+requests, time and reported usage as durable events. `outcomes_report` reads them
+back. The earlier learning feature (managed procedures, memory retrieval and its
+dashboard view) was removed. Old learning assignments stay readable in task lists,
+a new one is refused, and the old database tables are left in place unused until a
+storage migration drops them.
 
 ## Surfaces and deployment
 
@@ -76,7 +64,7 @@ Node 24 SQLite coordinator, Mac LaunchAgent, local stdio MCP bridge and a skill.
 Authenticated loopback API; Host/Origin/CSRF checks, escaped untrusted output,
 allowlisted artifacts. Mutations have idempotency keys; waits max30 seconds.
 Dashboard extends existing history with dark Carbon/Nunito styling, queue,
-questions, review, budgets, evidence, learning and actual work controls.
+questions, review, budgets, evidence and actual work controls.
 Spark research persists without Mac; Mac work waits for Mac. Host /goal lifecycle
 is distinct from coordinator work controls. No native app state manipulation.
 
@@ -89,8 +77,7 @@ edits. Independent branch review and installed skill forward-test.
 
 Live: three collaborative assignments plus question/answer/review/revision;
 urgent yield/resume; real partial takeover; DeepSeek-only complete coding;
-Codex-only coding/research without DeepSeek; legacy compatibility; real failure
-to evaluated lesson to fresh task successful reuse; disconnected-Mac Spark finish
+Codex-only coding/research without DeepSeek; legacy compatibility; disconnected-Mac Spark finish
 and checksummed collection. Pending research gate: CPU-only pinned loopback
 SearXNG, ten queries twice >=30 minutes apart, >=8 per pass with three relevant
 domains and primary source, >=8/10 useful page reads; real report five primary

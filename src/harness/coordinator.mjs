@@ -26,13 +26,13 @@ import {
   text,
   identifier,
   keys,
+  LEARNING_REMOVED,
 } from './contracts.mjs';
 import {ReviewService} from './review/service.mjs';
 import {HOST_IDS, normalizeReviewPolicy} from './review/contracts.mjs';
 import {normalizeRoutingPolicy} from './routing/contracts.mjs';
 import {normalizeProviderPolicy} from './providers/contracts.mjs';
 import {verifyLocalAcceptance} from './research-review.mjs';
-import {Learning} from './learning.mjs';
 import {workerProfile as normalizeWorkerProfile} from './worker-profile.mjs';
 import {recordFailedGate} from './repair-progress.mjs';
 import {matches} from '../project/contracts.mjs';
@@ -264,7 +264,6 @@ export class Coordinator {
     }
     this.executionOwnership = new ExecutionOwnership(this);
     this.executionOwnership.reconcile({force: true});
-    this.learning = new Learning({c: this});
     this.reviewService = new ReviewService({
       c: this,
       providers: this.providerRegistry,
@@ -387,12 +386,7 @@ export class Coordinator {
         throw Error('Task does not need ownership recovery');
       const cp = t.checkpoint,
         requests = this.store.requestOutcomes(taskId);
-      const modelKey =
-        t.spec.kind === 'consult'
-          ? 'consult-1'
-          : t.spec.kind === 'learning'
-            ? `learning-${cp.attempt}`
-            : `code-${cp.attempt}-${cp.exchange}`;
+      const modelKey = t.spec.kind === 'consult' ? 'consult-1' : `code-${cp.attempt}-${cp.exchange}`;
       // An old non-dispatch row is reusable only as spent history after its
       // exchange advanced. A current failed or pending key is still held.
       const safeHistory = requests.every(
@@ -408,13 +402,8 @@ export class Coordinator {
       const coding = t.spec.kind === 'coding',
         consult = t.spec.kind === 'consult';
       const savedModel = requests.some(r => r.key === modelKey && r.status === 'completed');
-      const learning =
-        t.spec.kind === 'learning' &&
-        (cp.phase === 'model' ||
-          (requests.length > 0 && ['proposal', 'evaluate', 'finalize'].includes(cp.phase)));
       const safePhase =
         consult ||
-        learning ||
         (isNativeExecution(g.manifest) && coding && cp.phase === 'checks') ||
         (coding &&
           (cp.phase === 'model' ||
@@ -488,7 +477,6 @@ export class Coordinator {
   emit(type, goalId, taskId, data = {}) {
     return this.store.tx(() => {
       const seq = this.store.event(type, {goalId, taskId, data, at: this.now()});
-      if (taskId && this.learning?.captures(type)) this.learning.capture(taskId, seq);
       if (
         taskId &&
         ['task.result', 'task.reviewed', 'task.integrated', 'task.native_finished'].includes(type) &&
@@ -537,9 +525,7 @@ export class Coordinator {
               ? 'blocker'
               : type === 'goal.finalized'
                 ? 'completion'
-                : ['task.result', 'task.integrated', 'task.native_finished', 'learning.promoted'].includes(
-                      type,
-                    )
+                : ['task.result', 'task.integrated', 'task.native_finished'].includes(type)
                   ? 'result'
                   : null;
       if (kind && !(kind === 'result' && isOvernightV2(this.store.maybe('goal', goalId)?.manifest))) {
@@ -549,11 +535,9 @@ export class Coordinator {
               ? 'An answer is needed'
               : type === 'goal.finalized'
                 ? 'Goal ' + data.status
-                : type === 'learning.promoted'
-                  ? 'Tested procedure available'
-                  : kind === 'blocker'
-                    ? 'Work needs attention'
-                    : 'Saved work is ready';
+                : kind === 'blocker'
+                  ? 'Work needs attention'
+                  : 'Saved work is ready';
         this.store.put('notification', {
           id: `notice-${seq}`,
           sequence: seq,
@@ -993,7 +977,7 @@ export class Coordinator {
       const t = this.getTask(input.taskId),
         g = this.store.get('goal', t.goalId);
       this.liveTask(t);
-      if (!g.manifest.mode.actors.includes('codex') || !['consult', 'learning'].includes(t.spec.kind))
+      if (!g.manifest.mode.actors.includes('codex') || t.spec.kind !== 'consult')
         throw Error('Mode/capability prohibits native text execution');
       if (t.spec.actor !== 'codex') text(input.reason, 'takeover reason');
       if (t.owner || !['codex_ready', 'blocked', 'stopped', 'awaiting_review'].includes(t.status))
@@ -1005,7 +989,6 @@ export class Coordinator {
       t.startedAt ??= this.now();
       t.deadline ??= Math.min(g.deadline, t.startedAt + t.spec.limits.seconds * 1000);
       this.store.put('task', t);
-      this.learning.pin(t.id);
       this.emit('task.native_started', g.id, t.id, {kind: t.spec.kind, reason: input.reason ?? null});
       return this.getTask(t.id);
     });
@@ -1014,29 +997,13 @@ export class Coordinator {
     return this.store.command(key, {op: 'native.text.finish', ...input}, () => {
       const t = this.getTask(input.taskId);
       this.liveTask(t);
-      if (
-        t.status !== 'codex_active' ||
-        t.executionActor !== 'codex' ||
-        !['consult', 'learning'].includes(t.spec.kind)
-      )
+      if (t.status !== 'codex_active' || t.executionActor !== 'codex' || t.spec.kind !== 'consult')
         throw Error('Native text ownership required');
-      const lessons =
-        t.spec.kind === 'learning' ? this.store.all('lesson').filter(l => l.maintenanceId === t.id) : [];
-      if (
-        t.spec.kind === 'learning' &&
-        (!lessons.length ||
-          lessons.some(l => l.status === 'candidate') ||
-          !this.store.all('evaluation').some(e => lessons.some(l => l.id === e.lessonId)))
-      )
-        throw Error('Native learning needs a protected evaluation and finalized procedure decision');
       text(input.content, 'native result', 20000);
       t.result = {
         content: input.content,
         actor: 'codex',
         accounting: 'native host; token totals unavailable',
-        ...(lessons.length
-          ? {lessons: lessons.map(l => ({id: l.id, status: l.status, recipeHash: l.recipeHash}))}
-          : {}),
       };
       t.status =
         this.store.get('goal', t.goalId).manifest.reviewPolicy && t.spec.kind === 'consult'
@@ -1050,6 +1017,7 @@ export class Coordinator {
   submitTask(input, key) {
     const {goalId, expectedGoalHash, expectedGoalVersion, ...raw} = input;
     return this.store.command(key, {op: 'task.submit', ...input}, () => {
+      if (raw.kind === 'learning') throw Error(LEARNING_REMOVED);
       const g = this.store.get('goal', goalId);
       this.liveGoal(g);
       assertRoutingApproval(g);
@@ -1076,8 +1044,6 @@ export class Coordinator {
       }
       const existing = this.store.tasksForGoal(goalId);
       if (existing.length >= g.manifest.limits.maxTasks) throw Error('Goal task cap reached');
-      if (spec.kind === 'learning' && existing.some(t => t.spec.kind === 'learning'))
-        throw Error('Learning assignment limit reached');
       for (const id of spec.dependsOn) {
         const dep = this.store.get('task', id);
         if (dep.goalId !== goalId) throw Error('Dependency outside goal');
@@ -1384,7 +1350,6 @@ export class Coordinator {
         else delete t.ownerLease;
         this.store.put('task', t);
         if (routed) this.emit('task.routed', t.goalId, t.id, {routeHash: t.routeHash, route: t.route});
-        this.learning.pin(t.id);
         this.emit('task.claimed', t.goalId, t.id, {owner});
         return this.getTask(t.id);
       }

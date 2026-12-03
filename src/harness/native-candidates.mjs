@@ -547,7 +547,6 @@ export class NativeCandidates {
             status: 'active',
           };
           this.c.store.put('task', current);
-          this.c.learning.pin(t.id);
           this.c.emit('task.native_started', g.id, t.id, {
             layout: 'candidate_v1',
             baseCommit: base,

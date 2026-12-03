@@ -244,15 +244,15 @@ test('unknown remote task ownership remains exclusive after supervisor reconnect
   assert.equal(c.getTask(a.id).status, 'uncertain');
   assert.throws(() => c.control({taskId: a.id, action: 'resume'}, 'resume'), /uncertain/i);
 });
-test('learning tasks share the task cap and are limited to one per goal', t => {
+test('a new learning task is refused and does not use a task slot', t => {
   const {c, g} = fixture(t, {limits: {maxTasks: 2}});
   c.submitTask({goalId: g.id, ...task('a')}, 'a');
-  c.submitTask({goalId: g.id, ...task('learn', {kind: 'learning'})}, 'l');
   assert.throws(
-    () => c.submitTask({goalId: g.id, ...task('learn-again', {kind: 'learning'})}, 'l2'),
-    /limit|cap|learning/,
+    () => c.submitTask({goalId: g.id, ...task('learn', {kind: 'learning'})}, 'l'),
+    /Learning assignments were removed/,
   );
-  assert.throws(() => c.submitTask({goalId: g.id, ...task('b')}, 'b'), /limit|cap/);
+  c.submitTask({goalId: g.id, ...task('b')}, 'b');
+  assert.throws(() => c.submitTask({goalId: g.id, ...task('c')}, 'c'), /limit|cap/);
 });
 test('review-agent reservations count failed/unknown runs and enforce exclusivity', t => {
   const {c, g} = fixture(t);

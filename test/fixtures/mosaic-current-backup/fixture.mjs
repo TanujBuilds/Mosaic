@@ -134,12 +134,12 @@ export async function representative(f) {
   assert.equal(logical.submissions.length, 4);
   assert.equal(logical.commands.length, 5);
   assert.equal(logical.requests.length, 3);
-  assert.equal(logical.records.length, 11);
+  assert.equal(logical.records.length, 9);
   assert.deepEqual(logical.events.map(e => e.type), [
     'goal.prepared', 'goal.activated',
-    'task.submitted', 'memory.pinned', 'task.claimed', 'request.reserved', 'request.saved', 'task.result',
-    'task.submitted', 'memory.pinned', 'task.claimed', 'request.reserved', 'task.blocked',
-    'task.submitted', 'memory.pinned', 'task.claimed', 'request.reserved', 'task.uncertain',
+    'task.submitted', 'task.claimed', 'request.reserved', 'request.saved', 'task.result',
+    'task.submitted', 'task.claimed', 'request.reserved', 'task.blocked',
+    'task.submitted', 'task.claimed', 'request.reserved', 'task.uncertain',
     'fixture.current_backup_marker',
   ]);
   assert.deepEqual(logical.requests.map(r => r.status).sort(), ['completed', 'failed', 'failed']);

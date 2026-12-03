@@ -15,7 +15,7 @@ persisted database, WAL bytes and execution state stay intact. The tool accepts 
 and `format`. Report generation does not contact a provider or run checks.
 
 Omit the goal to select across saved goals, or filter by the stored project key
-with `--project`. The key follows Learning's hash of the saved project repository
+with `--project`. The key is a hash of the saved project repository
 identifier, falling back to the goal ID for projectless goals. Use `--from` and
 `--to` for UTC ISO timestamps. The half-open window selects tasks by creation
 time and shows the selected tasks' saved lifecycle as of the read. It is not an

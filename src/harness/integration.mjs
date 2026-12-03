@@ -1464,7 +1464,6 @@ export class Integration {
         goal.integrationOwner = t.id;
         this.c.store.put('goal', goal);
         this.c.store.put('task', current);
-        this.c.learning.pin(t.id);
         this.c.emit('task.native_started', g.id, t.id, {worktree: target.workspace.root});
       });
     } finally {

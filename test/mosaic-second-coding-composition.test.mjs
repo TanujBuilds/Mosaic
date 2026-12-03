@@ -216,48 +216,6 @@ for (const beta of [false, true])
     assert.equal(outcomes.usage.nativeHost.tokens, null);
     assert.equal(outcomes.tasks.filter(row => row.id === sourceId).length, 1);
 
-    const captured = await f.read('learning_get', {goalId: g.id});
-    const source = captured.outcome.find(row => row.taskId === sourceId && row.kind === 'task.integrated');
-    assert.ok(source);
-    const maintenance = await f.mutate('task_submit', {
-      goalId: g.id,
-      task: {
-        submissionId: 'learn',
-        actor: 'codex',
-        kind: 'learning',
-        objective: 'Record parser check guidance',
-        acceptance: ['Protected evaluation passes'],
-      },
-    });
-    await f.mutate('native_text_start', {taskId: maintenance.id});
-    const lesson = await f.mutate('learning_propose', {
-      taskId: maintenance.id,
-      proposal: {
-        family: 'project_check_guidance',
-        scope: 'project',
-        evidence: [source.id],
-        rationale: 'Checks passed in this actual backlog integration',
-        parameters: {
-          checkIds: permissions.checks,
-          checkDefinitionHashes: Object.fromEntries(f.project.checks.map(check => [check.id, digest(check)])),
-          relatedPaths: ['src/parser.mjs'],
-          whenTerms: ['parser'],
-        },
-      },
-    });
-    const evaluation = await f.mutate('learning_evaluate', {lessonId: lesson.id});
-    assert.equal(evaluation.passed, true, JSON.stringify(evaluation.cases));
-    const active = await f.mutate('learning_promote', {lessonId: lesson.id});
-    await f.mutate('native_text_finish', {
-      taskId: maintenance.id,
-      content: 'Fixture guidance lifecycle complete',
-    });
-    assert.equal(
-      (await f.read('outcomes_report', {goalId: g.id})).counts.usefulAccepted,
-      1,
-      'Captured learning events do not duplicate coding acceptance',
-    );
-
     const next = await f.goal('follow-up');
     const backlogInput = {
       goalId: next.id,
@@ -283,32 +241,12 @@ for (const beta of [false, true])
     assert.deepEqual(await f.mutate('backlog_submit', backlogInput, 'backlog'), group);
     const followId = group.items[0].taskId;
     const follow = await f.operation('native_start', {taskId: followId, layout: 'candidate_v1'});
-    assert.equal(follow.memory.length, 1);
-    assert.equal(follow.memory[0].id, active.id);
-    assert.equal(follow.memory[0].version, active.version);
-    assert.deepEqual(follow.memory[0].evidence, [source.id]);
-    assert.deepEqual(
-      follow.spec.permissions,
-      task.spec.permissions,
-      'Learning cannot widen backlog authority',
-    );
-    const pin = JSON.stringify(follow.memory);
-    const changed = await f.goal('stale-check', {
-      project: {
-        ...f.project,
-        checks: f.project.checks.map(check =>
-          check.id === 'parser-unit' ? {...check, argv: [...check.argv, 'changed-definition']} : check,
-        ),
-      },
-    });
-    assert.deepEqual(await f.read('memory_retrieve', {goalId: changed.id, capability: 'coding', query}), []);
+    assert.deepEqual(follow.spec.permissions, task.spec.permissions);
     await f.restart();
-    assert.equal(JSON.stringify((await f.read('task_get', {taskId: followId})).memory), pin);
     assert.equal((await f.read('outcomes_report', {goalId: g.id})).counts.acceptedCoding, 1);
     f.expire();
     assert.equal((await f.read('goal_get', {goalId: next.id})).deadline, next.deadline);
     assert.notEqual(itemFor(await f.read('backlog_inspect', {goalId: next.id}), followId).status, 'ready');
     const expiredPreview = await f.read('backlog_preview', groupFor(next));
     assert.equal(expiredPreview.valid, false);
-    assert.equal(JSON.stringify((await f.read('task_get', {taskId: followId})).memory), pin);
   });
