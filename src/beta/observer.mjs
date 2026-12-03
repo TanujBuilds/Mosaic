@@ -359,6 +359,44 @@ function eventText(event) {
   return actor && !legacyActor && !text.startsWith(actor + ' ') ? actor + ' · ' + text : text;
 }
 
+// One line per worker plus the shared slot count. Returns [] when nothing is
+// configured or active so callers can drop the section entirely.
+function teamRows(team) {
+  const workers = (team?.workers ?? []).filter(w => w.limit !== null || w.activeCount > 0);
+  if (!workers.length) return [];
+  const count = value => (Number.isSafeInteger(value) ? value : 0);
+  const rows = workers.map(worker => {
+    const active = count(worker.activeCount),
+      titles = (worker.active ?? []).map(t => clean(t.title)).filter(Boolean);
+    const summary = Number.isSafeInteger(worker.limit)
+      ? `${active}/${worker.limit} ${active ? 'busy' : 'idle'}`
+      : `${active} ${active === 1 ? 'task' : 'tasks'}`;
+    return {
+      name: clean(worker.name),
+      summary,
+      titles: active ? titles.join(', ') : '',
+      state: active ? 'running' : 'waiting',
+    };
+  });
+  const slots = team.slots?.service;
+  const slotLine =
+    slots && Number.isSafeInteger(slots.used) && Number.isSafeInteger(slots.limit)
+      ? `Slots ${slots.used} of ${slots.limit} in use`
+      : null;
+  return {rows, slotLine};
+}
+function compactTeam(team, width, first) {
+  const view = teamRows(team);
+  if (!view.rows) return [];
+  const nameWidth = Math.min(16, Math.max(...view.rows.map(r => cells(r.name))));
+  return [
+    ...view.rows.map(r =>
+      first(`${pad(r.name, nameWidth)}  ${r.summary}${r.titles && width >= 40 ? ' · ' + r.titles : ''}`),
+    ),
+    ...(view.slotLine ? [first(view.slotLine)] : []),
+  ];
+}
+
 function compactMain(state, goal, {width, height, color, selected, offset}) {
   const first = value => lines(value, width)[0];
   const heading = value => (color ? accent(first(value)) : first(value));
@@ -397,6 +435,8 @@ function compactMain(state, goal, {width, height, color, selected, offset}) {
       if (used > room) frame.push(...blocks[index].slice(0, room - 1), first('› ' + rows[index].assignment));
       else frame.push(...blocks.slice(start, after).flat());
     } else frame.push(first('Idle · no assignments'));
+    const team = height >= 16 ? compactTeam(state.snapshot?.team, width, first) : [];
+    if (team.length) frame.push(heading('Team'), ...team);
     frame.push(heading('Handoff feed'));
     if (state.historyPending) frame.push(first('Loading saved handoffs…'));
     const room = Math.max(0, height - frame.length - 1);
@@ -508,6 +548,23 @@ function polishedMain(state, goal, {width, height, color, selected, offset}) {
         used += blocks[end++].length + 1;
       }
       out.push(...blocks.slice(start, end).flatMap((block, i) => (i ? ['', ...block] : block)));
+    }
+    const team = teamRows(state.snapshot?.team);
+    if (team.rows) {
+      const nameWidth = Math.min(16, Math.max(...team.rows.map(r => cells(r.name))));
+      out.push('', section('Team'));
+      for (const row of team.rows) {
+        const head = pad(row.name, Math.min(nameWidth, Math.max(4, space - cells(row.summary) - 2))),
+          room = space - cells(head) - 2 - cells(row.summary);
+        const detail = row.titles && room > 6 ? ' · ' + row.titles : '';
+        out.push(
+          bold(head) +
+            '  ' +
+            tone(clip(row.summary, space - cells(head) - 2), row.state) +
+            (detail ? quiet(clip(detail, room)) : ''),
+        );
+      }
+      if (team.slotLine) out.push(quiet(clip(team.slotLine, space)));
     }
     out.push('', section('Handoff feed'));
     if (state.historyPending) out.push(quiet('Loading saved handoffs…'));
@@ -948,6 +1005,8 @@ export function renderTerminal(
           .slice(0, Math.max(budget, blocks[Math.min(selected, blocks.length - 1)].length)),
       );
     } else out.push(...blocks.flat());
+    const team = compactTeam(state.snapshot?.team, width, value => clip(value, width));
+    if (team.length) out.push('', ...header('Team'), ...team);
     out.push('', ...header('Handoff feed'));
     if (state.historyPending) out.push(...lines('Loading saved handoffs…', width));
     const room = Math.max(0, height - out.length - (interactive ? 4 : 2)),

@@ -173,6 +173,83 @@ for (const schema of ['legacy', 'portable'])
     });
     assert.doesNotMatch(JSON.stringify(result), /private-/);
   });
+test('beta snapshot team block lists every worker, active tasks and service slots', t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'harness-observer-team-'));
+  const make = (id, displayName, capacityGroup, concurrency) =>
+    normalizeLegacyWorkerProfile(
+      {
+        schema: 1,
+        worker: {
+          profile: {
+            baseUrl: `https://${id}.example/v1`,
+            model: 'private-model-' + id,
+            displayName,
+            revision: 'r-' + id,
+            streaming: false,
+          },
+        },
+      },
+      {id, capacityGroup, credentialRef: 'private-key-' + id, concurrency},
+    );
+  const alpha = make('alpha', 'Alpha', 'shared', 2),
+    beta = make('beta', 'Beta', 'shared', 1);
+  const providerRegistry = ProviderRegistry({profiles: [alpha, beta]});
+  const c = new Coordinator({
+    root,
+    beta: true,
+    selectedHost: 'codex',
+    serviceMaxConcurrentTasks: 3,
+    providerRegistry,
+    configuredPolicies: {
+      providerPolicy: {
+        version: 1,
+        workers: [profileIdentity(alpha), profileIdentity(beta)],
+        plannerWorkerId: 'alpha',
+        defaultWorkerId: 'alpha',
+        capacityGroups: [{id: 'shared', limit: 2}],
+      },
+    },
+  });
+  t.after(() => {
+    c.close();
+    rmSync(root, {recursive: true, force: true});
+  });
+  const observer = new Observer({c});
+  const g = c.prepareGoal(
+    {
+      submissionId: 'team',
+      objective: 'Team',
+      acceptance: ['Evidence'],
+      mode: 'deepseek_only',
+      environment: 'live',
+    },
+    'prepare',
+  );
+  c.activateGoal({goalId: g.id, hash: g.hash}, 'activate');
+  const idle = observer.snapshot({goalId: g.id}).team;
+  assert.deepEqual(idle.slots, {service: {used: 0, limit: 3}});
+  assert.deepEqual(
+    idle.workers.map(w => [w.id, w.name, w.activeCount, w.limit, w.group]),
+    [
+      ['alpha', 'Alpha', 0, 2, {id: 'shared', used: 0, limit: 2}],
+      ['beta', 'Beta', 0, 1, {id: 'shared', used: 0, limit: 2}],
+    ],
+  );
+  const task = c.submitTask(
+    {goalId: g.id, submissionId: 'one', kind: 'consult', objective: 'Fix parser', acceptance: ['Useful']},
+    'one',
+  );
+  assert.equal(c.claimNext('owner').id, task.id);
+  const team = observer.snapshot({goalId: g.id}).team;
+  assert.deepEqual(team.slots, {service: {used: 1, limit: 3}});
+  const busy = team.workers.find(w => w.activeCount === 1);
+  assert.equal(busy.active[0].taskId, task.id);
+  assert.equal(busy.active[0].title, 'Fix parser');
+  assert.equal(busy.active[0].status, 'running');
+  assert.equal(busy.group.used, 1);
+  assert.equal(team.workers.find(w => w.activeCount === 0).group.used, 1);
+  assert.doesNotMatch(JSON.stringify(team), /private-|\.example/);
+});
 test('timeline uses global scan cursors through filters and excludes chunk/checkpoint noise', t => {
   const f = fixture(t),
     after = f.c.store.events(0, 1000).at(-1).seq;
