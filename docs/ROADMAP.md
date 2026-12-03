@@ -129,7 +129,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R27 | One Node runtime instead of two (about 40% smaller download). Needs a provenance review, because the coordinator would then run on the self-built runtime | Later |
 | R28 | Slimmer storage: keep one copy of each task instead of up to four, and move run history into its own table, with a migration and replay tests | Later |
 | R29 | Prune old data: cached results for finished goals, and installed versions nothing uses any more. *`mosaic prune` removes installed versions nothing uses, after a preview. Left: cached results for finished goals, which goes with the storage work in R28.* | In progress |
-| R30 | Stop the two remaining views from reading every past task (capacity check and full queue). *The full queue reads only unfinished tasks, and the capacity check reads unfinished tasks, finished tasks that still hold a writer, and per-goal lists only when a check needs them. A test compares its decisions with a full scan.* | Done |
+| R30 | Stop the two remaining views from reading every past task (capacity check and full queue). *The full queue reads only unfinished tasks. The capacity check reads unfinished tasks, finished tasks that may still be writing, and per-goal lists on demand; it falls back to reading every task if any stored task row is not in the exact form Mosaic writes. A randomized test checks its decisions match a full scan.* | Done |
 | R31 | Remove the remaining parked features carefully (research missions and the deep-research skill, workflow recipes, learning) and shrink outcomes reporting to one summary. These are wired into tests and release evidence, so this is real work | Later |
 | R32 | Let a second or test install run next to the real one (unique background service name) | Later |
 
@@ -175,7 +175,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | --- | --- | --- |
 | R43 | Type checking across the codebase, file by file (TypeScript-level safety without a rewrite) | Later |
 | R44 | Support repos that use Git LFS | Later |
-| R45 | Support macOS 15. *A macOS 15 probe workflow runs the Mac suite there. First run (Dec 2026, macOS 15.8.2): the portable and Mac suites passed. Left: an owner decision to lower the installer's macOS 26 floor, then qualify a release on macOS 15.* | In progress |
+| R45 | Support macOS 15. *A macOS 15 probe workflow runs the Mac suite there. First run (Dec 2026, macOS 15.8.2): the portable and Mac suites passed. The shipped check supervisor was built for macOS 26 only; the artifact build now targets macOS 15, and the release checklist has the steps to lower the floor. Left: a release with a rebuilt check artifact, on which the owner lowers the installer's macOS 26 floor.* | In progress |
 | R46 | Replace the MCP library with a small in-house layer (smaller, fewer dependencies) | Later |
 | R47 | Windows and Linux | Later |
 
