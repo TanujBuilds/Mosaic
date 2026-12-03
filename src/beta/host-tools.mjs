@@ -3,7 +3,7 @@
 // observer, dashboard and terminal call it directly, not through this list).
 
 // Features coding apps do not drive: service control, learning and memory
-// maintenance, workflow recipes, task-group backlogs, routing previews and
+// maintenance, task-group backlogs, routing previews and
 // local notification/priority bookkeeping. None appeared in saved host chats,
 // and no host-facing instruction or recovery hint names them.
 export const hostHiddenTools = new Set([
@@ -17,10 +17,6 @@ export const hostHiddenTools = new Set([
   'learning_promote',
   'learning_rollback',
   'memory_retrieve',
-  'workflow_recipe_list',
-  'workflow_recipe_inspect',
-  'workflow_recipe_preview',
-  'workflow_recipe_submit',
   'workflow_submit',
   'backlog_preview',
   'backlog_submit',

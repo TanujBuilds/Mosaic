@@ -227,40 +227,6 @@ Submission retains the existing whole-group transaction and exact approval
 guards. Planner output uses the same task authority; an outside worker choice
 rejects the whole graph before implementation dispatch.
 
-Recipes accept a separate **optional** `taskRouting` map on
-`workflow_recipe_preview` and `workflow_recipe_submit`, alongside `parameters`:
-
-```json
-{
-  "goalId": "approved-goal-id",
-  "recipeId": "feature",
-  "version": 1,
-  "parameters": {
-    "brief": "Implement the approved backend change",
-    "acceptance": "The protected checks pass",
-    "readPaths": ["src/"],
-    "writePaths": ["src/backend.mjs"],
-    "checks": ["verify"]
-  },
-  "taskRouting": {
-    "implement": {"version": 1, "category": "backend"}
-  }
-}
-```
-
-The map has at most 10 entries and may reference only keys already present in
-the trusted recipe (`implement` for feature, `fix` for bugfix). Values are strict
-task-routing objects; they cannot add tasks, permissions, checks, endpoints or
-provider snapshots. Preview includes normalized routing and the read-only route
-result in each affected task's requirements. Unknown keys and malformed values
-reject. Routing ineligible under the exact goal makes the preview unlaunchable.
-Submit also requires `submissionId`, `expectedGoalHash`, `definitionDigest`,
-`parameterDigest`, `previewDigest` and the mutation `idempotencyKey`, copied from
-the preview. The normalized map contributes to parameter/resolved/submission
-digests only when supplied. Absent maps preserve historical built-in output and
-catalog identities. Changing a map under the same submission identity conflicts;
-identical replay returns the existing task IDs.
-
 ## Saved pins and outcome attribution
 
 Claim persists `task.providerBinding`, `task.route` and `task.routeHash` together.
@@ -305,7 +271,7 @@ node scripts/demo-routing-composition.mjs --root /tmp/mosaic-routing-host-demo -
 node scripts/demo-routing-composition.mjs --root /tmp/mosaic-routing-api-demo --review api
 ```
 
-The developer script uses a trusted two-task fixture recipe and two distinct
+The developer script uses a trusted two-task fixture group and two distinct
 dynamic-loopback worker identities, with strictly sequential requests. The
 backend worker fails a real protected check, retains its original pin across a
 restart and repairs the failure. The frontend worker then reuses the checked
