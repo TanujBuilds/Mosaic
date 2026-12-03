@@ -147,7 +147,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R34 | Two or three workers run at the same time, each in its own copy of the repo, combined into one reviewed commit | Later |
 | R35 | Ready-made worker profiles: local DeepSeek, Kimi, GLM, OpenRouter, Ollama. Set up through R12. *`mosaic worker add` knows kimi, glm, openrouter, openai, deepseek (hosted), ollama and lmstudio. A local DeepSeek uses `custom --url`. Left: suggested models and limits per profile once team mode (R33, R34) needs them.* | In progress |
 | R36 | Prove three real, separate workers live (the old M063 gate) | Later |
-| R37 | Team view: who is doing what, live, in the terminal and the Mac app | Later |
+| R37 | Team view: who is doing what, live, in the terminal and the Mac app. *Done in the terminal: `mosaic observe` has a Team section with each worker's running jobs against its limit, the coding app's jobs, and service slots in use. Left: the Mac app view (the Mac app is not merged yet).* | In progress |
 
 **Done when:** one real job runs with a manager plus three different cheap workers in parallel and lands one reviewed commit, with the usage meter showing the result.
 

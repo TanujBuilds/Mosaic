@@ -4,6 +4,7 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- `mosaic observe` has a Team section: each worker's running jobs against its limit, your coding app's jobs, and how many service slots are in use.
 - A macOS 15 probe workflow runs the Mac test suite on macOS 15 to show what still needs macOS 26. It only gathers evidence; the installer still requires macOS 26.
 - Another review before landing: the landing pop-up and your coding app's approval form offer "Another review" while the approved plan has a review left. Asking in chat works too (`task_review_again`). Every change is still reviewed at least once; nothing can skip review. New drafts now budget two reviews so a correction or an extra review fits.
 - When a worker gets stuck, your coding app now tells you the frontier model is taking over, takes over the saved work with `task_takeover` and finishes it under the same approved plan and review. The owner inbox marks a stuck worker's job as one the coding app can take over, and `mosaic scorecard` shows which jobs were taken over and why.
