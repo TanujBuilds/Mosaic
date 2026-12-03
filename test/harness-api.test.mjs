@@ -28,6 +28,32 @@ async function fixture(t) {
     });
   return {c, dispatcher, token, api, call};
 }
+test('a pending operation for a removed tool is failed on recovery instead of crashing startup', async t => {
+  const f = await fixture(t);
+  f.c.acquireWorker('recovered');
+  const input = {goalId: 'saved-goal', submissionId: 'old-recipe'};
+  f.c.store.command(
+    'old-recipe-command',
+    {op: 'operation.launch', name: 'workflow_recipe_submit', input},
+    () =>
+      f.c.store.put('operation', {
+        id: 'pending-recipe',
+        name: 'workflow_recipe_submit',
+        input,
+        key: 'old-recipe-command',
+        status: 'pending',
+        taskId: null,
+        createdAt: f.c.now(),
+      }),
+  );
+  await f.dispatcher.recoverOperations('recovered');
+  const saved = f.c.store.get('operation', 'pending-recipe');
+  assert.equal(saved.status, 'failed');
+  assert.match(saved.error, /removed.*not run/);
+  await assert.rejects(f.dispatcher.invoke('workflow_recipe_submit', input), /Unknown harness tool/);
+  await f.dispatcher.recoverOperations('recovered');
+});
+
 test('saved long operations recover under the verified current lease and reuse their original mutation key', async t => {
   const f = await fixture(t);
   f.c.acquireWorker('recovered');

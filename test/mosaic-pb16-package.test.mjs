@@ -119,7 +119,7 @@ test(
     for (const name of [
       'runtime/src/project/check-backends/native-supervisor.c',
       'runtime/src/harness/integration.mjs',
-      'runtime/src/harness/workflow-recipes/definitions/feature.v1.json',
+      'runtime/src/beta/cli.mjs',
       'runtime/docs/NATIVE_CHECK_ARTIFACT.md',
       'runtime/docs/PORTABLE_BETA_INSTALL.md',
       'runtime/docs/PORTABLE_BETA_RELEASE.md',
@@ -150,7 +150,7 @@ test(
     assert.match(help.stdout, /^Mosaic\n[\s\S]*More: mosaic help advanced/);
     for (const name of [
       'runtime/src/project/check-backends/native-supervisor.c',
-      'runtime/src/harness/workflow-recipes/definitions/feature.v1.json',
+      'runtime/src/beta/cli.mjs',
       'runtime/src/harness/integration.mjs',
     ]) {
       const file = path.join(payload, name),
@@ -181,7 +181,7 @@ test('source closure refuses missing C source and includes literal dynamic impor
   const {sourceClosure} = await import('../scripts/lib/beta-archive.mjs');
   const root = await temp(t);
   await mkdir(path.join(root, 'src/beta'), {recursive: true});
-  await mkdir(path.join(root, 'src/harness/workflow-recipes/definitions'), {recursive: true});
+  await mkdir(path.join(root, 'src/harness'), {recursive: true});
   await mkdir(path.join(root, 'src/project/check-backends'), {recursive: true});
   await writeFile(path.join(root, 'src/beta/cli.mjs'), "await import('../harness/late.mjs');");
   await writeFile(path.join(root, 'src/harness/late.mjs'), 'export const loaded=true;');

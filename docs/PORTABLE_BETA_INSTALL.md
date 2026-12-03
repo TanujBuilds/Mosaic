@@ -53,7 +53,7 @@ hashes, dependency/runtime versions, build input hashes, optional
 `--verification-ref` repository-relative evidence hash, and unpassed gates.
 `package-manifest.json` independently inventories exact payload bytes, sizes and
 modes, including the C source, reviewed patch, builder, provenance guide,
-adapter modules, recipe definitions and schemas. Archive/inventory/candidate
+adapter modules and schemas. Archive/inventory/candidate
 hashes have no self-reference. Source HEAD/tree describes committed input;
 `source.dirty` and `closureHash` disclose uncommitted packaged source.
 
