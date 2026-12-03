@@ -145,7 +145,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | --- | --- | --- |
 | R33 | The manager proposes a split: which pieces, and which worker takes each one. You approve once | Later |
 | R34 | Two or three workers run at the same time, each in its own copy of the repo, combined into one reviewed commit | Later |
-| R35 | Ready-made worker profiles: local DeepSeek, Kimi, GLM, OpenRouter, Ollama. Set up through R12. *`mosaic worker add` knows kimi, glm, openrouter, openai, deepseek (hosted), ollama and lmstudio. A local DeepSeek uses `custom --url`. Left: suggested models and limits per profile once team mode (R33, R34) needs them.* | In progress |
+| R35 | Ready-made worker profiles: local DeepSeek, Kimi, GLM, OpenRouter, Ollama. Set up through R12. *`mosaic worker add` knows kimi, glm, openrouter, openai, deepseek (hosted), ollama and lmstudio. A local DeepSeek uses `custom --url`. Each hosted type now suggests a model (checked against the provider's docs on 2026-12-03) and sets concurrency and token limits, so `mosaic worker add kimi` needs no `--model`. GLM has no suggestion because its newest models were on the Coding Plan endpoint only.* | Done |
 | R36 | Prove three real, separate workers live (the old M063 gate) | Later |
 | R37 | Team view: who is doing what, live, in the terminal and the Mac app | Later |
 
