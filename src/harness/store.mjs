@@ -90,7 +90,8 @@ export class Store {
       `SELECT data FROM records WHERE rowid IN (` +
         `SELECT rowid FROM records INDEXED BY records_finished_writer_tasks WHERE ${finishedWriterTask} ` +
         `UNION SELECT rowid FROM records WHERE kind='task' AND ${unreadableJson} ` +
-        `UNION SELECT rowid FROM records WHERE kind='task' AND ${escapedNul} AND ${nulTopLevelKey}` +
+        // Any escaped NUL, top-level or nested (native.writerActive is nested).
+        `UNION SELECT rowid FROM records WHERE kind='task' AND ${escapedNul}` +
         `) ORDER BY rowid`,
     );
     this.readUnfinishedTasks = this.db.prepare(
@@ -190,9 +191,35 @@ export class Store {
     return this.readUnfinishedTasks.all().map(row => JSON.parse(row.data));
   }
   // Finished tasks that may still hold a native writer (see finishedWriterTask),
-  // plus any task row whose JSON SQLite may read differently. A superset.
+  // plus every task row with unreadable JSON or an escaped NUL. A superset.
   finishedWriterTaskCandidates() {
     return this.readFinishedWriterTasks.all().map(row => JSON.parse(row.data));
+  }
+  // Store.put writes canonical JSON keyed by the value's own id, and SQLite's
+  // JSON paths read such rows as JSON.parse does, except for escaped NUL keys
+  // (always kept as candidates). A row written any other way (a hand edit,
+  // another tool) can carry duplicate keys that the two read differently.
+  // Check every task row once, and again after another connection writes;
+  // while any row fails, indexed task reads are not trusted for scheduling.
+  taskRowsTrusted() {
+    const version = this.readDataVersion.get().data_version;
+    if (this.taskRowsVersion !== version) {
+      this.taskRowsVersion = version;
+      this.taskRowsOk = this.verifyTaskRows();
+    }
+    return this.taskRowsOk;
+  }
+  verifyTaskRows() {
+    for (const row of this.db.prepare("SELECT id,data FROM records WHERE kind='task'").iterate()) {
+      try {
+        const value = JSON.parse(row.data);
+        if (!value || typeof value !== 'object' || Array.isArray(value) || value.id !== row.id) return false;
+        if (canonical(value) !== row.data) return false;
+      } catch {
+        return false;
+      }
+    }
+    return true;
   }
   put(kind, value) {
     this.db

@@ -604,11 +604,9 @@ export class Integration {
         verifiedHeads = new Set(),
         inertProofs = new Set(),
         snapshot = capacitySnapshot(this.c);
-      // The checks below await between reads. Load each same-repository goal's
-      // tasks now, so they all describe the moment of this snapshot.
-      for (const other of snapshot.goals)
-        if (other.manifest.project && canonicalRepository(other.manifest.project.repo) === repository)
-          snapshotTasksOf(snapshot, other.id);
+      // The checks below await between reads. Load every task now, so they all
+      // describe the moment of this snapshot. Integration is not the hot path.
+      void snapshot.tasks;
       // Reversing an existing pinned import does not admit a new lineage.
       for (const other of repairPin ? [] : snapshot.goals) {
         if (

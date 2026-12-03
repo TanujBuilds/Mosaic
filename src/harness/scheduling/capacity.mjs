@@ -48,9 +48,10 @@ export const sharedBaseJournalId = (goal, generation) =>
 
 // Look up tasks by ID instead of decoding every task (R30). A cached lookup
 // returns what a full scan's find() would: the task's goalId, or undefined.
-function taskGoalLookup(c) {
+function taskGoalLookup(c, all = null) {
   const cache = new Map();
   const task = id => {
+    if (all) return all.find(t => t.id === id) ?? null;
     if (typeof id !== 'string') return null;
     if (!cache.has(id)) cache.set(id, c.store.maybe('task', id));
     return cache.get(id);
@@ -77,12 +78,12 @@ export function inertUnstartedGoal(c, goal, {allowDraft = false} = {}) {
     goal.integrationPending
   )
     return false;
-  const goals = c.store.all('goal'),
-    taskGoal = taskGoalLookup(c);
+  // Rows Mosaic did not write itself get the old full scan (see taskRowsTrusted).
+  const all = c.store.taskRowsTrusted() ? null : c.store.all('task'),
+    goals = c.store.all('goal'),
+    taskGoal = taskGoalLookup(c, all);
   if (
-    // tasksForGoal keeps rows SQLite cannot read as candidates, so a malformed
-    // task still fails closed here, as the old full scan did.
-    c.store.tasksForGoal(goal.id).length > 0 ||
+    (all ? all.some(t => t.goalId === goal.id) : c.store.tasksForGoal(goal.id).length > 0) ||
     c.store.db.prepare("SELECT 1 FROM submissions WHERE kind='task' AND scope=?").get(goal.id)
   )
     return false;
@@ -361,14 +362,14 @@ function requestResource(data, row, approvals, taskGoal) {
   return resource;
 }
 // The snapshot reads only the tasks scheduling can depend on (R30): unfinished
-// tasks, finished tasks that still hold a writer, and each goal's integration
-// owner. Per-goal lists (all statuses) load on demand through tasksOf(), and
-// hasTask() answers whether an ID names any task. `tasks` stays available as a
-// full scan for older callers, but nothing on the scheduling path reads it.
+// tasks, finished tasks that may still hold a writer, task rows with escaped
+// NUL, and each goal's integration owner. Per-goal lists (all statuses) load on
+// demand through tasksOf(), and hasTask() checks IDs. Reading `tasks` loads
+// every task, after which every view answers from that list, as the old full
+// scan did. If any task row was not written by Mosaic itself, the snapshot
+// starts from that full list (see Store.taskRowsTrusted).
 export function capacitySnapshot(c) {
   const goals = c.store.all('goal'),
-    unfinished = c.store.unfinishedTasks(),
-    taskGoal = taskGoalLookup(c),
     approvals = [...goals, ...c.store.all('goal_history')];
   // One object per task within a snapshot, whichever read loaded it.
   const known = new Map();
@@ -378,19 +379,19 @@ export function capacitySnapshot(c) {
     known.set(task.id, task);
     return task;
   };
-  unfinished.forEach(intern);
-  c.store.finishedWriterTaskCandidates().forEach(intern);
-  for (const g of goals) {
-    const owner = taskGoal.task(g.integrationOwner);
-    if (owner) intern(owner);
+  let all = c.store.taskRowsTrusted() ? null : c.store.all('task');
+  const taskGoal = all ? taskGoalLookup(c, all) : taskGoalLookup(c);
+  if (!all) {
+    c.store.unfinishedTasks().forEach(intern);
+    c.store.finishedWriterTaskCandidates().forEach(intern);
+    for (const g of goals) {
+      const owner = taskGoal.task(g.integrationOwner);
+      if (owner) intern(owner);
+    }
   }
-  // Assigning snapshot.tasks (as tests do to model a changed store) makes every
-  // view answer from that list, like the old full-scan snapshot.
-  let all,
-    assigned = false;
   const byGoal = new Map();
   const tasksOf = goalId => {
-    if (assigned) return all.filter(task => task.goalId === goalId);
+    if (all) return all.filter(task => task.goalId === goalId);
     if (!byGoal.has(goalId)) byGoal.set(goalId, c.store.tasksForGoal(goalId).map(intern));
     return byGoal.get(goalId);
   };
@@ -410,23 +411,24 @@ export function capacitySnapshot(c) {
     executionOwners: executionHolds(c),
     serviceLimit: serviceCapacity(c),
     autonomousParallelBusy: c.autonomousParallelBusy === true,
-    activeTasks: unfinished.filter(holdsTaskSlot),
+    activeTasks: (all ?? [...known.values()]).filter(holdsTaskSlot),
     // Every task this snapshot has read. Write-scope checks need only the
     // unfinished and still-writing ones; any extra task is judged the same way.
     get scopeTasks() {
-      return assigned ? all : [...known.values()];
+      return all ?? [...known.values()];
     },
     tasksOf,
-    hasTask: id => (assigned ? all.some(task => task.id === id) : taskGoal.exists(id)),
+    hasTask: id => (all ? all.some(task => task.id === id) : taskGoal.exists(id)),
     goals,
     planning: c.store.all('planning').filter(holdsPlanningSlot),
     requests,
   };
+  // Assigning snapshot.tasks (tests model a changed store this way) also makes
+  // every view answer from that list.
   Object.defineProperty(snapshot, 'tasks', {
     get: () => (all ??= c.store.all('task').map(intern)),
     set: value => {
       all = value;
-      assigned = true;
     },
   });
   return snapshot;

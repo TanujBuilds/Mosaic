@@ -139,7 +139,8 @@ test('capacity snapshot write-scope decisions match a full task scan (R30)', asy
   });
   // A small deterministic generator, so a failure reproduces.
   let seed = 7;
-  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648);
+  // The high bits: an LCG's low bit just alternates.
+  const next = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 16;
   const pick = list => list[next() % list.length];
   const repo = path.join(root, 'repo');
   const statuses = [
@@ -165,8 +166,10 @@ test('capacity snapshot write-scope decisions match a full task scan (R30)', asy
       status: pick(statuses),
       spec: {
         kind: pick(['coding', 'coding', 'research']),
+        ...(next() % 2 ? {actor: 'deepseek'} : {}),
         permissions: {writePaths: [pick(['src/', 'docs/', 'src/a.mjs'])]},
       },
+      ...(next() % 4 === 0 ? {executionActor: 'codex'} : {}),
       ...(next() % 2 ? {startedAt: 1} : {}),
       ...(next() % 5 === 0 ? {owner: 'lease'} : {}),
       ...(native
@@ -199,13 +202,9 @@ test('capacity snapshot write-scope decisions match a full task scan (R30)', asy
   };
   assert.deepEqual(
     fast.activeTasks.map(task => task.id),
-    full.tasks
-      .filter(
-        task =>
-          ['running', 'uncertain', 'taking_over'].includes(task.status) && task.spec.actor === 'deepseek',
-      )
-      .map(task => task.id),
+    full.tasks.filter(holdsSlot).map(task => task.id),
   );
+  assert.ok(fast.activeTasks.length > 0, 'some generated tasks hold a slot');
   assert.ok(fast.scopeTasks.length < full.tasks.length, 'the snapshot reads fewer tasks than a full scan');
   const outcomes = new Set();
   for (const goalId of goalIds)
@@ -251,3 +250,131 @@ test('finished writer candidates follow JavaScript truthiness for writerActive',
       .sort(),
   );
 });
+
+async function capacityFixture(t, name) {
+  const {Coordinator} = await import('../src/harness/coordinator.mjs');
+  const capacity = await import('../src/harness/scheduling/capacity.mjs');
+  const root = await mkdtemp(path.join(os.tmpdir(), name));
+  const c = new Coordinator({root});
+  t.after(async () => {
+    c.close();
+    await rm(root, {recursive: true, force: true});
+  });
+  return {c, root, ...capacity};
+}
+
+// The snapshot as it was before R30: every view answers from a full task list.
+const fullSnapshot = (c, snapshot) => ({
+  ...snapshot,
+  scopeTasks: undefined,
+  tasksOf: undefined,
+  hasTask: undefined,
+  tasks: c.store.all('task'),
+});
+
+test('rows that SQLite and JSON.parse read differently fall back to a full task scan (R30)', async t => {
+  const {c, root, capacitySnapshot, writeScopeWait} = await capacityFixture(t, 'mosaic-capacity-untrusted-');
+  const goalId = '00000000-0000-4000-8000-0000000000a1';
+  const repo = path.join(root, 'repo');
+  c.store.put('goal', {id: goalId, status: 'active', manifest: {project: {repo, writePaths: ['src/']}}});
+  const scope = {permissions: {writePaths: ['src/']}};
+  // Historical bytes, not written by Store.put. Each one is a finished task to
+  // SQLite's json_extract but a still-writing or running task to JSON.parse.
+  const raw = c.store.db.prepare('INSERT INTO records(kind,id,data) VALUES(?,?,?)');
+  const row = (id, body) => raw.run('task', id, `{"goalId":"${goalId}","id":"${id}",${body}}`);
+  row(
+    'dupW',
+    `"native":{"writerActive":false,"writerActive":true},"spec":{"kind":"coding"},"status":"accepted"`,
+  );
+  row(
+    'dupS',
+    `"spec":${JSON.stringify({kind: 'coding', ...scope})},"startedAt":1,"status":"accepted","status":"running"`,
+  );
+  // The JSON names a different task than the row key.
+  raw.run(
+    'task',
+    'row-key',
+    JSON.stringify({goalId, id: 'other-id', spec: {kind: 'coding'}, status: 'accepted'}),
+  );
+  assert.equal(c.store.taskRowsTrusted(), false);
+  const fast = capacitySnapshot(c);
+  assert.deepEqual(
+    fast.scopeTasks.map(task => task.id).sort(),
+    c.store
+      .all('task')
+      .map(task => task.id)
+      .sort(),
+    'an untrusted store reads every task',
+  );
+  const full = fullSnapshot(c, fast);
+  const task = {
+    id: '20000000-0000-4000-8000-0000000000a1',
+    goalId,
+    status: 'queued',
+    spec: {kind: 'coding', actor: 'deepseek', ...scope},
+  };
+  const goal = c.store.get('goal', goalId);
+  const wait = writeScopeWait({task, goal, snapshot: fast});
+  assert.deepEqual(wait, writeScopeWait({task, goal, snapshot: full}));
+  assert.equal(wait?.reasonCode, 'write_scope_busy');
+});
+
+test('a canonical row with an escaped NUL key is read and judged like a full scan (R30)', async t => {
+  const {c, root, capacitySnapshot, writeScopeWait} = await capacityFixture(t, 'mosaic-capacity-nul-');
+  const goalId = '00000000-0000-4000-8000-0000000000b1';
+  const repo = path.join(root, 'repo');
+  c.store.put('goal', {
+    id: goalId,
+    status: 'active',
+    manifest: {project: {repo, writePaths: ['src/', 'docs/']}},
+  });
+  // Written by Store.put, so the store stays trusted.
+  c.store.put('task', {
+    id: 'nul-writer',
+    goalId,
+    status: 'accepted',
+    spec: {kind: 'coding', permissions: {writePaths: ['src/']}},
+    native: {'writerActive\u0000': false, writerActive: true},
+  });
+  c.store.put('task', {
+    id: 'nul-running',
+    goalId,
+    status: 'running',
+    'status\u0000': 'accepted',
+    spec: {kind: 'coding', actor: 'deepseek', permissions: {writePaths: ['docs/']}},
+  });
+  c.store.put('task', {id: 'done', goalId, status: 'accepted', spec: {kind: 'coding'}});
+  assert.equal(c.store.taskRowsTrusted(), true);
+  const fast = capacitySnapshot(c);
+  const ids = fast.scopeTasks.map(task => task.id);
+  assert.ok(ids.includes('nul-writer') && ids.includes('nul-running'), ids.join());
+  assert.ok(!ids.includes('done'), 'a plain finished task is not read');
+  const full = fullSnapshot(c, fast);
+  assert.deepEqual(
+    fast.activeTasks.map(task => task.id),
+    full.tasks.filter(holdsSlot).map(task => task.id),
+  );
+  assert.deepEqual(
+    fast.activeTasks.map(task => task.id),
+    ['nul-running'],
+  );
+  const goal = c.store.get('goal', goalId);
+  for (const writePath of ['src/a.mjs', 'docs/b.md', 'lib/c.mjs']) {
+    const task = {
+      id: '20000000-0000-4000-8000-0000000000b1',
+      goalId,
+      status: 'queued',
+      spec: {kind: 'coding', actor: 'deepseek', permissions: {writePaths: [writePath]}},
+    };
+    assert.deepEqual(
+      writeScopeWait({task, goal, snapshot: fast}),
+      writeScopeWait({task, goal, snapshot: full}),
+      writePath,
+    );
+  }
+});
+
+const holdsSlot = task =>
+  ['running', 'uncertain', 'taking_over'].includes(task.status) &&
+  task.spec.actor === 'deepseek' &&
+  task.executionActor !== 'codex';
