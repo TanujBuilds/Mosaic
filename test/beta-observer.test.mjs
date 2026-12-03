@@ -347,6 +347,68 @@ test('observer snapshot exposes real reviewer reservations and provider attribut
   assert.ok(state.reviewers.some(r => r.id === reservation.id && r.status === 'reserved'));
 });
 
+const team = {
+  slots: {service: {used: 2, limit: 3}},
+  workers: [
+    {
+      id: 'deepseek',
+      name: 'DeepSeek',
+      active: [
+        {taskId: 'a', title: 'Fix parser', phase: null, status: 'running'},
+        {taskId: 'b', title: 'Add tests', phase: null, status: 'running'},
+      ],
+      activeCount: 2,
+      limit: 2,
+      group: null,
+    },
+    {id: 'kimi', name: 'Kimi', active: [], activeCount: 0, limit: 1, group: null},
+    {
+      id: 'codex',
+      name: 'Your coding app',
+      active: [{taskId: 'c', title: 'Native work', phase: null, status: 'codex_active'}],
+      activeCount: 1,
+      limit: null,
+      group: null,
+    },
+  ],
+};
+
+test('Team section groups tasks by worker and shows slot use at normal and narrow widths', () => {
+  const wide = stripVTControlCharacters(
+    renderTerminal({snapshot: {...snapshot, team}, goalId: goal.id, events: []}, {width: 90, height: 50}),
+  );
+  assert.match(wide, /Team/);
+  assert.match(wide, /DeepSeek\s+2\/2 busy · Fix parser, Add tests/);
+  assert.match(wide, /Kimi\s+0\/1 idle/);
+  assert.match(wide, /Your coding app\s+1 task/);
+  assert.match(wide, /Slots 2 of 3 in use/);
+  for (const [width, height] of [
+    [31, 60],
+    [24, 40],
+  ]) {
+    const narrow = stripVTControlCharacters(
+      renderTerminal(
+        {snapshot: {...snapshot, team}, goalId: goal.id, events: []},
+        {width, height, color: false},
+      ),
+    );
+    assert.match(narrow, /DeepSeek/);
+    assert.match(narrow, /Slots 2 of 3 in use/);
+    assert.ok(narrow.split('\n').every(line => line.length <= width));
+  }
+});
+
+test('Team section is hidden when no worker is configured or active', () => {
+  const quiet = {slots: {service: {used: 0, limit: 1}}, workers: []};
+  for (const value of [undefined, quiet]) {
+    const frame = renderTerminal(
+      {snapshot: {...snapshot, team: value}, goalId: goal.id, events: []},
+      {width: 90, height: 50},
+    );
+    assert.doesNotMatch(frame, /Team|Slots/);
+  }
+});
+
 test('q restores the TTY and leaves its input usable', async () => {
   const input = new EventEmitter();
   input.isTTY = true;
