@@ -85,7 +85,7 @@ for (const host of ['codex', 'cursor', 'claude-code', 'antigravity'])
     const out = output();
     assert.equal(await doctor(paths, out), false);
     assertUnverified(out.text());
-    assert.match(out.text(), /Coding app · .*not registered with .* yet/i);
+    assert.match(out.text(), /Coding app · .*registration with .* not confirmed yet/i);
     assert.doesNotMatch(out.text(), /signed in|version.*verified/i);
   });
 
@@ -134,7 +134,7 @@ test('manual-host boundary fixture records instructions without inspecting or ch
   );
   assertUnverified(saved.text());
   assert.match(saved.text(), /setup instructions saved locally/i);
-  assert.match(saved.text(), /Coding app · .*not registered with .* yet/i);
+  assert.match(saved.text(), /Coding app · .*registration with .* not confirmed yet/i);
   assert.deepEqual(await readFile(hostFile), before);
   const out = output();
   await doctor(paths, out);
@@ -178,7 +178,10 @@ test('resumed manual setup retains one connection next action and unverified dis
   assert.match(out.text(), /Resumed interrupted setup/);
   assertUnverified(out.text());
   assert.match(out.text(), /setup instructions saved locally/i);
-  assert.match(out.text(), /Next action: Run mosaic connect to connect Cursor/i);
+  assert.match(
+    out.text(),
+    /Next action: If Cursor already lists Mosaic, ask it to call connection_status\. Otherwise run mosaic connect for the steps\./i,
+  );
 });
 
 test('a changed fixture binding stays a setup issue with actionable error, not actual-host discovery failure', async t => {

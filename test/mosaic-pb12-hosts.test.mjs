@@ -274,7 +274,7 @@ test('connect presents the official registration route for each host without rea
     assert.match(run.stdout, reload);
     if (id === 'codex' || id === 'claude-code') assert.ok(run.stdout.includes("mosaic owner'\"'\"'s host-"));
     assert.match(run.stdout, /preserve (?:the )?existing entry/i);
-    assert.match(run.stdout, /CHECK\s+Coding app · .+ not registered with .+ yet/);
+    assert.match(run.stdout, /CHECK\s+Coding app · .+ registration with .+ not confirmed yet/);
     assert.match(run.stdout, /CHECK\s+Connection · .+ has not called Mosaic yet/);
     assert.doesNotMatch(run.stdout, /OK\s+Connection/);
     assert.match(run.stdout, /registry_list.*\{\}/);
