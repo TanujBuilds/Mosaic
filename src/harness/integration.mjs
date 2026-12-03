@@ -1,4 +1,4 @@
-import {predecessorRequestHeld} from './retired-native.mjs';
+import {predecessorRequestHeld, snapshotTasksOf} from './retired-native.mjs';
 import {integrationBinding} from './owner-inbox.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createHash} from 'node:crypto';
@@ -661,6 +661,9 @@ export class Integration {
         verifiedHeads = new Set(),
         inertProofs = new Set(),
         snapshot = capacitySnapshot(this.c);
+      // The checks below await between reads. Load every task now, so they all
+      // describe the moment of this snapshot. Integration is not the hot path.
+      void snapshot.tasks;
       // Reversing an existing pinned import does not admit a new lineage.
       for (const other of repairPin ? [] : snapshot.goals) {
         if (
@@ -689,7 +692,7 @@ export class Integration {
         if (!other.integration) continue;
         const otherJournal = other.integration.journalId ?? other.id;
         if (otherJournal === journal.id || (journal.id === g.id && !other.integration.journalId)) continue;
-        if (snapshot.tasks.some(t => t.goalId === other.id && t.status === 'accepted' && t.integration))
+        if (snapshotTasksOf(snapshot, other.id).some(t => t.status === 'accepted' && t.integration))
           throw Error(
             'Incompatible independent integration state; source must incorporate finalized accepted heads before a newly approved successor base',
           );
@@ -742,7 +745,7 @@ export class Integration {
       inertProofs?.add(prior.id);
       return;
     }
-    const tasks = snapshot.tasks.filter(t => t.goalId === prior.id),
+    const tasks = snapshotTasksOf(snapshot, prior.id),
       receipt = prior.receipt;
     const held = predecessorRequestHeld(prior.id, tasks, snapshot);
     if (

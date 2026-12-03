@@ -129,7 +129,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R27 | One Node runtime instead of two (about 40% smaller download). Needs a provenance review, because the coordinator would then run on the self-built runtime | Later |
 | R28 | Slimmer storage: keep one copy of each task instead of up to four, and move run history into its own table, with a migration and replay tests | Later |
 | R29 | Prune old data: cached results for finished goals, and installed versions nothing uses any more. *`mosaic prune` removes installed versions nothing uses, after a preview. Left: cached results for finished goals, which goes with the storage work in R28.* | In progress |
-| R30 | Stop the two remaining views from reading every past task (capacity check and full queue). *The full queue now reads only unfinished tasks. Left: the capacity check, which sits on the write-scope safety path and needs its own careful change.* | In progress |
+| R30 | Stop the two remaining views from reading every past task (capacity check and full queue). *The full queue reads only unfinished tasks. The capacity check reads unfinished tasks, finished tasks that may still be writing, and per-goal lists on demand; it falls back to reading every task if any stored task row is not in the exact form Mosaic writes. A randomized test checks its decisions match a full scan.* | Done |
 | R31 | Remove the remaining parked features carefully (research missions and the deep-research skill, workflow recipes, learning) and shrink outcomes reporting to one summary. These are wired into tests and release evidence, so this is real work | Later |
 | R32 | Let a second or test install run next to the real one (unique background service name) | Later |
 
