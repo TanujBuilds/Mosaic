@@ -30,6 +30,13 @@ const settings = [
   'maintenance.auto=false',
   'gc.auto=0',
   'core.editor=/usr/bin/false',
+  // Git LFS is read-only (R44): empty driver commands and required=false keep
+  // a repository's own filter.lfs settings from ever starting git-lfs, so
+  // tracked LFS files stay the small pointer files stored in Git.
+  'filter.lfs.clean=',
+  'filter.lfs.smudge=',
+  'filter.lfs.process=',
+  'filter.lfs.required=false',
 ];
 const diffCommands = new Set(['diff', 'diff-index', 'diff-tree', 'log', 'show']);
 const gitCommands = new Set([
@@ -250,6 +257,7 @@ function metadataFiles(cwd, options) {
   }
 }
 
+const lfsFilterSetting = /^filter\.lfs\.(?:clean|smudge|process|required)$/;
 const configPattern = `^(include|includeif\\..*)\\.path$|^core\\.worktree$|^filter\\..*\\.(clean|smudge|process|required)$|${userIdentityPattern}`;
 const configArgs = [
   'config',
@@ -277,7 +285,8 @@ function configResult(bytes) {
   const entries = names.split('\0').filter(Boolean);
   const result = {
     unsupported: entries.some(name => name.startsWith('include') || name === 'core.worktree'),
-    filters: entries.some(name => name.startsWith('filter.')),
+    // Only the LFS driver is neutralized by the settings above.
+    filters: entries.some(name => name.startsWith('filter.') && !lfsFilterSetting.test(name)),
     identity: new Set(entries.filter(name => name.startsWith('user.'))),
   };
   if (configResults.size >= 64) configResults.delete(configResults.keys().next().value);

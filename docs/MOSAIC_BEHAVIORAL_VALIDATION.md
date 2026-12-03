@@ -53,7 +53,9 @@ checks that the approved readable files and their Git executable bits
 match the recorded tree. Mapped integrations require Git executable-bit
 tracking before they commit and decline clean conversions that change
 checked bytes. They also decline CRLF checkout settings and applicable
-Git filter, ident, or working-tree encoding attributes. Receipts describe
+Git filter, ident, or working-tree encoding attributes. Git LFS is the one
+filter allowed: Mosaic's Git settings never run it, and an LFS file must keep
+the approved base's pointer exactly. Receipts describe
 the checked workspace and Git tree under those settings.
 
 The mapping's coverage is limited to the behavior the approved checks exercise.

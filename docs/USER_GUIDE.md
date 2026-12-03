@@ -83,6 +83,8 @@ Removing a worker moves the default and planner to the next worker. Its saved ke
 
 If you have uncommitted work and want Mosaic to start from your last commit, run `git worktree add --detach ../mosaic-clean HEAD` and open that folder in the app.
 
+Projects that use Git LFS work, with LFS files read-only. Mosaic never runs git-lfs: workers and checks see the small pointer files Git stores, and a change that edits or deletes an LFS file does not land. Change LFS files yourself. Other Git clean or smudge filters are still refused.
+
 ## Find your commit
 
 After review, say "Land the reviewed change and tell me the Git branch and commit." Then run `git show <commit>` in your project. If you reopen the app later, ask "Where is my commit?" An expired task keeps its original deadline.
