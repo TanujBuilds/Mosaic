@@ -1,3 +1,4 @@
+// @ts-check
 import {WorkflowRecipes} from './service.mjs';
 import {taskRoutingInputSchema} from '../contracts.mjs';
 

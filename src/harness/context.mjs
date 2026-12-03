@@ -1,3 +1,4 @@
+// @ts-check
 import {matches, secretPath, AttemptError} from '../project/contracts.mjs';
 
 const MAX_PATHS = 128,

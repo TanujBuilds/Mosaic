@@ -1,3 +1,4 @@
+// @ts-check
 const time = value => (Number.isFinite(value) ? value : 0);
 const live = (deadline, now) => !Number.isFinite(deadline) || deadline > now;
 const fresh = (agent, now) =>

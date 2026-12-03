@@ -1,3 +1,4 @@
+// @ts-check
 // Generated from definitions/*.json. Regenerate using docs/WORKFLOW_RECIPES.md.
 export const builtins = [
   {

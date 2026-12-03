@@ -1,3 +1,4 @@
+// @ts-check
 import {createInterface} from 'node:readline/promises';
 import {randomUUID} from 'node:crypto';
 import {client} from './client.mjs';
