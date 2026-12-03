@@ -39,7 +39,7 @@ Do not use `-rc.N` or any other suffix. The onboarding guide shipped inside ever
 
 ## 2. Qualify the exact archive
 
-Run every isolated install under `/private/tmp`. The installer refuses a test home inside sensitive folders such as `~/Documents`. Never install over your personal setup: the background service name `com.mosaic.beta` is shared.
+Run every isolated install under `/private/tmp`. The installer refuses a test home inside sensitive folders such as `~/Documents`. Never install over your personal setup. The real install owns the background service name `com.mosaic.beta`. An isolated install gets its own name (`com.mosaic.beta.` plus 8 hex characters from its home path) and, by default, runs no background service at all: start it with `mosaic serve`. To test the background service too, install with `./install --home DIR --service`. That opt-in is saved in the home, and its plist stays inside DIR.
 
 - [ ] `npm test` passes on the release commit, and the **Apple Silicon qualification** workflow (the full `npm run test:darwin` suite) is green on it.
 - [ ] Scripted installed journey passes in an isolated home (`./install --home DIR --no-path`): reject a candidate, stop, restart the coordinator, close the old goal as partial, then land a same-file replacement as exactly one reviewed commit. Check that the original checkout and the rejected candidate are unchanged.
