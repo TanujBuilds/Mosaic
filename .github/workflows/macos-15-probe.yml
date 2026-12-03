@@ -1,0 +1,85 @@
+name: macOS 15 probe
+
+# R45 groundwork: run the darwin-required suite on macOS 15 to find out what
+# breaks there. This only gathers evidence. It never fails, and the installer
+# still requires macOS 26 until this probe passes and the owner agrees.
+'on':
+  pull_request:
+    paths:
+      - .github/workflows/macos-15-probe.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-15-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: macOS 15 probe (evidence only)
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Use the tested development runtime
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.0'
+          package-manager-cache: false
+      - name: Record the runner
+        run: |
+          sw_vers
+          uname -m
+          git --version
+          xcrun --show-sdk-version || true
+      - name: Install exact locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Give fixture repositories a normal per-user Git identity
+        run: |
+          git config --global user.name 'Mosaic qualification'
+          git config --global user.email 'qualification@example.invalid'
+          git config --global init.defaultBranch main
+      - name: Install the pinned Codex CLI for the legacy sandbox backend
+        run: |
+          npm install -g --prefix "$RUNNER_TEMP/codex" @openai/codex@0.171.0 --ignore-scripts --no-audit --no-fund
+          echo "$RUNNER_TEMP/codex/bin" >> "$GITHUB_PATH"
+      - name: Portable suite
+        id: portable
+        continue-on-error: true
+        run: npm test 2>&1 | tee "$RUNNER_TEMP/portable.log"; exit "${PIPESTATUS[0]}"
+        shell: bash
+      - name: Provision qualification inputs from public bytes
+        id: prepare
+        continue-on-error: true
+        run: node scripts/prepare-darwin-tests.mjs --dir /private/tmp/mosaic-darwin
+      - name: Darwin-required suite
+        id: darwin
+        if: steps.prepare.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          . /private/tmp/mosaic-darwin/env.sh
+          npm run test:darwin 2>&1 | tee "$RUNNER_TEMP/darwin.log"; exit "${PIPESTATUS[0]}"
+      - name: Summarize failures
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## macOS 15 probe"
+            echo "- portable: ${{ steps.portable.outcome }}"
+            echo "- prepare: ${{ steps.prepare.outcome }}"
+            echo "- darwin: ${{ steps.darwin.outcome }}"
+            for f in portable darwin; do
+              [ -f "$RUNNER_TEMP/$f.log" ] || continue
+              echo "### $f failures"
+              echo '```'
+              grep -E '^ *not ok|^# (tests|pass|fail)' "$RUNNER_TEMP/$f.log" | head -80 || true
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
