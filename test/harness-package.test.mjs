@@ -22,13 +22,9 @@ async function portableSource(root) {
     'src',
     'package.json',
     'package-lock.json',
-    ...[
-      'frontier-harness',
-      'frontier-collaborate',
-      'frontier-deepseek-only',
-      'frontier-codex-only',
-      'deep-research',
-    ].map(name => '.agents/skills/' + name),
+    ...['frontier-harness', 'frontier-collaborate', 'frontier-deepseek-only', 'frontier-codex-only'].map(
+      name => '.agents/skills/' + name,
+    ),
   ])
     await cp(path.join(sourceRoot, item), path.join(source, item), {
       recursive: true,
@@ -403,248 +399,19 @@ test('package verifier rejects added nested dependency shadows and unlisted syml
   await assert.rejects(verifyPackage(destination), /Unlisted|Unexpected|inventory/);
 });
 
-const python = process.env.FRONTIER_TEST_PYTHON ?? 'python3';
-function withoutBytecodeSettings() {
-  const env = {...process.env};
-  delete env.PYTHONDONTWRITEBYTECODE;
-  delete env.PYTHONPYCACHEPREFIX;
-  return env;
-}
-test('packaged Python entrypoints preserve the immutable inventory without caller bytecode settings', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'harness-python-entry-'));
+test('the standalone layout no longer ships the removed research worker', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'harness-no-research-'));
   t.after(() => rm(root, {recursive: true, force: true}));
-  const destination = path.join(root, 'version');
-  await packageHarness({sourceRoot, destination});
-  const scripts = path.join(destination, 'runtime/.agents/skills/deep-research/scripts'),
-    env = withoutBytecodeSettings(),
-    state = path.join(root, 'research-state');
-  const cli = await execute(python, [path.join(scripts, 'research_cli.py'), '--data-dir', state, 'status'], {
-    cwd: root,
-    env,
-  });
-  assert.deepEqual(JSON.parse(cli.stdout), []);
-  const packet = await new Promise((resolve, reject) => {
-    const p = spawn(python, [path.join(scripts, 'harness_rpc.py'), '--data-dir', state], {
-      cwd: root,
-      env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    let out = '',
-      err = '';
-    p.stdout.on('data', b => (out += b));
-    p.stderr.on('data', b => (err += b));
-    p.once('error', reject);
-    p.once('close', code => (code === 0 ? resolve(JSON.parse(out)) : reject(Error(err || out))));
-    p.stdin.end(JSON.stringify({command: 'status'}));
-  });
-  assert.deepEqual(packet, []);
+  const destination = path.join(root, 'version'),
+    manifest = await packageHarness({sourceRoot: await portableSource(root), destination});
+  assert.equal(
+    manifest.files.some(f => f.path.includes('deep-research') || f.path.includes('research-missions')),
+    false,
+  );
   assert.equal(await verifyPackage(destination), true);
 });
 
-test('standalone Python imports cannot fall back to the development checkout', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'harness-python-entry-'));
-  t.after(() => rm(root, {recursive: true, force: true}));
-  const destination = path.join(root, 'version');
-  await packageHarness({sourceRoot, destination});
-  const scripts = path.join(destination, 'runtime/.agents/skills/deep-research/scripts'),
-    env = withoutBytecodeSettings(),
-    state = path.join(root, 'research-state');
-  // Deny every Python source import from the development checkout. An installed
-  // entrypoint that accidentally falls back to it must fail this actual process.
-  const guard = path.join(root, 'python-import-guard');
-  await mkdir(guard);
-  await writeFile(
-    path.join(guard, 'sitecustomize.py'),
-    `import sys, importlib.abc, importlib.machinery
-class Guard(importlib.abc.MetaPathFinder):
- def find_spec(self, fullname, path=None, target=None):
-  spec=importlib.machinery.PathFinder.find_spec(fullname, path, target)
-  if spec and spec.origin and spec.origin.startswith(${JSON.stringify(sourceRoot)}): raise ImportError('Development checkout import forbidden')
-  return spec
-sys.meta_path.insert(0, Guard())
-`,
-  );
-  env.PYTHONPATH = guard;
-
-  const cli = await execute(
-    python,
-    ['-B', path.join(scripts, 'research_cli.py'), '--data-dir', state, 'status'],
-    {cwd: root, env},
-  );
-  assert.deepEqual(JSON.parse(cli.stdout), []);
-  const packet = await new Promise((resolve, reject) => {
-    const p = spawn(python, ['-B', path.join(scripts, 'harness_rpc.py'), '--data-dir', state], {
-      cwd: root,
-      env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    let out = '',
-      err = '';
-    p.stdout.on('data', b => (out += b));
-    p.stderr.on('data', b => (err += b));
-    p.once('error', reject);
-    p.once('close', code => (code === 0 ? resolve(JSON.parse(out)) : reject(Error(err || out))));
-    p.stdin.end(JSON.stringify({command: 'status'}));
-  });
-  assert.deepEqual(packet, []);
-  assert.equal(await verifyPackage(destination), true);
-});
-
-test('installed research RPCs and MCP restart preserve the immutable package inventory', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'harness-python-runtime-')),
-    destination = path.join(root, 'version'),
-    state = path.join(root, 'state'),
-    config = path.join(root, 'config.json'),
-    env = withoutBytecodeSettings();
-  let child, client;
-  const stop = async () => {
-    await client?.close();
-    client = null;
-    if (child && child.exitCode === null && child.signalCode === null) {
-      const exited = new Promise(r => child.once('exit', r));
-      child.kill('SIGTERM');
-      await exited;
-    }
-    child = null;
-  };
-  t.after(async () => {
-    await stop();
-    await rm(root, {recursive: true, force: true});
-  });
-  await packageHarness({sourceRoot, destination, dependencies: true, offline: true});
-  assert.equal(await verifyPackage(destination), true);
-  const fixture = path.join(root, 'fixture.json'),
-    providerConfig = path.join(root, 'research-provider.json'),
-    url = 'https://www.sqlite.org/wal.html',
-    text = 'All processes must be on the same host computer.';
-  await writeFile(fixture, JSON.stringify({source_url: url, text}));
-  await writeFile(providerConfig, JSON.stringify({mode: 'fixture', fixture_file: fixture}));
-  await writeFile(
-    config,
-    JSON.stringify({
-      environment: 'fixture',
-      research: {python, dataDir: path.join(root, 'research-state'), providerConfig},
-    }),
-  );
-  const launcher = path.join(destination, 'scripts/harness.mjs');
-  const start = async () => {
-    child = spawn(process.execPath, [launcher, 'serve', '--root', state, '--config', config, '--port', '0'], {
-      cwd: root,
-      env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    await new Promise((resolve, reject) => {
-      let output = '',
-        err = '';
-      child.stdout.on('data', b => {
-        output += b;
-        if (output.includes('\n')) resolve();
-      });
-      child.stderr.on('data', b => (err += b));
-      child.once('exit', code => reject(Error(`Installed research service exited ${code}: ${err}`)));
-    });
-    client = new Client({name: 'installed-research-cache', version: '1'});
-    await client.connect(
-      new StdioClientTransport({
-        command: process.execPath,
-        args: [launcher, 'mcp', '--root', state],
-        env,
-        cwd: root,
-        stderr: 'pipe',
-      }),
-    );
-  };
-  const call = async (name, input) => {
-    const response = await client.callTool({name, arguments: input});
-    assert.equal(response.isError, undefined, JSON.stringify(response));
-    return JSON.parse(response.content[0].text);
-  };
-  const operation = async (name, input) => {
-    let value = await call(name, input);
-    for (let i = 0; i < 250 && value.status === 'pending'; i++) {
-      await new Promise(r => setTimeout(r, 20));
-      value = await call('operation_get', {operationId: value.id});
-    }
-    assert.equal(value.status, 'completed', JSON.stringify(value));
-    return value.result;
-  };
-  await start();
-  const goal = await call('legacy_goal_prepare', {
-    idempotencyKey: 'p',
-    manifest: {
-      submissionId: 'research-cache',
-      mode: 'codex_only',
-      environment: 'fixture',
-      objective: 'Inspect installed public-source evidence',
-      acceptance: ['Saved cited report'],
-      scope: {seedUrls: [url]},
-    },
-  });
-  await call('goal_activate', {idempotencyKey: 'a', goalId: goal.id, hash: goal.hash});
-  const task = await call('task_submit', {
-    idempotencyKey: 't',
-    goalId: goal.id,
-    task: {
-      submissionId: 'research',
-      kind: 'research',
-      objective: 'Read SQLite primary evidence',
-      acceptance: ['Saved cited claim'],
-    },
-  });
-  const started = await operation('research_start', {idempotencyKey: 'start', taskId: task.id});
-  assert.ok(started.checkpoint.remoteJobId);
-  assert.equal(await verifyPackage(destination), true);
-  const source = await operation('research_action', {
-    idempotencyKey: 'read',
-    taskId: task.id,
-    action: {action: 'read', url},
-  });
-  assert.equal(source.source_id, 'S001');
-  assert.equal(source.text, text);
-  assert.equal(await verifyPackage(destination), true);
-  await stop();
-  assert.equal(await verifyPackage(destination), true);
-  await start();
-  const report = {
-    title: 'Installed SQLite evidence',
-    complete: true,
-    claims: [
-      {
-        id: 'C1',
-        kind: 'fact',
-        text: 'WAL processes share one host.',
-        evidence: [{source_id: 'S001', quote: text}],
-      },
-    ],
-    summary: ['C1'],
-    comparisons: [],
-    recommendations: [],
-    contradictions: [],
-    unanswered: [],
-  };
-  const done = await operation('research_action', {
-    idempotencyKey: 'finish',
-    taskId: task.id,
-    action: {action: 'finish', report},
-  });
-  assert.equal(done.status, 'accepted');
-  assert.equal(done.spent.model, 0);
-  assert.equal(done.spent.download, 1);
-  assert.equal(done.deadline, started.deadline);
-  assert.equal(done.result.checksumsVerified, true);
-  assert.match(await readFile(path.join(done.result.directory, 'report.md'), 'utf8'), /FIXTURE/);
-  assert.equal(await verifyPackage(destination), true);
-  await stop();
-  const help = await execute(process.execPath, [launcher, '--help'], {cwd: root, env});
-  assert.match(help.stdout, /Mosaic/);
-  assert.equal(await verifyPackage(destination), true);
-  const cache = path.join(destination, 'runtime/.agents/skills/deep-research/scripts/__pycache__');
-  await mkdir(cache);
-  await writeFile(path.join(cache, 'unlisted.pyc'), 'untrusted bytecode');
-  await assert.rejects(verifyPackage(destination), /Unlisted/);
-});
-
-test('reviewed onboarding references and Spark unit are inventoried in the standalone layout', async t => {
+test('reviewed onboarding references are inventoried in the standalone layout', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'harness-onboarding-package-'));
   t.after(() => rm(root, {recursive: true, force: true}));
   const source = await portableSource(root),
@@ -659,15 +426,6 @@ test('reviewed onboarding references and Spark unit are inventoried in the stand
       assert.ok(manifest.files.some(f => f.path === relative));
       assert.equal(await readFile(path.join(destination, relative), 'utf8'), 'REVIEWED_' + name);
     }
-  const unit = 'runtime/.agents/skills/deep-research/deploy/deep-research.service.template';
-  assert.ok(manifest.files.some(f => f.path === unit));
-  assert.equal(
-    await readFile(path.join(destination, unit), 'utf8'),
-    await readFile(
-      path.join(source, '.agents/skills/deep-research/deploy/deep-research.service.template'),
-      'utf8',
-    ),
-  );
   assert.equal(await verifyPackage(destination), true);
 });
 

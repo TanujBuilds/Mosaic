@@ -426,7 +426,7 @@ test('hash-bound research review remains a wait when reviewer evidence is unavai
   assert.equal(item.reasonCode, 'research_review_required');
 });
 
-test('inspection uses saved reviewer authority at the task and goal review caps', async t => {
+test('inspection of old saved research uses saved reviewer authority at the task and goal review caps', async t => {
   const {c, task} = await setupConsult(t);
   const draft = c.prepareGoal(
     {
@@ -453,8 +453,15 @@ test('inspection uses saved reviewer authority at the task and goal review caps'
     'prepare-research',
   );
   const g = c.activateGoal({goalId: draft.id, hash: draft.hash}, 'activate-research');
-  const first = task(g, 'first-research', {kind: 'research', limits: {reviews: 1}});
-  const second = task(g, 'second-research', {kind: 'research', limits: {reviews: 2}});
+  // New research tasks are refused, so simulate research tasks saved by an older version.
+  const saved = row => {
+    const record = c.store.get('task', row.id);
+    record.spec = {...record.spec, kind: 'research', researchPolicy: g.manifest.researchPolicy};
+    c.store.put('task', record);
+    return record;
+  };
+  const first = saved(task(g, 'first-research', {limits: {reviews: 1}}));
+  const second = saved(task(g, 'second-research', {limits: {reviews: 2}}));
   c.store.put('backlog_group', makeGroup(g, [first.id, second.id]));
 
   const run = c.reserveReviewer({taskId: first.id}, 'reserve-research');

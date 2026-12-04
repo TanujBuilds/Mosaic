@@ -27,12 +27,12 @@ import {
   identifier,
   keys,
   LEARNING_REMOVED,
+  RESEARCH_REMOVED,
 } from './contracts.mjs';
 import {ReviewService} from './review/service.mjs';
 import {HOST_IDS, normalizeReviewPolicy} from './review/contracts.mjs';
 import {normalizeRoutingPolicy} from './routing/contracts.mjs';
 import {normalizeProviderPolicy} from './providers/contracts.mjs';
-import {verifyLocalAcceptance} from './research-review.mjs';
 import {workerProfile as normalizeWorkerProfile} from './worker-profile.mjs';
 import {recordFailedGate} from './repair-progress.mjs';
 import {matches} from '../project/contracts.mjs';
@@ -1012,6 +1012,7 @@ export class Coordinator {
     const {goalId, expectedGoalHash, expectedGoalVersion, ...raw} = input;
     return this.store.command(key, {op: 'task.submit', ...input}, () => {
       if (raw.kind === 'learning') throw Error(LEARNING_REMOVED);
+      if (raw.kind === 'research') throw Error(RESEARCH_REMOVED);
       const g = this.store.get('goal', goalId);
       this.liveGoal(g);
       assertRoutingApproval(g);
@@ -1718,30 +1719,12 @@ export class Coordinator {
     return this.store.tx(() => {
       const t = this.owned(taskId, owner),
         g = this.store.get('goal', t.goalId);
-      if (
-        t.spec.kind === 'research' &&
-        t.spec.researchPolicy?.version === 3 &&
-        result.receiptStatus !== 'partial' &&
-        (!result.reviewBinding || result.independentReview !== 'accepted')
-      )
-        throw Error('Reviewed research requires accepted bound receipt');
-      if (
-        t.spec.kind === 'research' &&
-        t.spec.researchPolicy?.version === 3 &&
-        result.receiptStatus !== 'partial'
-      ) {
-        const accepted = verifyLocalAcceptance(t, id => this.store.maybe('reviewer', id));
-        if (
-          result.remoteJobId !== accepted.jobId ||
-          digest(result.reviewBinding) !== digest(accepted.descriptor)
-        )
-          throw Error('Result differs from authoritative local research acceptance');
-      }
+      // The research adapter that produced research results was removed.
+      if (t.spec.kind === 'research') throw Error(RESEARCH_REMOVED);
       t.result = result;
       t.owner = null;
       t.yieldRequested = false;
       t.status =
-        (t.spec.kind === 'research' && result.receiptStatus === 'partial') ||
         this.now() >= Math.min(g.deadline, t.deadline)
           ? 'partial'
           : t.spec.kind === 'coding'
@@ -1773,8 +1756,7 @@ export class Coordinator {
         g = this.store.get('goal', t.goalId);
       this.liveTask(t);
       if (g.manifest.reviewPolicy) throw Error('Use bound review_submit for this policy');
-      if (t.spec.kind === 'research' && t.spec.researchPolicy?.version === 3)
-        throw Error('Use hash-bound research_review for this research contract');
+      if (t.spec.kind === 'research' && t.spec.researchPolicy?.version === 3) throw Error(RESEARCH_REMOVED);
       if (g.manifest.mode.review !== 'operator') throw Error('Mode prohibits Codex operator review');
       if (t.status !== 'awaiting_review') throw Error('Task is not awaiting review');
       if (t.reviews >= t.spec.limits.reviews) throw Error('Review limit reached');

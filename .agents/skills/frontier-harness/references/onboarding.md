@@ -1,6 +1,6 @@
 # Conversational mode selection
 
-Use for substantial new coding outcomes, such as “build a calendar.” Research stays parked for the personal coding-core release. A definition,
+Use for substantial new coding outcomes, such as “build a calendar.” Research was removed. A definition,
 small explanation, unrelated chat or question about an existing result needs an
 ordinary response. Do not turn loading this skill into a goal or assignment.
 
@@ -74,4 +74,4 @@ MCP results do not wake a closed native chat or install an always-on supervisor.
 
 ## Coding-core installation
 
-Personal installation exposes the four sibling skills and one MCP server across projects. Explain scope, protected checks and numerical limits in plain language; keep technical manifests available as details. Existing research capabilities are not part of this release acceptance and must not be dispatched while parked. Normal use is an ordinary Codex task followed by one mode choice. A fresh host must demonstrate implicit invocation; if discovery fails, report the failure and offer explicit $frontier-harness invocation without claiming automatic onboarding passed.
+Personal installation exposes the four sibling skills and one MCP server across projects. Explain scope, protected checks and numerical limits in plain language; keep technical manifests available as details. Research was removed; saved research tasks stay readable, and new ones are refused. Normal use is an ordinary Codex task followed by one mode choice. A fresh host must demonstrate implicit invocation; if discovery fails, report the failure and offer explicit $frontier-harness invocation without claiming automatic onboarding passed.

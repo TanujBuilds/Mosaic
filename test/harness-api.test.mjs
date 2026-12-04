@@ -79,6 +79,50 @@ test('pending and retryable operations for removed learning tools are failed on 
     await assert.rejects(f.dispatcher.invoke(name, {}), /Unknown harness tool/);
   }
 });
+test('pending and retryable operations for removed research tools are failed on recovery', async t => {
+  const f = await fixture(t);
+  f.c.acquireWorker('recovered');
+  const names = ['research_start', 'research_action', 'research_reconcile', 'research_review'];
+  names.forEach((name, index) =>
+    f.c.store.command(`old-${name}`, {op: 'operation.launch', name, input: {taskId: 'old'}}, () =>
+      f.c.store.put('operation', {
+        id: `pending-${name}`,
+        name,
+        input: {taskId: 'old'},
+        key: `old-${name}`,
+        status: index % 2 ? 'retryable' : 'pending',
+        taskId: 'old',
+        createdAt: f.c.now(),
+      }),
+    ),
+  );
+  await f.dispatcher.recoverOperations('recovered');
+  for (const name of names) {
+    const saved = f.c.store.get('operation', `pending-${name}`);
+    assert.equal(saved.status, 'failed');
+    assert.match(saved.error, /removed.*not run/);
+    await assert.rejects(f.dispatcher.invoke(name, {}), /Unknown harness tool/);
+  }
+  const tools = f.dispatcher.tools().map(tool => tool.name);
+  assert.ok(!tools.some(name => name.startsWith('research_')));
+});
+test('a new research assignment is refused with a clear error', async t => {
+  const f = await fixture(t);
+  assert.throws(
+    () =>
+      f.c.submitTask(
+        {
+          goalId: 'any-goal',
+          submissionId: 'new-research',
+          kind: 'research',
+          objective: 'x',
+          acceptance: ['x'],
+        },
+        'new-research',
+      ),
+    /Research assignments were removed/,
+  );
+});
 test('a new learning assignment is refused with a clear error', async t => {
   const f = await fixture(t);
   assert.throws(
@@ -153,7 +197,7 @@ test('authenticated tools prepare, activate and control actual durable goals wit
     await f.call('task_submit', {
       idempotencyKey: 'task',
       goalId: g.id,
-      task: {submissionId: 'r', kind: 'research', objective: 'Read evidence', acceptance: ['Report']},
+      task: {submissionId: 'r', kind: 'consult', objective: 'Read evidence', acceptance: ['Report']},
     })
   ).json();
   await f.call('work_control', {idempotencyKey: 'pause', taskId: task.id, action: 'pause'});

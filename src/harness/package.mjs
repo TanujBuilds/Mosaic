@@ -9,7 +9,7 @@ import {digest} from './contracts.mjs';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export const overnightReference = `# Overnight review v2
 
-Use this reference for new independent background coding work. Historical v1 jobs retain [compatibility](compatibility.md), original IDs, hashes, requests, counters and deadlines. Never retry an expired tracker as part of a software repair. Keep the other three modes unchanged. Research remains parked.
+Use this reference for new independent background coding work. Historical v1 jobs retain [compatibility](compatibility.md), original IDs, hashes, requests, counters and deadlines. Never retry an expired tracker as part of a software repair. Keep the other three modes unchanged. Research was removed.
 
 ## Prepare the ordinary request
 
@@ -144,15 +144,6 @@ export async function packageHarness({sourceRoot, destination, dependencies = fa
     await copy(path.join(sourceRoot, 'src', file), path.join(destination, 'runtime/src', file));
   for (const file of ['package.json', 'package-lock.json'])
     await copy(path.join(sourceRoot, file), path.join(destination, 'runtime', file));
-  const research = '.agents/skills/deep-research';
-  for (const file of await files(path.join(sourceRoot, research, 'scripts')))
-    if (file.endsWith('.py'))
-      await copy(
-        path.join(sourceRoot, research, 'scripts', file),
-        path.join(destination, 'runtime', research, 'scripts', file),
-      );
-  for (const file of ['requirements.txt', 'requirements.lock', 'deploy/deep-research.service.template'])
-    await copy(path.join(sourceRoot, research, file), path.join(destination, 'runtime', research, file));
   if (dependencies) {
     const result = await command(
       [

@@ -494,10 +494,11 @@ test('unsupported default task capability rejects the entire submission before t
     g = await f.prepare();
   await f.activate(g);
   const before = counts(f.c);
+  // Research is refused for every worker now that it was removed.
   for (const kind of ['consult', 'research']) {
     await assert.rejects(
       f.submit(g, {...task, submissionId: 'unsupported-' + kind, kind}, 'unsupported-' + kind),
-      /provider|capabilit|task kind/i,
+      /provider|capabilit|task kind|research assignments were removed/i,
     );
     assert.deepEqual(counts(f.c), before);
   }
