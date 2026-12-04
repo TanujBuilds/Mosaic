@@ -2,7 +2,14 @@ import path from 'node:path';
 import {lstat, readdir, readFile, realpath, rm} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {inflateRawSync} from 'node:zlib';
-import {entry, jsonFile, readMaintenanceDatabase, withLock} from './files.mjs';
+import {entry, jsonFile, readMaintenanceDatabase, shellQuote, withLock} from './files.mjs';
+import {
+  applyBackups,
+  applyFinishedDatabase,
+  compactMinBytes,
+  finishedActionable,
+  planFinishedPrune,
+} from './prune-finished.mjs';
 
 // `mosaic prune` (roadmap R29): remove installed versions nothing uses any
 // more. Saved approvals can pin files inside an older version (for example its
@@ -144,32 +151,145 @@ export async function planVersionPrune(paths) {
 }
 
 const megabytes = bytes => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+const plural = (n, word, many = word + 's') => `${n} ${n === 1 ? word : many}`;
+const keptOthers = plan => plan.keep.map(row => row.version).filter(version => version !== plan.current);
 
-export function formatPrunePlan(plan) {
+/** How to stop the coordinator, in the words the CLI already uses. */
+function stopInstructions(status) {
+  if (status.launchd)
+    return [
+      '  To include it, stop the coordinator when no work is running:',
+      `    launchctl bootout gui/${process.getuid()}/${status.label}`,
+      '  Then run mosaic prune again, and start the coordinator afterward with:',
+      `    launchctl bootstrap gui/${process.getuid()} ${shellQuote(status.plist)}`,
+    ];
+  return [
+    '  To include it, press Ctrl-C in the Terminal running the coordinator, then run mosaic prune again.',
+    '  Start it again afterward with: mosaic serve',
+  ];
+}
+
+function finishedLines(finished, status) {
+  const lines = [];
+  const items = [];
+  if (finished.requests.count)
+    items.push(
+      `${plural(finished.requests.count, 'saved model reply', 'saved model replies')} (${megabytes(finished.requests.bytes)}); their model names and token usage stay`,
+    );
+  if (finished.events.count)
+    items.push(
+      `${plural(finished.events.count, 'live model output entry', 'live model output entries')} (${megabytes(finished.events.bytes)})`,
+    );
+  if (finished.journals.length)
+    items.push(
+      `${plural(finished.journals.length, 'coding job journal')} (${megabytes(finished.journals.reduce((sum, row) => sum + row.bytes, 0))})`,
+    );
+  const goals = `${plural(finished.goals.length, 'goal')} completed more than 7 days ago`;
+  const waiting =
+    finished.running &&
+    (finished.goals.length || finished.partials.length || (finished.backup && !finished.backup.keep));
+  if (waiting) {
+    lines.push('Finished work (skipped: the coordinator is running)');
+    for (const item of items) lines.push(`  later   ${item}, from ${goals}`);
+    lines.push(...stopInstructions(status));
+  } else if (!finished.running && (finished.goals.length || finished.freeBytes >= compactMinBytes)) {
+    lines.push(`Finished work (${goals})`);
+    for (const item of items) lines.push(`  remove  ${item}`);
+    lines.push(
+      `  Then the database is compacted to return the space${finished.freeBytes >= compactMinBytes ? `, including ${megabytes(finished.freeBytes)} already free inside it` : ''}.`,
+    );
+  }
+  const backups = [];
+  if (finished.backup)
+    backups.push(
+      finished.backup.keep
+        ? `  keep    harness.sqlite3.v1-backup (${megabytes(finished.backup.bytes)}, ${finished.backup.keep})`
+        : `  ${finished.running ? 'later ' : 'remove'}  harness.sqlite3.v1-backup (${megabytes(finished.backup.bytes)})`,
+    );
+  if (finished.partials.length)
+    backups.push(
+      `  ${finished.running ? 'later ' : 'remove'}  ${plural(finished.partials.length, 'unfinished backup copy', 'unfinished backup copies')} (${megabytes(finished.partials.reduce((sum, row) => sum + row.bytes, 0))})`,
+    );
+  if (backups.length)
+    lines.push('Storage backup' + (waiting ? ' (skipped: the coordinator is running)' : ''), ...backups);
+  return lines;
+}
+
+/** Whether a preview has anything to remove right now. */
+const actionable = (plan, finished) =>
+  plan.remove.length > 0 || Boolean(finished && !finished.running && finishedActionable(finished));
+
+export function formatPrunePlan(plan, finished = null, status = {}) {
   const lines = ['Installed versions'];
   for (const row of plan.keep) lines.push(`  keep    ${row.version} (${row.reason})`);
   for (const row of plan.remove) lines.push(`  remove  ${row.version} (${megabytes(row.bytes)})`);
+  if (plan.remove.length)
+    lines.push(`Removing ${plural(plan.remove.length, 'version')} frees ${megabytes(plan.bytes)}.`);
+  if (finished) lines.push(...finishedLines(finished, status));
   lines.push(
-    plan.remove.length
-      ? `Removing ${plan.remove.length} version${plan.remove.length === 1 ? '' : 's'} frees ${megabytes(plan.bytes)}. Your settings, keys, tasks and commits are not touched.`
+    actionable(plan, finished)
+      ? 'Never touched: your settings, keys, tasks, commits, reviews and saved command replies.'
       : 'Nothing to remove.',
   );
   return lines.join('\n') + '\n';
 }
 
-/** `mosaic prune [--yes]`. */
-export async function runPrune(paths, args, {output = process.stdout, ask} = {}) {
+async function coordinatorStatus(paths) {
+  const service = await import('./service.mjs');
+  const running = await service.online(paths);
+  return {
+    running,
+    launchd: running && (await service.loaded(paths)),
+    label: paths.label,
+    plist: paths.plist,
+  };
+}
+
+/**
+ * `mosaic prune [--yes]`. Options for tests: `now` (clock) and `status`, which
+ * reports whether the coordinator is running.
+ */
+export async function runPrune(paths, args, {output = process.stdout, ask, now = Date.now, status} = {}) {
   if (args.some(arg => arg !== '--yes')) throw Error('Use mosaic prune [--yes]');
+  status ??= () => coordinatorStatus(paths);
   const plan = await planVersionPrune(paths);
-  output.write(formatPrunePlan(plan));
-  if (!plan.remove.length) return true;
-  if (!args.includes('--yes') && !/^y(es)?$/i.test((await ask('Remove these versions? [y/N] ')) ?? '')) {
+  const before = await status();
+  const finished = await planFinishedPrune(paths, {
+    now: now(),
+    running: before.running,
+    keptVersions: keptOthers(plan),
+  });
+  output.write(formatPrunePlan(plan, finished, before));
+  if (!actionable(plan, finished)) return true;
+  if (!args.includes('--yes') && !/^y(es)?$/i.test((await ask('Remove these? [y/N] ')) ?? '')) {
     output.write('Nothing removed.\n');
     return false;
   }
   await withLock(paths, async () => {
-    // Recheck under the maintenance lock; anything that changed wins over the preview.
+    // Recheck under the maintenance lock; anything that changed wins over the
+    // preview. The coordinator takes this lock to start, so it stays stopped.
     const fresh = await planVersionPrune(paths);
+    let offline = !finished.running && finishedActionable(finished);
+    if (offline && (await status()).running) {
+      output.write('Skipped finished work and backups: the coordinator started after the preview.\n');
+      offline = false;
+    }
+    // Saved work is checked before anything changes; not idle refuses it all.
+    if (offline) {
+      const done = await applyFinishedDatabase(paths, finished, {now: now()});
+      const parts = [];
+      if (done.requests) parts.push(plural(done.requests, 'saved model reply', 'saved model replies'));
+      if (done.events)
+        parts.push(plural(done.events, 'live model output entry', 'live model output entries'));
+      if (done.journals) parts.push(plural(done.journals, 'coding job journal'));
+      if (parts.length)
+        output.write(`Removed ${parts.join(', ')} from ${plural(done.goals, 'finished goal')}.\n`);
+      if (done.kept) output.write(`Kept ${plural(done.kept, 'goal')}: changed since the preview.\n`);
+      if (done.vacuumed)
+        output.write(`Database: ${megabytes(done.before)} before, ${megabytes(done.after)} after.\n`);
+      else if (done.requests || done.events)
+        output.write('The database was in use, so its space comes back on a later mosaic prune.\n');
+    }
     const still = new Set(fresh.remove.map(row => row.version));
     for (const row of plan.remove) {
       if (!still.has(row.version)) {
@@ -177,6 +297,20 @@ export async function runPrune(paths, args, {output = process.stdout, ask} = {})
         continue;
       }
       await rm(path.join(paths.versions, row.version), {recursive: true, force: true});
+    }
+    if (offline) {
+      const remaining = (await readdir(paths.versions).catch(() => []))
+        .filter(name => versionPattern.test(name) && name !== fresh.current)
+        .sort(compareVersions);
+      const backups = await applyBackups(paths, remaining);
+      if (backups.partials)
+        output.write(
+          `Removed ${plural(backups.partials, 'unfinished backup copy', 'unfinished backup copies')}.\n`,
+        );
+      if (backups.backup?.removed !== undefined)
+        output.write(`Removed harness.sqlite3.v1-backup (${megabytes(backups.backup.removed)}).\n`);
+      else if (backups.backup?.kept)
+        output.write(`Kept harness.sqlite3.v1-backup: ${backups.backup.kept}.\n`);
     }
   });
   output.write('Done.\n');

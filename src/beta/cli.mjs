@@ -133,7 +133,7 @@ mosaic status --once     Print saved status and recent handoffs once
 mosaic off               Stop starting new work; running work and saved results stay
 mosaic on                Allow new work again with the same settings
 mosaic rollback VERSION  Switch to a compatible installed version
-mosaic prune             Remove installed versions nothing uses, after a preview
+mosaic prune             Remove unused versions and old finished-work data, after a preview
 mosaic recover           Resume an interrupted installation
 mosaic migrate           Preview a settings migration; ask before applying
 mosaic support-bundle --home ABS [--output ABS]  Preview or save redacted diagnostics
