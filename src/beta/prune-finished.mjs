@@ -265,19 +265,44 @@ export async function planFinishedPrune(paths, {now, running, keptVersions}) {
   // Only goals that still hold something to remove; a pruned goal stays eligible.
   const holding = new Set([...work.requests, ...work.events, ...plan.journals].map(row => row.goalId));
   plan.goals = work.goals.filter(id => holding.has(id));
-  if (!running && finishedActionable(plan))
-    readMaintenanceDatabase(file, db => assertIdle(db, {offline: true}));
+  // Saved work that is not idle skips only this section; versions still go.
+  if (!running && databaseActionable(plan))
+    readMaintenanceDatabase(file, db => {
+      plan.notIdle = idleReason(db);
+    });
   return plan;
 }
 
 /** Whether the finished-work part has anything to remove. */
 export function finishedActionable(plan) {
   return Boolean(
-    plan.goals.length ||
-      plan.freeBytes >= compactMinBytes ||
-      (plan.backup && !plan.backup.keep) ||
-      plan.partials.length,
+    (databaseActionable(plan) && !plan.notIdle) || (plan.backup && !plan.backup.keep) || plan.partials.length,
   );
+}
+
+/** Whether the database part has anything to prune or compact. */
+export function databaseActionable(plan) {
+  return Boolean(plan.goals.length || plan.freeBytes >= compactMinBytes);
+}
+
+/**
+ * Why offline maintenance would refuse now, in one line plus what to do, or
+ * null when saved work is idle. Other errors are not caught.
+ */
+export function idleReason(db) {
+  try {
+    assertIdle(db, {offline: true});
+    return null;
+  } catch (error) {
+    const lines = String(error.message).split('\n');
+    const inspect = lines.find(line => line.includes('first-task result --goal'))?.trim();
+    return {
+      reason: lines[0],
+      next: inspect
+        ? `Inspect it with ${inspect}, resolve it in its coding app, then run mosaic prune again.`
+        : 'Resolve it, then run mosaic prune again.',
+    };
+  }
 }
 
 const lockedMessage = error => error?.code === 'ERR_SQLITE_ERROR' && [5, 6].includes(error.errcode & 0xff);
@@ -319,8 +344,13 @@ export async function applyFinishedDatabase(paths, preview, {now}) {
       throw error;
     }
     try {
-      // Checked again under the write lock, before anything changes.
-      assertIdle(db, {offline: true});
+      // Checked again under the write lock, before anything changes. Work
+      // that is not idle skips this part only; the caller still removes versions.
+      result.notIdle = idleReason(db);
+      if (result.notIdle) {
+        db.exec('ROLLBACK');
+        return result;
+      }
       work = finishedWork(db, {now, onlyGoals: new Set(preview.goals)});
       const update = db.prepare('UPDATE requests SET data=? WHERE id=?'),
         remove = db.prepare("DELETE FROM events WHERE seq=? AND type='model.output'");

@@ -7,6 +7,7 @@ import {
   applyBackups,
   applyFinishedDatabase,
   compactMinBytes,
+  databaseActionable,
   finishedActionable,
   planFinishedPrune,
 } from './prune-finished.mjs';
@@ -192,7 +193,11 @@ function finishedLines(finished, status) {
     lines.push('Finished work (skipped: the coordinator is running)');
     for (const item of items) lines.push(`  later   ${item}, from ${goals}`);
     lines.push(...stopInstructions(status));
-  } else if (!finished.running && (finished.goals.length || finished.freeBytes >= compactMinBytes)) {
+  } else if (!finished.running && finished.notIdle && databaseActionable(finished)) {
+    lines.push('Finished work (skipped: saved work is not idle)');
+    for (const item of items) lines.push(`  later   ${item}, from ${goals}`);
+    lines.push('  ' + finished.notIdle.reason, '  ' + finished.notIdle.next);
+  } else if (!finished.running && databaseActionable(finished)) {
     lines.push(`Finished work (${goals})`);
     for (const item of items) lines.push(`  remove  ${item}`);
     lines.push(
@@ -269,14 +274,16 @@ export async function runPrune(paths, args, {output = process.stdout, ask, now =
     // Recheck under the maintenance lock; anything that changed wins over the
     // preview. The coordinator takes this lock to start, so it stays stopped.
     const fresh = await planVersionPrune(paths);
-    let offline = !finished.running && finishedActionable(finished);
-    if (offline && (await status()).running) {
+    let database = !finished.running && databaseActionable(finished) && !finished.notIdle;
+    let backups =
+      !finished.running && Boolean((finished.backup && !finished.backup.keep) || finished.partials.length);
+    if ((database || backups) && (await status()).running) {
       output.write('Skipped finished work and backups: the coordinator started after the preview.\n');
-      offline = false;
+      database = backups = false;
     }
-    // Saved work is checked before anything changes; not idle refuses it all.
-    if (offline) {
+    if (database) {
       const done = await applyFinishedDatabase(paths, finished, {now: now()});
+      if (done.notIdle) output.write(`Skipped finished work: ${done.notIdle.reason}\n${done.notIdle.next}\n`);
       const parts = [];
       if (done.requests) parts.push(plural(done.requests, 'saved model reply', 'saved model replies'));
       if (done.events)
@@ -298,7 +305,7 @@ export async function runPrune(paths, args, {output = process.stdout, ask, now =
       }
       await rm(path.join(paths.versions, row.version), {recursive: true, force: true});
     }
-    if (offline) {
+    if (backups) {
       const remaining = (await readdir(paths.versions).catch(() => []))
         .filter(name => versionPattern.test(name) && name !== fresh.current)
         .sort(compareVersions);

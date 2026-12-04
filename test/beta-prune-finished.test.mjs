@@ -431,7 +431,7 @@ test('a running coordinator skips finished work but versions are still removed',
   assert.match(foreground.text(), /mosaic serve/);
 });
 
-test('saved work that is not idle refuses the prune and changes nothing', async t => {
+test('saved work that is not idle skips finished work but versions are still removed', async t => {
   const {root, paths, goals} = await state(t);
   await versions(
     paths,
@@ -471,16 +471,23 @@ test('saved work that is not idle refuses the prune and changes nothing', async 
   }
   const tables = untouchedTables(paths),
     old = goalRows(paths, goals.old.goalId);
-  await assert.rejects(
-    runPrune(paths, ['--yes'], {output: out(), now: () => NOW, status: offline}),
-    /prepared, active or unresolved work/,
+  const first = out();
+  assert.equal(await runPrune(paths, ['--yes'], {output: first, now: () => NOW, status: offline}), true);
+  assert.match(first.text(), /Finished work \(skipped: saved work is not idle\)/);
+  assert.match(first.text(), /later {3}2 saved model replies .*from 1 goal completed more than 7 days ago/);
+  assert.match(first.text(), /Mosaic Beta has prepared, active or unresolved work\./);
+  assert.match(
+    first.text(),
+    /Inspect it with .*first-task result --goal [0-9a-f-]{36}, resolve it in its coding app/,
   );
-  assert.deepEqual((await readdir(paths.versions)).sort(), ['0.1.0', '0.2.0', '0.3.0']);
+  assert.deepEqual((await readdir(paths.versions)).sort(), ['0.2.0', '0.3.0']);
   assert.equal(untouchedTables(paths), tables);
   assert.equal(goalRows(paths, goals.old.goalId), old);
   assert.ok(await exists(journal(paths, goals.old.taskId)));
 
-  // It also refuses when the work appears after the preview, under the lock.
+  // Work that appears after the preview is found again under the lock: the
+  // finished-work transaction rolls back, and versions still go.
+  await mkdir(path.join(paths.versions, '0.1.5'));
   const setStatus = status => {
     const db = new DatabaseSync(database(paths));
     db.prepare("UPDATE records SET data=json_set(data,'$.status',?) WHERE kind='goal' AND id=?").run(
@@ -491,8 +498,8 @@ test('saved work that is not idle refuses the prune and changes nothing', async 
   };
   setStatus('stopped');
   const preview = out();
-  await assert.rejects(
-    runPrune(paths, [], {
+  assert.equal(
+    await runPrune(paths, [], {
       output: preview,
       now: () => NOW,
       status: offline,
@@ -501,10 +508,16 @@ test('saved work that is not idle refuses the prune and changes nothing', async 
         return 'y';
       },
     }),
-    /prepared, active or unresolved work/,
+    true,
   );
   assert.match(preview.text(), /Finished work \(1 goal completed/);
-  assert.deepEqual((await readdir(paths.versions)).sort(), ['0.1.0', '0.2.0', '0.3.0']);
+  assert.match(preview.text(), /remove {2}0\.1\.5/);
+  assert.match(
+    preview.text(),
+    /Skipped finished work: Mosaic Beta has prepared, active or unresolved work\./,
+  );
+  assert.deepEqual((await readdir(paths.versions)).sort(), ['0.2.0', '0.3.0']);
+  assert.equal(untouchedTables(paths), tables);
   assert.equal(goalRows(paths, goals.old.goalId), old);
   assert.ok(await exists(journal(paths, goals.old.taskId)));
 });
