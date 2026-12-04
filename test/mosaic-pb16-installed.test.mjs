@@ -137,6 +137,11 @@ for (const review of ['host', 'api'])
           path.join(root, 'offline project inputs'),
           review,
           path.join(root, nextStem),
+          // The installed runtime ships no MCP SDK since R46; the simulated host
+          // client comes from this checkout's development dependency.
+          fileURLToPath(
+            new URL('../node_modules/@modelcontextprotocol/sdk/dist/esm/client/', import.meta.url),
+          ),
         ],
         {env, cwd: root, timeoutMs: 680000},
       );

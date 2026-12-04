@@ -3,7 +3,7 @@ import {constants} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {isEntry} from './entry.mjs';
-import {command, git} from '../project/process.mjs';
+import {git} from '../project/process.mjs';
 import {digest} from './contracts.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -93,7 +93,7 @@ async function files(root, prefix = '', portableSkill = false) {
   }
   return result;
 }
-export async function packageHarness({sourceRoot, destination, dependencies = false, offline = false}) {
+export async function packageHarness({sourceRoot, destination, dependencies = false}) {
   sourceRoot = path.resolve(sourceRoot);
   destination = path.resolve(destination);
   await mkdir(path.dirname(destination), {recursive: true});
@@ -153,31 +153,11 @@ export async function packageHarness({sourceRoot, destination, dependencies = fa
       );
   for (const file of ['requirements.txt', 'requirements.lock', 'deploy/deep-research.service.template'])
     await copy(path.join(sourceRoot, research, file), path.join(destination, 'runtime', research, file));
+  // The runtime needs no npm packages; the MCP SDK is a development dependency.
   if (dependencies) {
-    const result = await command(
-      [
-        'npm',
-        'ci',
-        '--omit=dev',
-        '--ignore-scripts',
-        '--bin-links=false',
-        '--no-audit',
-        '--no-fund',
-        ...(offline ? ['--offline'] : []),
-      ],
-      {cwd: path.join(destination, 'runtime')},
-    );
-    if (result.code !== 0)
-      throw Error('Pinned runtime dependency installation failed: ' + result.stderr.slice(-2000));
-    const modules = path.join(destination, 'runtime/node_modules');
-    for (const file of await files(modules)) {
-      const data = await readFile(path.join(modules, file));
-      inventory.push({
-        path: 'runtime/node_modules/' + file.split(path.sep).join('/'),
-        sha256: hash(data),
-        bytes: data.length,
-      });
-    }
+    const lock = JSON.parse(await readFile(path.join(destination, 'runtime/package-lock.json'), 'utf8'));
+    const unexpected = runtimePackages(lock);
+    if (unexpected.length) throw Error('Runtime npm dependencies are not packaged: ' + unexpected.join(', '));
   }
   const manifest = {
     schema: 1,
@@ -186,7 +166,6 @@ export async function packageHarness({sourceRoot, destination, dependencies = fa
     sourceCommit: await git(sourceRoot, 'rev-parse', 'HEAD'),
     sourceDirty: !!(await git(sourceRoot, 'status', '--porcelain')),
     nodeMajor: 24,
-    sdkVersion: '1.32.2',
     dependenciesInstalled: dependencies,
     files: inventory.sort((a, b) => a.path.localeCompare(b.path)),
   };
@@ -209,10 +188,15 @@ const verificationLimits = {
   totalBytes: 8 * 1024 ** 3,
   chunk: 65536,
 };
-const dependencyPaths = [
-  'runtime/package-lock.json',
-  'runtime/node_modules/@modelcontextprotocol/sdk/package.json',
-];
+const lockPath = 'runtime/package-lock.json',
+  sdkPath = 'runtime/node_modules/@modelcontextprotocol/sdk/package.json',
+  dependencyPaths = [lockPath, sdkPath];
+// Lockfile packages that `npm ci --omit=dev` would install. Since R46 there are
+// none: Mosaic's MCP server is in source and the SDK is a development dependency.
+export const runtimePackages = lock =>
+  Object.entries(lock?.packages ?? {})
+    .filter(([key, entry]) => key && !entry?.dev)
+    .map(([key]) => key);
 function parseVerificationJson(bytes, label) {
   try {
     return JSON.parse(bytes.toString('utf8'));
@@ -388,15 +372,18 @@ export async function verifyPackage(destination) {
   if (!sameVerificationEntry(rootInfo, await verificationDirectory(destination)))
     throw Error('Package root changed during verification');
   if (manifest.dependenciesInstalled) {
-    if (dependencyPaths.some(file => !dependencyMetadata.has(file))) {
-      const error = Error('ENOENT: Missing inventoried runtime dependency metadata');
-      error.code = 'ENOENT';
-      throw error;
-    }
-    const [lock, sdk] = dependencyPaths.map(file =>
-      parseVerificationJson(dependencyMetadata.get(file), 'dependency metadata ' + file),
-    );
-    if (sdk.version !== lock.packages['node_modules/@modelcontextprotocol/sdk'].version)
+    const metadata = file => {
+      if (!dependencyMetadata.has(file)) {
+        const error = Error('ENOENT: Missing inventoried runtime dependency metadata');
+        error.code = 'ENOENT';
+        throw error;
+      }
+      return parseVerificationJson(dependencyMetadata.get(file), 'dependency metadata ' + file);
+    };
+    // Packages built before R46 ship the SDK as their runtime dependency, and
+    // an update still verifies the installed one, so keep checking it there.
+    const pinned = metadata(lockPath).packages?.['node_modules/@modelcontextprotocol/sdk'];
+    if (pinned && !pinned.dev && metadata(sdkPath).version !== pinned.version)
       throw Error('Pinned runtime dependency mismatch');
   }
   return true;

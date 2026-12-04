@@ -17,11 +17,10 @@
     "versions": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["coordinatorNode", "checkNode", "sdk", "settingsSchemas", "databaseSchemas"],
+      "required": ["coordinatorNode", "checkNode", "settingsSchemas", "databaseSchemas"],
       "properties": {
         "coordinatorNode": {"enum": ["24.22.0", "24.22.3"]},
         "checkNode": {"enum": [null, "24.22.0", "24.22.3"]},
-        "sdk": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
         "settingsSchemas": {"type": "array", "items": {"type": "integer", "minimum": 0}},
         "databaseSchemas": {"type": "array", "items": {"type": "integer", "minimum": 0}}
       }

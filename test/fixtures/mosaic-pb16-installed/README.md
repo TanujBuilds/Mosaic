@@ -1,7 +1,9 @@
 # Installed offline composition
 
 `run.mjs` is copied outside the checkout and executed by the extracted archive's
-ordinary bundled Node. It imports only Node built-ins and the installed MCP SDK.
+ordinary bundled Node. It imports only Node built-ins and the MCP SDK client
+named on its command line. Since R46 the installed runtime ships no SDK, so the
+test passes the checkout's development copy; the product itself never loads it.
 It starts the installed beta service and stdio bridge; task, review, control and
 integration mutations use public MCP tools. Read-only SQLite inspection locates
 durable restart and supervisor-loss boundaries; it does not edit state.

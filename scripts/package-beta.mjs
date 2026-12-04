@@ -17,7 +17,7 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
 import {digest} from '../src/harness/contracts.mjs';
-import {verifyPackage} from '../src/harness/package.mjs';
+import {runtimePackages, verifyPackage} from '../src/harness/package.mjs';
 import {
   sourceClosure,
   listFiles,
@@ -235,29 +235,10 @@ async function build(opts) {
       )
         throw Error('Artifact changed after the native packaging preflight');
     }
-    await exec(
-      'npm',
-      [
-        'ci',
-        '--omit=dev',
-        '--ignore-scripts',
-        '--bin-links=false',
-        '--no-audit',
-        '--no-fund',
-        ...(opts.offline ? ['--offline'] : []),
-      ],
-      {cwd: runtime, timeout: 90000, maxBuffer: 1048576},
-    );
-    const modules = await listFiles(path.join(runtime, 'node_modules'));
-    const licenses = modules
-      .filter(file => /(?:^|\/)(?:licen[cs]e|copying|notice)(?:[._-].*)?$/i.test(file))
-      .sort();
-    if (!licenses.some(file => file.startsWith('@modelcontextprotocol/sdk/')))
-      throw Error('The pinned SDK license is missing');
-    await writeFile(
-      path.join(runtime, 'DEPENDENCY-LICENSES.txt'),
-      'License files included in node_modules\n\n' + licenses.join('\n') + '\n',
-    );
+    // Mosaic's runtime needs no npm packages: its MCP server is in source and
+    // the SDK is a development dependency, so no node_modules ship.
+    const unexpected = runtimePackages(JSON.parse(await readFile(path.join(runtime, 'package-lock.json'))));
+    if (unexpected.length) throw Error('Runtime npm dependencies are not packaged: ' + unexpected.join(', '));
     const files = [];
     for (const relative of (await listFiles(payload)).sort()) {
       const bytes = await readFile(path.join(payload, relative));

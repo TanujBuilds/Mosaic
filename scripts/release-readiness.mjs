@@ -4,7 +4,7 @@ import {lstat, realpath, open, mkdir, writeFile} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {verifyPackage, renderLaunchAgent} from '../src/harness/package.mjs';
+import {verifyPackage, renderLaunchAgent, runtimePackages} from '../src/harness/package.mjs';
 import {normalizeResearchPolicy, digest} from '../src/harness/contracts.mjs';
 import {verifyRemoteReviewEvidence} from '../src/harness/research-review.mjs';
 import {
@@ -492,7 +492,6 @@ export async function checkReadiness(options) {
       m.layout === 'shared-runtime-v1' &&
       m.sourceDirty === false &&
       m.nodeMajor === 24 &&
-      m.sdkVersion === '1.32.2' &&
       m.dependenciesInstalled === true,
     'unsupported_candidate',
   );
@@ -517,22 +516,17 @@ export async function checkReadiness(options) {
     'scripts/harness.mjs',
     'runtime/src/harness/cli.mjs',
     'runtime/package-lock.json',
-    'runtime/node_modules/@modelcontextprotocol/sdk/package.json',
     ...SKILLS.map(n => 'skills/' + n + '/SKILL.md'),
   ])
     need(
       m.files.some(f => f.path === required),
       'incomplete_package',
     );
-  const sdk = await jsonFile(
-    path.join(root, 'runtime/node_modules/@modelcontextprotocol/sdk/package.json'),
-    MAX_JSON,
-  );
+  // Since R46 the runtime needs no npm packages; the MCP SDK is development-only.
   const lock = await jsonFile(path.join(root, 'runtime/package-lock.json'), MAX_JSON);
   need(
-    sdk.version === '1.32.2' &&
-      lock.packages?.['node_modules/@modelcontextprotocol/sdk']?.version === '1.32.2',
-    'unsupported_installed_sdk',
+    runtimePackages(lock).length === 0 && !m.files.some(f => f.path.startsWith('runtime/node_modules/')),
+    'unexpected_runtime_dependencies',
   );
   try {
     await verifyPackage(root);

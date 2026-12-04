@@ -134,7 +134,7 @@ test('portable skill bundle resolves one shared runtime after relocation and exc
   for (const file of [
     'roles/reviewer.toml',
     'skills/frontier-collaborate/SKILL.md',
-    'runtime/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js',
+    'runtime/src/harness/mcp-protocol.mjs',
   ]) {
     const original = await readFile(path.join(relocated, file));
     await writeFile(path.join(relocated, file), 'tampered');
@@ -167,47 +167,52 @@ test('portable source inclusion omits adjacent secrets and fails closed when loc
       file.path,
     );
   // A failed build remains inspectable, has no valid manifest and is never reused.
+  // Since R46 the runtime has no npm packages, so a lock that needs one fails.
   const failed = path.join(root, 'failed'),
-    previous = process.env.npm_config_cache;
-  process.env.npm_config_cache = path.join(root, 'empty-cache');
-  try {
-    await assert.rejects(
-      packageHarness({sourceRoot: source, destination: failed, dependencies: true, offline: true}),
-      /Pinned runtime dependency installation failed/,
-    );
-  } finally {
-    if (previous === undefined) delete process.env.npm_config_cache;
-    else process.env.npm_config_cache = previous;
-  }
+    lock = JSON.parse(await readFile(path.join(source, 'package-lock.json'), 'utf8'));
+  delete lock.packages['node_modules/@modelcontextprotocol/sdk'].dev;
+  await writeFile(path.join(source, 'package-lock.json'), JSON.stringify(lock));
+  await assert.rejects(
+    packageHarness({sourceRoot: source, destination: failed, dependencies: true, offline: true}),
+    /Runtime npm dependencies are not packaged: node_modules\/@modelcontextprotocol\/sdk$/,
+  );
   await assert.rejects(verifyPackage(failed), /ENOENT/);
   await assert.rejects(packageHarness({sourceRoot: source, destination: failed}), /already exists/);
   await readFile(path.join(failed, 'runtime/package-lock.json'));
 });
 
-test('verification rejects missing or mismatched installed SDK and does not follow source symlinks', async t => {
+test('verification checks the SDK that pre-R46 packages ship and does not follow source symlinks', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'harness-deps-'));
   t.after(() => rm(root, {recursive: true, force: true}));
   const destination = path.join(root, 'version'),
-    manifest = await packageHarness({sourceRoot, destination});
+    manifest = await packageHarness({sourceRoot, destination, dependencies: true});
+  assert.equal(manifest.dependenciesInstalled, true);
+  assert.ok(!manifest.files.some(f => f.path.startsWith('runtime/node_modules/')));
+  assert.equal(await verifyPackage(destination), true);
+  // A package built before R46 pinned the SDK as its runtime dependency.
+  const {createHash} = await import('node:crypto'),
+    {digest} = await import('../src/harness/contracts.mjs'),
+    entry = (file, bytes) => ({
+      path: file,
+      bytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    }),
+    lockFile = 'runtime/package-lock.json',
+    lockBytes = Buffer.from(
+      JSON.stringify({packages: {'node_modules/@modelcontextprotocol/sdk': {version: '1.32.2'}}}),
+    );
+  await writeFile(path.join(destination, lockFile), lockBytes);
+  const legacy = [...manifest.files.filter(f => f.path !== lockFile), entry(lockFile, lockBytes)];
   await writeFile(
     path.join(destination, 'package-manifest.json'),
-    JSON.stringify({...manifest, dependenciesInstalled: true}),
+    JSON.stringify({...manifest, files: legacy, contentHash: digest(legacy)}),
   );
   await assert.rejects(verifyPackage(destination), /ENOENT/);
   const sdk = path.join(destination, 'runtime/node_modules/@modelcontextprotocol/sdk');
   await mkdir(sdk, {recursive: true});
   await writeFile(path.join(sdk, 'package.json'), JSON.stringify({version: '0.0.0'}));
-  const {createHash} = await import('node:crypto'),
-    {digest} = await import('../src/harness/contracts.mjs'),
-    sdkBytes = await readFile(path.join(sdk, 'package.json')),
-    files = [
-      ...manifest.files,
-      {
-        path: 'runtime/node_modules/@modelcontextprotocol/sdk/package.json',
-        bytes: sdkBytes.length,
-        sha256: createHash('sha256').update(sdkBytes).digest('hex'),
-      },
-    ];
+  const sdkBytes = await readFile(path.join(sdk, 'package.json')),
+    files = [...legacy, entry('runtime/node_modules/@modelcontextprotocol/sdk/package.json', sdkBytes)];
   await writeFile(
     path.join(destination, 'package-manifest.json'),
     JSON.stringify({...manifest, dependenciesInstalled: true, files, contentHash: digest(files)}),

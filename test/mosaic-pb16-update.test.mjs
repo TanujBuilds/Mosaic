@@ -88,6 +88,7 @@ async function payload(
     implementation = {},
     artifactRoot,
     artifactFingerprint,
+    legacySdk = false,
   } = {},
 ) {
   const directory = path.join(root, version);
@@ -96,10 +97,15 @@ async function payload(
     'runtime/src/project/check-backends/native-supervisor.c': supervisor,
     'runtime/bin/node': '#!/bin/sh\nexit 0\n',
     'runtime/src/beta/cli.mjs': '// entry\n',
+    // Versions before R46 shipped the MCP SDK; later ones list it as development-only.
     'runtime/package-lock.json': JSON.stringify({
-      packages: {'node_modules/@modelcontextprotocol/sdk': {version: '1.32.2'}},
+      packages: {
+        'node_modules/@modelcontextprotocol/sdk': {version: '1.32.2', ...(legacySdk ? {} : {dev: true})},
+      },
     }),
-    'runtime/node_modules/@modelcontextprotocol/sdk/package.json': JSON.stringify({version: '1.32.2'}),
+    ...(legacySdk
+      ? {'runtime/node_modules/@modelcontextprotocol/sdk/package.json': JSON.stringify({version: '1.32.2'})}
+      : {}),
   };
   const files = [];
   for (const source of new Set([...nativeSources, ...Object.keys(implementation)]))
@@ -144,8 +150,9 @@ async function payload(
   return directory;
 }
 test('update and compatible rollback preserve private state and every older version', async t => {
+  // The older version ships the MCP SDK as before R46; the newer one ships none.
   const f = await fixture(t),
-    a = await payload(f.root, '0.1.0-beta.161'),
+    a = await payload(f.root, '0.1.0-beta.161', {legacySdk: true}),
     b = await payload(f.root, '0.1.0-beta.162');
   await installer.install(f.paths, a, {noPath: true});
   await writeFile(f.paths.config, JSON.stringify({schema: 2, host: {id: 'cursor'}}), {mode: 0o600});

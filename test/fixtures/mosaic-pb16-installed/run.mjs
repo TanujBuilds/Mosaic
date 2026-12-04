@@ -5,8 +5,8 @@ import {cp,mkdir,readFile,writeFile,chmod,lstat,access,rename} from 'node:fs/pro
 import {setTimeout as delay} from 'node:timers/promises';
 import {installedHarness,command,successful,waitFor,verifyDemo,hash,stopOwnedCommands,beginInterruption,saveUncertainEvidence} from './harness.mjs';
 
-const [bundle,root,input,review='host',updateBundle]=process.argv.slice(2);
-assert.ok(bundle&&root&&input&&updateBundle);assert.ok(['host','api'].includes(review));
+const [bundle,root,input,review='host',updateBundle,sdkClient]=process.argv.slice(2);
+assert.ok(bundle&&root&&input&&updateBundle&&sdkClient);assert.ok(['host','api'].includes(review));
 await mkdir(root,{mode:0o700});
 const demo=await verifyDemo(input),backend='src/export.mjs',frontend='src/csv.mjs';
 const fixedBackend=await readFile(path.join(input,'project',backend),'utf8');
@@ -84,7 +84,7 @@ try{
  const malformed={...reviewer,id:'malformed-reviewer',model:'fixture-reviewer-malformed'};
  const publicProfile=profile=>{const {credentialRef,...identity}=profile;return identity;};
  const routing={version:1,rules:[{id:'backend',category:'backend',providerId:'worker-a'},{id:'frontend',category:'frontend',providerId:'worker-b'}],defaultWorkerId:'worker-a'};
- h=await installedHarness({bundle,root:path.join(root,'installed main'),profiles:[...profiles,reviewer,malformed],review,routing,credentials});harnesses.push(h);
+ h=await installedHarness({bundle,sdkClient,root:path.join(root,'installed main'),profiles:[...profiles,reviewer,malformed],review,routing,credentials});harnesses.push(h);
  assert.equal(calls.filter(call=>call.method==='POST').length,0,'Setup must not infer without opt-in');
  assert.equal(calls.length,0,'Declined setup discovery and inference must not contact workers');
  await h.start();const tools=await h.invoke('tools_list'),registry=await h.invoke('registry_list');
@@ -238,7 +238,7 @@ try{
  phase='supervisor loss across installed restart';
  // Separate disposable installation keeps unresolved native ownership intact;
  // its bounded child exits naturally, and no test writes a release receipt.
- const u=await installedHarness({bundle,root:path.join(root,'uncertain installed'),profiles:[...profiles,reviewer,malformed],review:'host',routing,credentials});harnesses.push(u);
+ const u=await installedHarness({bundle,sdkClient,root:path.join(root,'uncertain installed'),profiles:[...profiles,reviewer,malformed],review:'host',routing,credentials});harnesses.push(u);
  // Worker a was deliberately made unreachable above. The second fixture uses
  // worker b for both explicit uncertainty tasks, retaining the configured pin.
  await u.start();const uncertainRepo=path.join(root,'Uncertain project');await mkdir(path.join(uncertainRepo,'src'),{recursive:true});await mkdir(path.join(uncertainRepo,'checks'));await writeFile(path.join(uncertainRepo,'src/value.mjs'),'export const value=0;\n');await writeFile(path.join(uncertainRepo,'checks/bounded.mjs'),"import fs from 'node:fs';fs.writeFileSync('dist/ready','ready');setTimeout(()=>process.exit(0),1500);\n");
