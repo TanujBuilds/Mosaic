@@ -1,3 +1,4 @@
+// @ts-check
 import {taskDispatchInputSchema} from '../contracts.mjs';
 import {MAX_BACKLOG_ITEMS} from './contract.mjs';
 import {Backlog} from './service.mjs';

@@ -1,3 +1,4 @@
+// @ts-check
 import {normalizeProviderCapabilities} from './provider-capabilities.mjs';
 
 function field(value, limit) {

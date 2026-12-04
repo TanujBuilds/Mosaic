@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {lstat, readdir, readFile, realpath, rm} from 'node:fs/promises';
 import {entry, jsonFile, readMaintenanceDatabase, withLock} from './files.mjs';
@@ -129,7 +130,11 @@ export function formatPrunePlan(plan) {
 }
 
 /** `mosaic prune [--yes]`. */
-export async function runPrune(paths, args, {output = process.stdout, ask} = {}) {
+export async function runPrune(
+  paths,
+  args,
+  {output = process.stdout, ask} = /** @type {{output?: any, ask?: any}} */ ({}),
+) {
   if (args.some(arg => arg !== '--yes')) throw Error('Use mosaic prune [--yes]');
   const plan = await planVersionPrune(paths);
   output.write(formatPrunePlan(plan));

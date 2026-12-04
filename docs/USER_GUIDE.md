@@ -82,6 +82,8 @@ Removing a worker moves the default and planner to the next worker. Its saved ke
 3. Review the proposed scope, checks and limits. Approve in the same chat.
 4. Protected checks run, then review. Mosaic asks you before the reviewed change lands.
 
+If a worker gets stuck, your coding app tells you it is taking over, finishes the saved work under the same approved plan, and sends it through the normal review. The plan you approve says how many takeovers it allows (new drafts propose 1). When they are used up, the coding app tells you instead and can prepare a revised plan for you to approve. `mosaic scorecard` shows takeovers against that number.
+
 If you have uncommitted work and want Mosaic to start from your last commit, run `git worktree add --detach ../mosaic-clean HEAD` and open that folder in the app.
 
 Projects that use Git LFS work, with LFS files read-only. Mosaic never runs git-lfs: workers and checks see the small pointer files Git stores, and a change that edits or deletes an LFS file does not land. Change LFS files yourself. Other Git clean or smudge filters are still refused.

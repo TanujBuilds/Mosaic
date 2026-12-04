@@ -1,3 +1,4 @@
+// @ts-check
 import {stripVTControlCharacters} from 'node:util';
 import {digest} from './contracts.mjs';
 

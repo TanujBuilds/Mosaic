@@ -1,3 +1,4 @@
+// @ts-check
 import {bindNativeCheckCommands} from '../harness/draft-checks.mjs';
 
 function commandsFromInput(input) {
