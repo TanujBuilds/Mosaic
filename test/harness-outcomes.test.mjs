@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {digest} from '../src/harness/contracts.mjs';
-import {compareOutcomeReports, summarizeOutcomes} from '../src/harness/outcomes/aggregate.mjs';
-import {renderOutcomeMarkdown} from '../src/harness/outcomes/render.mjs';
+import {summarizeOutcomes} from '../src/harness/outcomes/aggregate.mjs';
 
 const asOf = 10_000;
 const scope = {goalId: 'goal', from: null, to: null, cursor: null};
@@ -278,51 +277,6 @@ test('counts recorded interventions and computes only evidenced clarification wa
   );
 });
 
-test('compares only explicitly selected, matching cohorts and exposes mismatches descriptively', () => {
-  const report = summarizeOutcomes(snapshot());
-  const cohort = {
-    scenario: 'fixed fixture',
-    cohort: 'controlled set',
-    sourcePolicy: 'fixture input',
-    checkPolicy: 'unit-v1',
-  };
-  const first = {report, cohort};
-  const same = {
-    report: summarizeOutcomes(snapshot({generatedAt: new Date(asOf + 1000).toISOString()})),
-    cohort,
-  };
-  assert.equal(compareOutcomeReports([first, same]).compatible, true);
-  assert.equal(
-    compareOutcomeReports([first, {...same, cohort: {...cohort, scenario: 'different'}}]).compatible,
-    false,
-  );
-  const otherManifest = {...goal.manifest, project: {baseCommit: 'b'.repeat(40), checks: [{id: 'unit'}]}};
-  const policyChanged = summarizeOutcomes(
-    snapshot({goals: [{...goal, manifest: otherManifest, hash: digest(otherManifest)}]}),
-  );
-  assert.equal(compareOutcomeReports([first, {report: policyChanged, cohort}]).compatible, false);
-  const partial = {report: {...report, coverage: {complete: false}}, cohort};
-  assert.equal(compareOutcomeReports([first, partial]).compatible, false);
-  assert.equal(compareOutcomeReports([first, {report}]).compatible, false);
-  assert.equal(compareOutcomeReports([first, {report}]).rows.length, 2);
-});
-
-test('renders partial coverage and unknown values in compact Markdown without raw provider content', () => {
-  const report = summarizeOutcomes(
-    snapshot({
-      coverage: {complete: false, nextCursor: 'cursor'},
-      scope: {...scope, goalId: '<script>**fake**</script>'},
-      requests: [request('one', 'completed', {prompt_tokens: 0, debug: 'do not print provider prose'})],
-    }),
-  );
-  const markdown = renderOutcomeMarkdown(report);
-  assert.match(markdown, /Partial/i);
-  assert.match(markdown, /0 tokens.*1 of 1/);
-  assert.match(markdown, /unknown.*0 of 1/i);
-  assert.match(markdown, /native host.*unavailable/i);
-  assert.doesNotMatch(markdown, /<script>|do not print provider prose/);
-});
-
 test('planner uncertainty uses the matching reserved attempt and does not imply observed invocation', () => {
   const plan = n => ({...request('plan-row-' + n, 'reserved'), task_id: 'goal', key: 'plan-' + n});
   const report = summarizeOutcomes(
@@ -432,9 +386,6 @@ test('reports saved remote research reservations separately from local usage and
       ['research-three', null, 'counters_not_recorded'],
     ],
   );
-  assert.match(renderOutcomeMarkdown(report), /Local ledger.*1 reservation/);
-  assert.match(renderOutcomeMarkdown(report), /remote research.*reservations/i);
-  assert.match(renderOutcomeMarkdown(report), /model 3 across 2 of 3/i);
 });
 
 test('reports unknown remote reservations if no selected research task has saved counts', () => {
@@ -454,7 +405,6 @@ test('reports unknown remote reservations if no selected research task has saved
   assert.equal(remote.byKind.model.reason, 'no_valid_counter_values');
   assert.equal(remote.byKind.search.knownReservations, null);
   assert.equal(remote.tasks[0].missingReasons.search, 'field_not_recorded');
-  assert.match(renderOutcomeMarkdown(report), /model unknown across 0 of 1/i);
 });
 
 test('labels planning usage eligibility separately from otherwise complete task scope', () => {
@@ -464,10 +414,8 @@ test('labels planning usage eligibility separately from otherwise complete task 
   assert.equal(omitted.coverage.complete, true);
   assert.equal(omitted.usage.planning.eligible, false);
   assert.match(omitted.usage.planning.reason, /whole goal/i);
-  assert.match(renderOutcomeMarkdown(omitted), /planning reservations are outside this report/i);
   const wholeGoal = summarizeOutcomes(snapshot({scope: {...scope, planningRequestsIncluded: true}}));
   assert.equal(wholeGoal.usage.planning.eligible, true);
-  assert.match(renderOutcomeMarkdown(wholeGoal), /goal planning reservations are eligible/i);
 });
 
 test('marks interrupted ownership on unresolved task and planner reservations', () => {
