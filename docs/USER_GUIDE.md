@@ -45,12 +45,13 @@ Example: `mosaic config set worker-limit kimi=2`.
 ## Add a worker: `mosaic worker add`
 
 ```sh
-mosaic worker add TYPE --model MODEL [--id ID] [--name NAME] [--url URL] [--no-key] [--key-stdin] [--yes]
+mosaic worker add TYPE [--model MODEL] [--id ID] [--name NAME] [--url URL] [--no-key] [--key-stdin] [--yes]
 ```
 
 Types: `kimi`, `glm`, `openrouter`, `openai`, `deepseek`, `ollama`, `lmstudio`, `custom`.
 
-- `--model` is required. It is the model name your service uses.
+- `--model` is the model name your service uses. Hosted types suggest one when you leave it out, and `--model` always overrides it. Suggestions (checked against each provider's docs on 2026-12-03, so they can age): `kimi` kimi-k3.1-pro, `openai` gpt-6.2-sol, `deepseek` deepseek-flash, `openrouter` moonshotai/kimi-k3.1-pro. `glm`, `ollama`, `lmstudio` and `custom` have none, so they need `--model`.
+- A suggested type also sets how many tasks the worker runs at once (2 hosted, 1 local) and its token limits. The preview says when a suggested model is used.
 - Hosted types ask for an API key, hidden as you type. The key goes into the macOS Keychain, not the settings file.
 - `--key-stdin` reads the key from standard input instead. Add `--yes` with it, because stdin can't also answer the prompt.
 - `ollama` and `lmstudio` point at the usual address on this Mac and need no key.
@@ -59,7 +60,7 @@ Types: `kimi`, `glm`, `openrouter`, `openai`, `deepseek`, `ollama`, `lmstudio`, 
 - `--id` and `--name` set the worker's ID and display name. The ID defaults to the type.
 - `--url` overrides the preset address.
 
-Example: `mosaic worker add kimi --model MODEL_NAME`.
+Examples: `mosaic worker add kimi`, or `mosaic worker add kimi --model MODEL_NAME`.
 
 A hosted worker receives your approved task context, so that context leaves your Mac. Mosaic says so in the preview.
 
@@ -82,6 +83,8 @@ Removing a worker moves the default and planner to the next worker. Its saved ke
 4. Protected checks run, then review. Mosaic asks you before the reviewed change lands.
 
 If you have uncommitted work and want Mosaic to start from your last commit, run `git worktree add --detach ../mosaic-clean HEAD` and open that folder in the app.
+
+Projects that use Git LFS work, with LFS files read-only. Mosaic never runs git-lfs: workers and checks see the small pointer files Git stores, and a change that edits or deletes an LFS file does not land. Change LFS files yourself. Other Git clean or smudge filters are still refused.
 
 ## Find your commit
 

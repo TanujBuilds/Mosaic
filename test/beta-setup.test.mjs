@@ -376,8 +376,8 @@ async function bridgeCoordinator(t, paths) {
       inputSchema: {type: 'object', properties: {goalId: {type: 'string'}}},
     })),
     {
-      name: 'workflow_recipe_list',
-      description: 'List workflow recipes',
+      name: 'backlog_inspect',
+      description: 'Inspect fixture backlog',
       inputSchema: {type: 'object', properties: {}},
     },
     {

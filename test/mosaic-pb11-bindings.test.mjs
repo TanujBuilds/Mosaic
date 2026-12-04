@@ -415,7 +415,7 @@ test('started tasks cannot rebind to the default from an explicitly approved pol
   assert.equal(f.c.getGoal(g.id).deadline, 1700000000000 + 8 * 3600000);
 });
 
-test('backlog and recipe submission share atomic default binding and retain their replay receipts', async t => {
+test('two backlog submissions share atomic default binding and retain their replay receipts', async t => {
   const f = await fixture(t),
     g = await f.prepare(rawGoal({project, providerPolicy: policy()}));
   await f.activate(g);
@@ -435,41 +435,27 @@ test('backlog and recipe submission share atomic default binding and retain thei
   };
   const group = await f.d.invoke('backlog_submit', backlog);
   assert.deepEqual(await f.d.invoke('backlog_submit', backlog), group);
-  const parameters = {
-    issue: 'Preserve rows',
-    context: 'Bound fixture',
-    readPaths: ['src/rows.mjs'],
-    writePaths: ['src/rows.mjs'],
-    checks: ['verify'],
+  const second = {
+    ...backlog,
+    submissionId: 'bound-second',
+    items: [
+      {
+        key: 'second',
+        dependsOnKeys: [],
+        task: {kind: 'consult', objective: 'Check the second identity', acceptance: ['Saved identity']},
+      },
+    ],
+    idempotencyKey: 'second',
   };
-  const p = await f.d.invoke('workflow_recipe_preview', {
-    goalId: g.id,
-    recipeId: 'bugfix',
-    version: 1,
-    parameters,
-  });
-  assert.equal(p.launchable, true);
-  const input = {
-    goalId: g.id,
-    recipeId: 'bugfix',
-    version: 1,
-    expectedGoalHash: g.hash,
-    definitionDigest: p.definitionDigest,
-    parameterDigest: p.parameterDigest,
-    previewDigest: p.previewDigest,
-    parameters,
-    submissionId: 'bound-recipe',
-    idempotencyKey: 'recipe',
-  };
-  const recipe = await f.d.invoke('workflow_recipe_submit', input);
-  assert.deepEqual(await f.d.invoke('workflow_recipe_submit', input), recipe);
+  const secondGroup = await f.d.invoke('backlog_submit', second);
+  assert.deepEqual(await f.d.invoke('backlog_submit', second), secondGroup);
   const tasks = f.c.store.all('task');
   assert.equal(tasks.length, 2);
   for (const bound of tasks) assert.deepEqual(bound.providerBinding, expectedBinding(g, f.profiles[0]));
   const before = counts(f.c);
   f.reopen();
   assert.deepEqual(await f.d.invoke('backlog_submit', backlog), group);
-  assert.deepEqual(await f.d.invoke('workflow_recipe_submit', input), recipe);
+  assert.deepEqual(await f.d.invoke('backlog_submit', second), secondGroup);
   assert.deepEqual(counts(f.c), before);
 });
 

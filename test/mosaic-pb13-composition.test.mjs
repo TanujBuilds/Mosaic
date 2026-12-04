@@ -9,9 +9,6 @@ import {Coordinator} from '../src/harness/coordinator.mjs';
 import {Dispatcher} from '../src/harness/tools.mjs';
 import {Registry, normalizeGoal, digest, canonical, providerBinding} from '../src/harness/contracts.mjs';
 import {ProviderRegistry} from '../src/harness/providers/registry.mjs';
-import {WorkflowRecipes} from '../src/harness/workflow-recipes/service.mjs';
-import {compileRecipe} from '../src/harness/workflow-recipes/compile.mjs';
-import {builtins} from '../src/harness/workflow-recipes/catalog.mjs';
 import {summarizeOutcomes} from '../src/harness/outcomes/aggregate.mjs';
 import {readOutcomeSnapshotFromDatabase} from '../src/harness/outcomes/snapshot.mjs';
 import {actorRows} from '../src/beta/observer.mjs';
@@ -20,7 +17,7 @@ import {runComposition} from './fixtures/mosaic-pb13/composition.mjs';
 import {command} from '../src/project/process.mjs';
 
 const project = {
-  repo: '/tmp/legacy-recipe',
+  repo: '/tmp/legacy-parts',
   baseCommit: 'a'.repeat(40),
   readPaths: ['src/'],
   writePaths: ['src/'],
@@ -52,13 +49,7 @@ const taskRouting = {
   backend: {version: 1, category: 'backend'},
   frontend: {version: 1, category: 'frontend'},
 };
-const recipe = {
-  schemaVersion: 1,
-  id: 'two-parts',
-  version: 1,
-  title: 'Two fixture parts',
-  mode: 'collaborative',
-  parameters: {},
+const parts = {
   tasks: [
     {
       key: 'backend',
@@ -77,7 +68,6 @@ const recipe = {
       permissions: {readPaths: ['src/'], writePaths: ['src/frontend.mjs'], checks: ['verify']},
     },
   ],
-  provenance: {source: 'Offline fixture', description: 'Trusted two-task composition fixture'},
 };
 const counts = c =>
   Object.fromEntries(
@@ -132,155 +122,27 @@ function fixture(t, {beta = false, routing = true, defaultWorkerId = 'worker-a'}
   };
   const draft = c.preparePortableGoal(raw, 'prepare'),
     g = c.activateGoal({goalId: draft.id, hash: draft.hash}, 'activate');
-  const d = new Dispatcher({c, config: {beta}}),
-    recipes = new WorkflowRecipes({c});
-  recipes.register(recipe);
-  const preview = () =>
-    recipes.preview({goalId: g.id, recipeId: recipe.id, version: 1, parameters: {}, taskRouting});
-  const input = p => ({
-    goalId: g.id,
-    recipeId: recipe.id,
-    version: 1,
-    parameters: {},
-    taskRouting,
-    expectedGoalHash: p.goalHash,
-    definitionDigest: p.definitionDigest,
-    parameterDigest: p.parameterDigest,
-    previewDigest: p.previewDigest,
-    submissionId: 'parts',
-  });
-  return {c, d, g, raw, recipes, preview, input, root};
+  const d = new Dispatcher({c, config: {beta}});
+  const preview = () => {
+    const current = c.getGoal(g.id);
+    return d.invoke('backlog_preview', {
+      goalId: g.id,
+      expectedGoalHash: current.hash,
+      expectedGoalVersion: current.version,
+      submissionId: 'preview',
+      items: parts.tasks.map(({key, dependsOn, ...task}) => ({
+        key,
+        dependsOnKeys: dependsOn,
+        task: {...task, routing: taskRouting[key]},
+      })),
+    });
+  };
+  return {c, d, g, raw, preview, root};
 }
 
-test('absent recipe routing preserves the exact historical built-in compilation identities', () => {
-  const registry = new Registry(),
-    manifest = normalizeGoal({
-      submissionId: 'legacy',
-      objective: 'Preserve recipe bytes',
-      acceptance: ['Checked'],
-      environment: 'fixture',
-      mode: 'collaborative',
-      project,
-    });
-  const hashes = {
-    bugfix: '79e03f59038a8aee05847dddf3ad39d58a69eb37f108edd7a03e36e9f4bd7baa',
-    feature: '010e54856cfaab0f0b38e549da42ad52a8cf6a57510e94e3a6e30dcd88f68140',
-  };
-  for (const definition of builtins.filter(x => Object.hasOwn(hashes, x.id))) {
-    const parameters = {
-      ...(definition.id === 'feature'
-        ? {brief: 'Add a value', acceptance: 'Value is checked'}
-        : {issue: 'Fix a value', context: 'Preserve inputs'}),
-      readPaths: ['src/'],
-      writePaths: ['src/value.mjs'],
-      checks: ['verify'],
-    };
-    assert.equal(
-      digest(compileRecipe({definition, parameters, goal: {manifest}, registry})),
-      hashes[definition.id],
-    );
-  }
-});
-
-test('two-task recipe previews normalized strict routes without writes and submits atomically with replay conflicts', t => {
+test('a new backlog preview cannot inherit an unrelated started task pin whose submissionId equals a local item key', async t => {
   const f = fixture(t),
-    before = counts(f.c),
-    p = f.preview();
-  assert.equal(p.launchable, true, JSON.stringify(p.diagnostics));
-  assert.deepEqual(
-    p.requirements.tasks.map(x => [x.key, x.route.binding.providerId, x.routing.category, x.route.status]),
-    [
-      ['backend', 'worker-a', 'backend', 'waiting'],
-      ['frontend', 'worker-b', 'frontend', 'waiting'],
-    ],
-  );
-  assert.deepEqual(counts(f.c), before);
-  assert.equal(p.requirements.tasks[0].route.reasonCode, 'availability_unknown');
-  const reordered = {
-    frontend: {category: 'frontend', version: 1},
-    backend: {category: 'backend', version: 1},
-  };
-  assert.deepEqual(
-    f.recipes.preview({
-      goalId: f.g.id,
-      recipeId: recipe.id,
-      version: 1,
-      parameters: {},
-      taskRouting: reordered,
-    }),
-    p,
-  );
-  const input = f.input(p),
-    run = f.recipes.submit(input, 'submit');
-  assert.equal(run.tasks.length, 2);
-  assert.deepEqual(f.recipes.submit(input, 'submit'), run);
-  assert.deepEqual(f.recipes.submit(input, 'replay'), run);
-  const restored = new WorkflowRecipes({c: f.c});
-  assert.deepEqual(restored.submit(input, 'catalog-free-replay'), run);
-  const tasks = run.tasks.map(id => f.c.getTask(id));
-  assert.deepEqual(
-    tasks.map(x => x.spec.routing.category),
-    ['backend', 'frontend'],
-  );
-  assert.deepEqual(tasks[1].spec.dependsOn, [tasks[0].id]);
-  assert.equal(tasks[0].providerBinding, undefined);
-  const changed = {...input, taskRouting: {...taskRouting, frontend: {version: 1, category: 'backend'}}};
-  assert.throws(() => f.recipes.submit(changed, 'changed'), /conflict/i);
-  assert.equal(f.c.registry.workflows.size, 0);
-});
-
-test('recipe map is optional in public tools and cannot add tasks or permission fields', async t => {
-  const f = fixture(t),
-    parameters = {
-      issue: 'Fix a value',
-      readPaths: ['src/'],
-      writePaths: ['src/backend.mjs'],
-      checks: ['verify'],
-    };
-  const base = {goalId: f.g.id, recipeId: 'bugfix', version: 1, parameters};
-  const ordinary = await f.d.invoke('workflow_recipe_preview', base);
-  assert.equal(ordinary.launchable, true);
-  const mapped = await f.d.invoke('workflow_recipe_preview', {
-    ...base,
-    taskRouting: {fix: {version: 1, category: 'backend'}},
-  });
-  assert.equal(mapped.requirements.tasks[0].route.binding.providerId, 'worker-a');
-  for (const map of [
-    {outside: {version: 1}},
-    {fix: {version: 1, permissions: {writePaths: ['/']}}},
-    {fix: {version: 1, category: 'unknown'}},
-  ]) {
-    await assert.rejects(
-      f.d.invoke('workflow_recipe_preview', {...base, taskRouting: map}),
-      /task|routing|field|categor/i,
-    );
-  }
-  const before = counts(f.c),
-    bad = f.recipes.preview({
-      goalId: f.g.id,
-      recipeId: recipe.id,
-      version: 1,
-      parameters: {},
-      taskRouting: {...taskRouting, frontend: {version: 1, preferredProviderId: 'outside'}},
-    });
-  assert.equal(bad.launchable, false);
-  assert.throws(
-    () =>
-      f.recipes.submit(
-        {
-          ...f.input(bad),
-          taskRouting: {...taskRouting, frontend: {version: 1, preferredProviderId: 'outside'}},
-        },
-        'bad',
-      ),
-    /approved|routing/i,
-  );
-  assert.deepEqual(counts(f.c), before);
-});
-
-test('a new recipe preview cannot inherit an unrelated started task pin whose submissionId equals a local recipe key', t => {
-  const f = fixture(t),
-    {key, ...spec} = recipe.tasks[0],
+    {key, ...spec} = parts.tasks[0],
     saved = f.c.submitTask(
       {goalId: f.g.id, ...spec, submissionId: key, routing: taskRouting.backend},
       'unrelated-task',
@@ -318,13 +180,13 @@ test('a new recipe preview cannot inherit an unrelated started task pin whose su
           },
         },
       },
-      'new-recipe-preference',
+      'new-preference',
     );
-  goals.activateRevision({revisionId: revision.id, hash: revision.hash}, 'new-recipe-active');
+  goals.activateRevision({revisionId: revision.id, hash: revision.hash}, 'new-active');
   goals.rebind({taskId: task.id}, 'old-task-keeps-pin');
   const before = counts(f.c),
-    p = f.preview();
-  assert.equal(p.requirements.tasks[0].route.binding.providerId, 'worker-b');
+    p = await f.preview();
+  assert.equal(p.routes[0].route.binding.providerId, 'worker-b');
   assert.equal(f.c.getTask(task.id).providerBinding.providerId, 'worker-a');
   assert.deepEqual(counts(f.c), before);
 });
@@ -342,7 +204,7 @@ test('workflow registration normalizes routing and preserves legacy definition b
     id: 'routed',
     version: 1,
     mode: 'collaborative',
-    tasks: recipe.tasks.map(x => ({...x, routing: taskRouting[x.key]})),
+    tasks: parts.tasks.map(x => ({...x, routing: taskRouting[x.key]})),
   };
   const registered = f.c.registry.registerWorkflow(definition);
   assert.equal(registered.tasks[0].routing.minContextTokens, null);
@@ -382,7 +244,7 @@ test('backlog preview and saved wait projection distinguish proposed route from 
       expectedGoalHash: f.g.hash,
       expectedGoalVersion: f.g.version,
       submissionId: 'backlog',
-      items: recipe.tasks.map(({key, dependsOn, ...task}) => ({
+      items: parts.tasks.map(({key, dependsOn, ...task}) => ({
         key,
         dependsOnKeys: dependsOn,
         task: {...task, routing: taskRouting[key]},

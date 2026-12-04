@@ -1,5 +1,10 @@
 import {executionHolds} from '../execution-ownership.mjs';
-import {finalizedTaskSetMatches, readRetirementReview, retiredNativeScope} from '../retired-native.mjs';
+import {
+  finalizedTaskSetMatches,
+  readRetirementReview,
+  retiredNativeScope,
+  snapshotTasksOf,
+} from '../retired-native.mjs';
 import {realpathSync, lstatSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {digest} from '../contracts.mjs';
@@ -41,6 +46,22 @@ export const sharedBaseJournalId = (goal, generation) =>
     ...(generation ? {generation} : {}),
   });
 
+// Look up tasks by ID instead of decoding every task (R30). A cached lookup
+// returns what a full scan's find() would: the task's goalId, or undefined.
+function taskGoalLookup(c, all = null) {
+  const cache = new Map();
+  const task = id => {
+    if (all) return all.find(t => t.id === id) ?? null;
+    if (typeof id !== 'string') return null;
+    if (!cache.has(id)) cache.set(id, c.store.maybe('task', id));
+    return cache.get(id);
+  };
+  const lookup = id => task(id)?.goalId;
+  lookup.task = task;
+  lookup.exists = id => task(id) !== null;
+  return lookup;
+}
+
 // This proves absence of executable/project ownership, never releases a request
 // or changes the old approval. Drafts may lack physical baseline ownership, but
 // remain prepared capacity policy unless the caller explicitly opts in here.
@@ -57,10 +78,12 @@ export function inertUnstartedGoal(c, goal, {allowDraft = false} = {}) {
     goal.integrationPending
   )
     return false;
-  const tasks = c.store.all('task'),
-    goals = c.store.all('goal');
+  // Rows Mosaic did not write itself get the old full scan (see taskRowsTrusted).
+  const all = c.store.taskRowsTrusted() ? null : c.store.all('task'),
+    goals = c.store.all('goal'),
+    taskGoal = taskGoalLookup(c, all);
   if (
-    tasks.some(t => t.goalId === goal.id) ||
+    (all ? all.some(t => t.goalId === goal.id) : c.store.tasksForGoal(goal.id).length > 0) ||
     c.store.db.prepare("SELECT 1 FROM submissions WHERE kind='task' AND scope=?").get(goal.id)
   )
     return false;
@@ -78,10 +101,10 @@ export function inertUnstartedGoal(c, goal, {allowDraft = false} = {}) {
     c.store.all('overnight_preflight_history').some(r => r.goalId === goal.id)
   )
     return false;
-  const ownerOf = input => input?.goalId ?? tasks.find(t => t.id === input?.taskId)?.goalId;
+  const ownerOf = input => input?.goalId ?? taskGoal(input?.taskId);
   for (const kind of ['operation', 'effect'])
     for (const record of c.store.all(kind)) {
-      const owner = record.goalId ?? ownerOf(record.input) ?? tasks.find(t => t.id === record.taskId)?.goalId,
+      const owner = record.goalId ?? ownerOf(record.input) ?? taskGoal(record.taskId),
         unknown = !owner || !goals.some(g => g.id === owner);
       if (
         (owner === goal.id && record.name === 'overnight_preflight') ||
@@ -91,7 +114,7 @@ export function inertUnstartedGoal(c, goal, {allowDraft = false} = {}) {
     }
   for (const row of c.store.db.prepare('SELECT task_id,kind,status,data FROM requests').all()) {
     const own = row.task_id === goal.id,
-      foreign = goals.some(g => g.id === row.task_id) || tasks.some(t => t.id === row.task_id);
+      foreign = goals.some(g => g.id === row.task_id) || taskGoal.exists(row.task_id);
     if (!own && foreign) continue;
     const data = requestData(row.data),
       known =
@@ -256,7 +279,7 @@ function requestData(raw) {
     return null;
   }
 }
-function requestResource(data, row, approvals, tasks) {
+function requestResource(data, row, approvals, taskGoal) {
   if (!data) return null;
   const binding = data.providerBinding ?? data.reviewerBinding,
     hasBinding = Object.hasOwn(data, 'providerBinding') || Object.hasOwn(data, 'reviewerBinding');
@@ -277,8 +300,7 @@ function requestResource(data, row, approvals, tasks) {
   // its exact policy within the request owner's current/history records first;
   // another goal containing that profile is not evidence of this receipt's limit.
   const goalId =
-    tasks.find(t => t.id === row.task_id)?.goalId ??
-    (approvals.some(g => (g.goalId ?? g.id) === row.task_id) ? row.task_id : null);
+    taskGoal(row.task_id) ?? (approvals.some(g => (g.goalId ?? g.id) === row.task_id) ? row.task_id : null);
   const sources = goalId ? approvals.filter(g => (g.goalId ?? g.id) === goalId) : approvals;
   const matches = p =>
     hasBinding
@@ -339,10 +361,40 @@ function requestResource(data, row, approvals, tasks) {
     return null;
   return resource;
 }
+// The snapshot reads only the tasks scheduling can depend on (R30): unfinished
+// tasks, finished tasks that may still hold a writer, task rows with escaped
+// NUL, and each goal's integration owner. Per-goal lists (all statuses) load on
+// demand through tasksOf(), and hasTask() checks IDs. Reading `tasks` loads
+// every task, after which every view answers from that list, as the old full
+// scan did. If any task row was not written by Mosaic itself, the snapshot
+// starts from that full list (see Store.taskRowsTrusted).
 export function capacitySnapshot(c) {
   const goals = c.store.all('goal'),
-    tasks = c.store.all('task'),
     approvals = [...goals, ...c.store.all('goal_history')];
+  // One object per task within a snapshot, whichever read loaded it.
+  const known = new Map();
+  const intern = task => {
+    const seen = known.get(task.id);
+    if (seen) return seen;
+    known.set(task.id, task);
+    return task;
+  };
+  let all = c.store.taskRowsTrusted() ? null : c.store.all('task');
+  const taskGoal = all ? taskGoalLookup(c, all) : taskGoalLookup(c);
+  if (!all) {
+    c.store.unfinishedTasks().forEach(intern);
+    c.store.finishedWriterTaskCandidates().forEach(intern);
+    for (const g of goals) {
+      const owner = taskGoal.task(g.integrationOwner);
+      if (owner) intern(owner);
+    }
+  }
+  const byGoal = new Map();
+  const tasksOf = goalId => {
+    if (all) return all.filter(task => task.goalId === goalId);
+    if (!byGoal.has(goalId)) byGoal.set(goalId, c.store.tasksForGoal(goalId).map(intern));
+    return byGoal.get(goalId);
+  };
   const requests = c.store.db
     .prepare(
       "SELECT * FROM requests WHERE kind IN ('model','apiReview','codexReview') AND (" + heldRequest + ')',
@@ -350,19 +402,36 @@ export function capacitySnapshot(c) {
     .all()
     .map(row => {
       const data = requestData(row.data);
-      return {...data, ...row, resource: requestResource(data, row, approvals, tasks)};
+      return {...data, ...row, resource: requestResource(data, row, approvals, taskGoal)};
     });
-  return {
+  // Resolve request owners now, so later reads see the state at snapshot time.
+  for (const request of requests) taskGoal.task(request.task_id);
+  const snapshot = {
     readRetirementReview: (goal, id) => readRetirementReview(c, goal, id),
     executionOwners: executionHolds(c),
     serviceLimit: serviceCapacity(c),
     autonomousParallelBusy: c.autonomousParallelBusy === true,
-    activeTasks: tasks.filter(holdsTaskSlot),
-    tasks,
+    activeTasks: (all ?? [...known.values()]).filter(holdsTaskSlot),
+    // Every task this snapshot has read. Write-scope checks need only the
+    // unfinished and still-writing ones; any extra task is judged the same way.
+    get scopeTasks() {
+      return all ?? [...known.values()];
+    },
+    tasksOf,
+    hasTask: id => (all ? all.some(task => task.id === id) : taskGoal.exists(id)),
     goals,
     planning: c.store.all('planning').filter(holdsPlanningSlot),
     requests,
   };
+  // Assigning snapshot.tasks (tests model a changed store this way) also makes
+  // every view answer from that list.
+  Object.defineProperty(snapshot, 'tasks', {
+    get: () => (all ??= c.store.all('task').map(intern)),
+    set: value => {
+      all = value;
+    },
+  });
+  return snapshot;
 }
 export function canClaim({task, goal, route, snapshot}) {
   const active = snapshot.activeTasks,
@@ -446,11 +515,13 @@ export function writeScopeWait({task, goal, snapshot}) {
         (project.repo !== goal.manifest.project.repo && canonicalRepository(project.repo) !== repo)
       )
         continue;
-      const tasks = snapshot.tasks.filter(other => other.goalId === prior.id);
+      const tasks = snapshotTasksOf(snapshot, prior.id);
       if (!finalizedTaskSetMatches(prior, tasks)) return blocked;
       verifiedPartialGoals.add(prior.id);
     }
-    for (const other of snapshot.tasks) {
+    // scopeTasks holds every task this loop can return `blocked` for; any other
+    // task is finished, not writing, and skipped below.
+    for (const other of snapshot.scopeTasks ?? snapshot.tasks) {
       const otherGoal = snapshot.goals.find(g => g.id === other.goalId),
         writer =
           other.native?.writerActive ||

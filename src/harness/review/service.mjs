@@ -2,7 +2,7 @@ import {
   assertInferenceCapacity,
   inferenceWait,
   CapacityWaitError,
-  capacitySnapshot,
+  serviceCapacity,
 } from '../scheduling/capacity.mjs';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -472,7 +472,7 @@ export class ReviewService {
   async runApi(input, key) {
     const {signal, ...data} = input;
     identifier(key, 'idempotencyKey');
-    if (!this.#runs.has(key) && this.#runs.size >= capacitySnapshot(this.c).serviceLimit)
+    if (!this.#runs.has(key) && this.#runs.size >= serviceCapacity(this.c))
       return {waiting: true, reasonCode: 'review_runner_capacity'};
     if (this.#runs.has(key)) {
       const running = this.#runs.get(key);
