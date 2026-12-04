@@ -14,12 +14,13 @@ Use Node24 from the reviewed checkout and a new destination:
 node src/harness/package.mjs --source-root /ABS/REVIEWED_CHECKOUT --destination /ABS/NEW_VERSION --dependencies --offline
 ```
 
-The exact lockfile and `npm ci --omit=dev --ignore-scripts --bin-links=false` pin
-runtime dependencies. `--offline` requires the local cache; cache/dependency
-failure leaves an inspectable failed candidate without a valid manifest. Select a
-new directory after correcting the cause; no build overwrites a previous version.
-A package without `--dependencies` needs its locked dependencies before operation;
-it is not a ready-to-run installation.
+Since R46 (December 3, 2026) the runtime needs no npm packages: the MCP server is
+in source and the SDK is a development dependency. `--dependencies` copies the
+exact lockfile and refuses to build if it declares any runtime package; it runs
+no npm install, so `--offline` no longer matters here. A refused build leaves an
+inspectable failed candidate without a valid manifest. Select a new directory
+after correcting the cause; no build overwrites a previous version. Builds before
+R46 ran `npm ci --omit=dev --ignore-scripts --bin-links=false` to install the SDK.
 
 ```text
 VERSION/
@@ -29,7 +30,7 @@ VERSION/
     frontier-collaborate/   (thin entry + MCP metadata)
     frontier-deepseek-only/ (thin entry + MCP metadata)
     frontier-codex-only/    (thin entry + MCP metadata)
-  runtime/                 (one standalone source + locked node_modules)
+  runtime/                 (one standalone source; no npm packages since R46)
   package-manifest.json
 ```
 
@@ -44,8 +45,8 @@ available. Do not copy a runtime into each focused skill.
 `package-manifest.json` records source commit/dirty state, layout, four skill
 names and SHA256/size of reviewed skill data, source and installed dependency
 files. `contentHash` hashes that inventory. `verifyPackage()` rejects changed
-files, unlisted files/directories, duplicate/traversing paths and every symlink, and checks the installed
-SDK against the lock. Checksums detect modification against the saved manifest;
+files, unlisted files/directories, duplicate/traversing paths and every symlink. For packages built
+before R46, which ship the MCP SDK, it also checks the installed SDK against the lock. Checksums detect modification against the saved manifest;
 they are not a signature authenticating an untrusted replacement manifest.
 Keep a trusted source/package hash receipt outside the package. Role/skill/runtime
 tampering and dependency absence are tested.

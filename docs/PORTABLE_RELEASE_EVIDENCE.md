@@ -65,7 +65,8 @@ The archive must match the candidate digest and canonical `ustar-gzip-v1`
 inventory: ordered unique safe paths, only regular files/directories, declared
 sizes and modes, zero owner/group/timestamps, canonical headers/padding and an
 exact member set. The inventory digest, canonical content hash, checksum list,
-runtime source closure, required runtime inputs, SDK version and supported native
+runtime source closure, required runtime inputs, the absence of runtime npm
+packages (since R46; earlier candidates bound an SDK version) and supported native
 metadata must agree. Build inputs, verification references and corresponding
 packaged source/license/docs/provenance bytes are bound to the checkout.
 The complete packaged runtime source path list must equal the bounded closure
