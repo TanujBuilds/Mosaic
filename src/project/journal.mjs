@@ -1,3 +1,4 @@
+// @ts-check
 import {mkdir, open, readFile, writeFile, rename, unlink, truncate} from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';

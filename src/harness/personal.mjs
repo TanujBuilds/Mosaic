@@ -1,3 +1,4 @@
+// @ts-check
 import {lstat, readFile} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import path from 'node:path';
@@ -34,7 +35,7 @@ export function mergeOnboarding(existing, template) {
   return existing.slice(0, old.starts[0]) + fresh + existing.slice(old.ends[0] + end.length);
 }
 async function runLocal(command, args, input) {
-  await new Promise((resolve, reject) => {
+  await new Promise((/** @type {(value?: unknown) => void} */ resolve, reject) => {
     const child = spawn(command, args, {stdio: ['pipe', 'ignore', 'ignore'], shell: false});
     child.once('error', reject);
     child.once('exit', code => (code === 0 ? resolve() : reject(Error('Local helper failed'))));

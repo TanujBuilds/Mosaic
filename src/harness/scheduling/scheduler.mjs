@@ -1,3 +1,4 @@
+// @ts-check
 // The existing priority propagation remains authoritative. Stable sequence order
 // ensures contenders with equal priority have deterministic admission.
 export function orderedCandidates(c, tasks) {

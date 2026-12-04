@@ -1,3 +1,4 @@
+// @ts-check
 import {workerEndpoint} from '../harness/worker-profile.mjs';
 
 export const hostedWorkerPresets = [
@@ -35,7 +36,12 @@ export async function askWorkerEndpoint(ask, output, prompt, {retry = false} = {
   }
 }
 
-export async function selectHostedWorkerEndpoint(ask, output, prompt, {choose, retry = false} = {}) {
+export async function selectHostedWorkerEndpoint(
+  ask,
+  output,
+  prompt,
+  {choose, retry = false} = /** @type {{choose?: any, retry?: boolean}} */ ({}),
+) {
   let input;
   if (choose) {
     const options = hostedWorkerPresets.map(({displayName}, index) => ({

@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {jsonFile, localDirectory} from './files.mjs';
 import {OBSERVER_TOOLS} from '../harness/observer.mjs';

@@ -129,6 +129,15 @@ export function buildScorecard(snapshot) {
         outcomes.get(task.id),
       ),
     );
+  // Takeovers against the approved limit (R25), for goals whose plan sets one.
+  const goalOf = new Map(jobs.map(job => [job.id, job.goalId]));
+  const takeoverLimits = (Array.isArray(snapshot.goals) ? snapshot.goals : [])
+    .filter(goal => Number.isInteger(goal?.manifest?.limits?.takeovers))
+    .map(goal => ({
+      goalId: goal.id,
+      used: events.filter(e => e.type === 'task.taken_over' && goalOf.get(e.task_id) === goal.id).length,
+      allowed: goal.manifest.limits.takeovers,
+    }));
   const sum = (pick, key) => {
     const values = jobs.map(pick).filter(v => v[key] !== null);
     return values.length ? values.reduce((total, v) => total + v[key], 0) : null;
@@ -140,6 +149,7 @@ export function buildScorecard(snapshot) {
       jobs: jobs.length,
       landed: jobs.filter(j => j.landed).length,
       takenOver: jobs.filter(j => j.takenOver).length,
+      takeoverLimits,
       checksPassedFirstTry: rate(jobs, j => j.firstTry.checksPassed),
       reviewAcceptedFirstTry: rate(jobs, j => j.firstTry.reviewAccepted),
       fixRounds: jobs.reduce((total, j) => total + j.fixRounds, 0),
@@ -176,8 +186,13 @@ export function renderScorecard(card) {
   const lines = [
     'Mosaic job scorecard',
     `${t.jobs} job${t.jobs === 1 ? '' : 's'} · ${t.landed} landed${t.takenOver ? ` · ${t.takenOver} taken over by your coding app` : ''} · checks passed first try ${t.checksPassedFirstTry.yes}/${t.checksPassedFirstTry.of} · review accepted first try ${t.reviewAcceptedFirstTry.yes}/${t.reviewAcceptedFirstTry.of} · ${t.fixRounds} fix round${t.fixRounds === 1 ? '' : 's'}`,
-    '',
   ];
+  for (const limit of t.takeoverLimits ?? [])
+    lines.push(
+      `Takeovers ${limit.used} of ${limit.allowed} allowed` +
+        (t.takeoverLimits.length > 1 ? ` in goal ${limit.goalId}` : ''),
+    );
+  lines.push('');
   for (const job of card.jobs) {
     lines.push(`${job.objective ?? job.id} [${job.id}]`);
     lines.push(

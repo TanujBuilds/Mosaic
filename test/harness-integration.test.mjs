@@ -10,7 +10,7 @@ import {Integration} from '../src/harness/integration.mjs';
 import {Goals} from '../src/harness/goals.mjs';
 import {spawn} from 'node:child_process';
 
-async function fixture(t, mode = 'collaborative') {
+async function fixture(t, mode = 'collaborative', extra = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'harness-integrate-')),
     repo = path.join(root, 'repo');
   await mkdir(path.join(repo, 'src'), {recursive: true});
@@ -48,6 +48,7 @@ async function fixture(t, mode = 'collaborative') {
         writePaths: ['src/'],
         checks: [{id: 'verify', argv: [process.execPath, 'checks/verify.mjs']}],
       },
+      ...extra,
     },
     'p',
   );
@@ -206,6 +207,37 @@ test('takeover preserves partial worker tree and counters; Codex edits integrati
   assert.equal(done.attempts, 1);
   assert.equal(done.spent.model, 1);
   assert.match(await readFile(path.join(done.native.workerWorktree, 'src/answer.mjs'), 'utf8'), /answer=7/);
+});
+test('the approved takeover limit is enforced and counted (R25)', async t => {
+  const {takeoversLeft, takeoversUsed} = await import('../src/harness/takeovers.mjs');
+  const none = await fixture(t, 'collaborative', {limits: {takeovers: 0}}),
+    stuck = none.c.submitTask({goalId: none.g.id, ...task, limits: {attempts: 1}}, 's');
+  await new Worker({...none, provider: provider(7)}).drain();
+  assert.equal(none.c.getTask(stuck.id).status, 'blocked');
+  await assert.rejects(
+    none.integration.takeover({taskId: stuck.id, reason: 'Finish it'}, 'takeover'),
+    /The approved plan allows 0 takeovers for this goal/,
+  );
+  assert.equal(none.c.getTask(stuck.id).status, 'blocked', 'a refused takeover changes nothing');
+  assert.equal(takeoversUsed(none.c.store, none.g.id), 0);
+
+  const one = await fixture(t, 'collaborative', {limits: {takeovers: 1}}),
+    a = one.c.submitTask({goalId: one.g.id, ...task, limits: {attempts: 1}}, 's');
+  await new Worker({...one, provider: provider(7)}).drain();
+  const goal = () => one.c.store.get('goal', one.g.id);
+  assert.equal(goal().manifest.limits.takeovers, 1);
+  assert.equal(takeoversLeft(one.c.store, goal()), 1);
+  await one.integration.takeover({taskId: a.id, reason: 'Finish the remaining correction'}, 'takeover');
+  assert.equal(takeoversUsed(one.c.store, one.g.id), 1);
+  assert.equal(takeoversLeft(one.c.store, goal()), 0);
+
+  // A plan approved before the limit existed has no limit.
+  const old = await fixture(t);
+  assert.equal(Object.hasOwn(old.c.store.get('goal', old.g.id).manifest.limits, 'takeovers'), false);
+  assert.equal(takeoversLeft(old.c.store, old.c.store.get('goal', old.g.id)), Infinity);
+});
+test('a takeover limit outside 0–10 is refused', async t => {
+  await assert.rejects(fixture(t, 'collaborative', {limits: {takeovers: 11}}), /takeovers/);
 });
 test('Codex-only finalization rejects protected check edits', async t => {
   const f = await fixture(t, 'codex_only'),

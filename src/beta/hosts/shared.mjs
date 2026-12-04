@@ -70,6 +70,10 @@ function ioContract(io) {
     );
   return io;
 }
+/**
+ * @typedef {{id: string, displayName: string, relativeConfig: string[], cliCommand?: string, cliArgs?: (launcher: string) => string[], entryType?: boolean, documentation: string, connectionHelp: {locate: string, refresh: string}}} HostAdapterOptions
+ * @param {HostAdapterOptions} options
+ */
 export function createHostAdapter({
   id,
   displayName,

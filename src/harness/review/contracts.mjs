@@ -1,3 +1,4 @@
+// @ts-check
 import {keys, text, integer, digest} from '../contracts.mjs';
 import {profileIdentity} from '../providers/contracts.mjs';
 import {relativePath, secretPath, matches} from '../../project/contracts.mjs';
@@ -60,7 +61,10 @@ function findingLocation(path, scopes, explicitLine) {
   }
   return {file, line, column};
 }
-export function normalizeVerdict(raw, {writePaths, readPaths} = {}) {
+export function normalizeVerdict(
+  raw,
+  {writePaths, readPaths} = /** @type {{writePaths?: any, readPaths?: any}} */ ({}),
+) {
   keys(raw, ['decision', 'feedback', 'findings'], 'review verdict');
   if (!['accept', 'revise'].includes(raw.decision)) throw Error('Invalid review decision');
   text(raw.feedback, 'review feedback', 16384);

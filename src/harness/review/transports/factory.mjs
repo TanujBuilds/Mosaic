@@ -1,3 +1,4 @@
+// @ts-check
 import {OpenAIChatReviewer} from './openai-chat.mjs';
 import {OpenAIResponsesReviewer} from './openai-responses.mjs';
 import {AnthropicMessagesReviewer} from './anthropic-messages.mjs';
