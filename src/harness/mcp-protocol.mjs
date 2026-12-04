@@ -1,3 +1,4 @@
+// @ts-check
 // A small stdio MCP server: newline-delimited JSON-RPC 2.0 on stdin/stdout.
 // It replaces the server half of @modelcontextprotocol/sdk 1.32.2 for what
 // Mosaic uses: initialize, ping, tools/list, tools/call, client cancellation
@@ -167,7 +168,15 @@ export class McpStdioServer {
   #inputEnded = false;
   #closed = false;
   #client = {};
+  /** @type {((error: Error) => void) | undefined} Like the SDK's Protocol.onerror. */
+  onerror;
+  /** @type {(() => void) | undefined} Like the SDK's Protocol.onclose. */
+  onclose;
 
+  /**
+   * @param {{name: string, version: string}} serverInfo
+   * @param {{capabilities?: object, instructions?: string, requestTimeoutMs?: number}} [options]
+   */
   constructor(serverInfo, {capabilities = {}, instructions, requestTimeoutMs} = {}) {
     this.#info = serverInfo;
     this.#options = {capabilities, instructions, timeout: requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MSEC};
@@ -281,8 +290,8 @@ export class McpStdioServer {
   #send(message) {
     return new Promise((resolve, reject) => {
       if (this.#closed) return reject(Error('Not connected'));
-      if (this.#output.write(JSON.stringify(message) + '\n')) resolve();
-      else this.#output.once('drain', resolve);
+      if (this.#output.write(JSON.stringify(message) + '\n')) resolve(undefined);
+      else this.#output.once('drain', () => resolve(undefined));
     });
   }
 
