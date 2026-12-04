@@ -101,15 +101,23 @@ const next = /-beta\.\d+$/.test(publicPin.version)
   ? publicPin.version.replace(/\d+$/, n => String(Number(n) + 1))
   : publicPin.version.replace(/\d+$/, n => `${Number(n) + 1}-beta.1`);
 const pack = path.join(dir, 'pack');
-const update = path.join(pack, `mosaic-beta-${next}-darwin-arm64.tar.gz`);
-if (!existsSync(update)) {
-  step(`building this checkout as ${next}`);
+// A second, newer build of this checkout. Storage version 2 means a rollback to
+// a published release that knows only database version 1 is refused, so the
+// installed proof needs two builds that share the database version for its
+// compatible update and rollback.
+const second = next.replace(/\d+$/, n => String(Number(n) + 1));
+const archiveFor = version => path.join(pack, `mosaic-beta-${version}-darwin-arm64.tar.gz`);
+const update = archiveFor(next),
+  secondUpdate = archiveFor(second);
+for (const version of [next, second]) {
+  if (existsSync(archiveFor(version))) continue;
+  step(`building this checkout as ${version}`);
   run(
     process.execPath,
     [
       'scripts/package-beta.mjs',
       '--version',
-      next,
+      version,
       '--output',
       pack,
       '--offline',
@@ -163,6 +171,7 @@ const env = {
   MOSAIC_THREE_WORKER_NATIVE_SHA256: sha(manifest),
   MOSAIC_INSTALLED_ARCHIVE: archive,
   MOSAIC_INSTALLED_UPDATE_ARCHIVE: update,
+  MOSAIC_INSTALLED_SECOND_UPDATE_ARCHIVE: secondUpdate,
   MOSAIC_INSTALLED_DEMO_ARCHIVE: demo,
   MOSAIC_INSTALLED_ROOT_PARENT: folder('installed-roots'),
   MOSAIC_FEASIBILITY_TEST_PARENT: folder('feasibility'),

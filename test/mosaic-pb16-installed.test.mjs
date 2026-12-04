@@ -10,9 +10,10 @@ import {fileURLToPath} from 'node:url';
 const required = process.env.MOSAIC_REQUIRE_INSTALLED === '1';
 const archive = process.env.MOSAIC_INSTALLED_ARCHIVE;
 const updateArchive = process.env.MOSAIC_INSTALLED_UPDATE_ARCHIVE;
+const secondUpdateArchive = process.env.MOSAIC_INSTALLED_SECOND_UPDATE_ARCHIVE;
 const demo = process.env.MOSAIC_INSTALLED_DEMO_ARCHIVE;
 const retainedParent = process.env.MOSAIC_INSTALLED_ROOT_PARENT;
-const available = Boolean(archive && updateArchive && demo);
+const available = Boolean(archive && updateArchive && secondUpdateArchive && demo);
 const fixture = fileURLToPath(new URL('./fixtures/mosaic-pb16-installed/', import.meta.url));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 async function command(argv, {env, cwd, timeoutMs = 60000} = {}) {
@@ -57,6 +58,10 @@ test('required installed native/browser proof has explicit release and offline p
     assert.ok(
       updateArchive,
       'MOSAIC_INSTALLED_UPDATE_ARCHIVE must name a distinct compatible release version',
+    );
+    assert.ok(
+      secondUpdateArchive,
+      'MOSAIC_INSTALLED_SECOND_UPDATE_ARCHIVE must name a newer build of the same database version',
     );
     assert.ok(
       demo,
@@ -117,6 +122,12 @@ for (const review of ['host', 'api'])
       assert.equal(nextList.code, 0, nextList.stderr);
       const nextStem = nextList.stdout.split('\n').find(Boolean).split('/')[0];
       assert.notEqual(nextStem, stem, 'Update proof needs a distinct version');
+      const second = await command(['/usr/bin/tar', '-xzf', secondUpdateArchive, '-C', root], {env});
+      assert.equal(second.code, 0, second.stderr);
+      const secondList = await command(['/usr/bin/tar', '-tzf', secondUpdateArchive], {env});
+      assert.equal(secondList.code, 0, secondList.stderr);
+      const secondStem = secondList.stdout.split('\n').find(Boolean).split('/')[0];
+      assert.ok(![stem, nextStem].includes(secondStem), 'The second update needs its own version');
       await mkdir(path.join(root, 'offline project inputs'), {mode: 0o700});
       const inputs = await command(
         ['/usr/bin/tar', '-xzf', demo, '-C', path.join(root, 'offline project inputs')],
@@ -137,6 +148,7 @@ for (const review of ['host', 'api'])
           path.join(root, 'offline project inputs'),
           review,
           path.join(root, nextStem),
+          path.join(root, secondStem),
         ],
         {env, cwd: root, timeoutMs: 680000},
       );
@@ -144,6 +156,7 @@ for (const review of ['host', 'api'])
         ...result,
         archiveSha256: sha(await readFile(archive)),
         updateArchiveSha256: sha(await readFile(updateArchive)),
+        secondUpdateArchiveSha256: sha(await readFile(secondUpdateArchive)),
         demoSha256: sha(await readFile(demo)),
       });
       for (const name of ['failure', 'interruption', 'cleanup']) {

@@ -147,6 +147,7 @@ export async function requiredProblems({env, platform, arch, root = process.cwd(
     'MOSAIC_THREE_WORKER_NATIVE_MANIFEST',
     'MOSAIC_INSTALLED_ARCHIVE',
     'MOSAIC_INSTALLED_UPDATE_ARCHIVE',
+    'MOSAIC_INSTALLED_SECOND_UPDATE_ARCHIVE',
     'MOSAIC_INSTALLED_DEMO_ARCHIVE',
   ])
     await input(key, env[key]);
