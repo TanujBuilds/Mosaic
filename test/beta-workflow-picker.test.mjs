@@ -134,6 +134,7 @@ test('a connected project chat discovers the entry point and gets one text choic
   const chosen = await choose({mode: 'codex_only'});
   assert.equal(chosen.mode, 'codex_only');
   assert.match(chosen.next, /src\/ for an approved directory and src\/file\.mjs for one file/);
+  assert.doesNotMatch(chosen.next, /propose a plan/, 'an app-only goal has no worker to split for');
   for (const guidance of [client.getInstructions(), chosen.next]) {
     assert.match(guidance, /owner chooses a specific commit/);
     assert.match(guidance, /clean linked Git worktree/);
@@ -426,4 +427,7 @@ test('chat instructions route status, commits and usage questions to existing to
   assert.match(pickerInstructions, /frontier model, are taking over with the same approved plan/);
   assert.match(pickerInstructions, /task_takeover with layout candidate_v1/);
   assert.match(pickerInstructions, /Never land it without review/);
+  // R33: propose a split the owner approves once, and never resubmit its tasks.
+  assert.match(pickerInstructions, /propose a plan in the draft: 2–3 pieces/);
+  assert.match(pickerInstructions, /Activation creates the planned tasks; do not submit them again/);
 });

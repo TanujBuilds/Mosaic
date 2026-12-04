@@ -7,10 +7,14 @@ import {mkdir, mkdtemp, realpath, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {Coordinator} from '../src/harness/coordinator.mjs';
+import {Dispatcher} from '../src/harness/tools.mjs';
 import {Goals} from '../src/harness/goals.mjs';
 import {ProviderRegistry} from '../src/harness/providers/registry.mjs';
 import {MAX_BACKLOG_ITEMS, Registry, digest, normalizeGoal} from '../src/harness/contracts.mjs';
 import {prepareAssignment} from '../src/harness/assignment-intake.mjs';
+import {assignmentSummary, splitLines} from '../src/harness/assignment-summary.mjs';
+import {ownerInbox} from '../src/harness/owner-inbox.mjs';
+import {runOwnerAction} from '../src/beta/owner-actions.mjs';
 import {profile} from './fixtures/mosaic-pb13/public-fixture.mjs';
 
 const profiles = [profile('a', 'http://127.0.0.1:9/v1'), profile('b', 'http://127.0.0.1:10/v1')];
@@ -332,6 +336,15 @@ test('assignment_prepare lists every plan problem with its field, then saves a v
   const prepared = await prepareAssignment(c, manifest({version: 1, pieces: pieces()}), 'good');
   assert.equal(prepared.status, 'prepared', JSON.stringify(prepared.issues));
   assert.deepEqual(c.store.get('goal', prepared.goalId).manifest.plan, {version: 1, pieces: pieces()});
+  assert.deepEqual(
+    prepared.summary.plan.pieces.map(({key, worker, writePaths}) => [key, worker, writePaths]),
+    [
+      ['api', 'Worker b', ['src/api/']],
+      ['ui', 'your coding app', ['src/ui/']],
+      ['tests', 'Worker a', ['test/']],
+    ],
+  );
+  assert.match(prepared.summary.next, /Activation creates one task per piece/);
   assert.equal(c.store.all('task').length, 0, 'preparing a split creates no task');
 });
 
@@ -454,5 +467,48 @@ test('a failed piece fails the whole activation and leaves no task', async t => 
   // The same approval activates cleanly once the fault is gone.
   c.submitTask = submit;
   c.activateGoal({goalId: draft.id, hash: draft.hash}, 'activate');
+  assert.equal(c.store.tasksForGoal(draft.id).length, 3);
+});
+
+test('the owner sees the split before approving it', async t => {
+  const {c} = await coordinator(t, {beta: true});
+  const draft = c.prepareGoal(planned(c.providerRegistry), 'prepare');
+  const summary = assignmentSummary(draft.manifest);
+  assert.deepEqual(splitLines(summary.plan), [
+    'Split you approve with this goal (3 pieces):',
+    '  1. api: Add the export endpoint · worker: Worker b · files: src/api/',
+    '  2. ui: Show the export button · worker: your coding app · files: src/ui/ · after api',
+    '  3. tests: Cover the export · worker: Worker a · files: test/',
+  ]);
+  assert.equal(Object.hasOwn(assignmentSummary(normalizeGoal(plain, new Registry())), 'plan'), false);
+  assert.deepEqual(splitLines(undefined), []);
+
+  const [item] = ownerInbox(c).items;
+  assert.equal(item.action, 'activate');
+  assert.equal(
+    item.detail,
+    'Review the prepared goal, scope, limits and its split: api (Worker b), ui (your coding app), tests (Worker a).',
+  );
+
+  // mosaic act shows the split lines right before asking, then activates it.
+  const d = new Dispatcher({c, config: {beta: true}});
+  const output = {
+    isTTY: true,
+    text: '',
+    write(value) {
+      this.text += value;
+    },
+  };
+  await runOwnerAction({}, [item.id], {
+    input: {isTTY: true},
+    output,
+    invoke: (name, input) => d.invoke(name, input),
+    ask: async () => 'yes',
+  });
+  assert.match(
+    output.text,
+    /Split you approve with this goal \(3 pieces\):\n {2}1\. api: Add the export endpoint · worker: Worker b · files: src\/api\/\n/,
+  );
+  assert.equal(c.store.get('goal', draft.id).status, 'active');
   assert.equal(c.store.tasksForGoal(draft.id).length, 3);
 });

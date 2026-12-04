@@ -8,6 +8,7 @@ import {
 import {stripVTControlCharacters} from 'node:util';
 import {digest, identifier} from './contracts.mjs';
 import {takeoversLeft} from './takeovers.mjs';
+import {planSummary} from './assignment-summary.mjs';
 
 export function terminalText(value) {
   return stripVTControlCharacters(typeof value === 'object' ? '' : String(value ?? '')).replace(
@@ -256,15 +257,21 @@ function readInbox(c, records, goalId, actor, subjectId, itemId) {
 
 function renderInboxItem(c, goal, task) {
   if (!task) {
-    if (goal.status === 'draft')
+    if (goal.status === 'draft') {
+      const plan = planSummary(goal.manifest);
       return inboxItem(
         'approval',
         goal,
         null,
-        'Review the prepared goal, scope and limits.',
+        plan
+          ? 'Review the prepared goal, scope, limits and its split: ' +
+              plan.pieces.map(piece => `${piece.key} (${piece.worker})`).join(', ') +
+              '.'
+          : 'Review the prepared goal, scope and limits.',
         'activate',
         goal.hash,
       );
+    }
     if (!hasControlIdentity(goal))
       return inboxItem('control', goal, null, 'Saved resume information is unavailable.');
     return inboxItem(
