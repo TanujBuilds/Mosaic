@@ -297,15 +297,17 @@ Added in source on December 3, 2026 (roadmap R28). The coordinator database
   exists from an earlier interrupted attempt, it is kept as it is. The
   migration runs in one transaction: if it fails or is interrupted, the
   database stays at version 1 and the next start tries again. The backup stays
-  until you remove it.
+  until `mosaic prune` removes it, which it does only when no kept installed
+  version needs it to roll back.
 - **Older versions refuse it.** An installed version from before this change
   lists database versions 0 and 1 only. Rolling back to it is blocked with
   "Incompatible database schema 2. Keep the newer version". Keep the newer
   version. Restoring the backup instead would discard everything recorded
   since the migration.
 - **Disk space comes back later.** The migration does not run `VACUUM`, so the
-  file does not shrink; SQLite reuses the freed pages for new data. Reclaiming
-  the space is left to pruning (roadmap R29).
+  file does not shrink; SQLite reuses the freed pages for new data. With the
+  coordinator stopped, `mosaic prune` runs `VACUUM` and reports the file size
+  before and after (roadmap R29).
 
 `mosaic uninstall` removes only unchanged owned host/launcher/PATH bindings.
 It preserves custom/unrelated entries, private settings, credentials, installed
