@@ -1013,14 +1013,12 @@ export class Dispatcher {
         );
         continue;
       }
-      const command = this.c.store.db
-        .prepare('SELECT hash,result FROM commands WHERE key=?')
-        .get(operation.key);
+      const command = this.c.store.savedCommand(operation.key);
       if (
         !allowed.has(operation.name) ||
         !command ||
         command.hash !== digest({op: 'operation.launch', name: operation.name, input: operation.input}) ||
-        JSON.parse(command.result).id !== operation.id
+        command.result.id !== operation.id
       )
         throw Error('Saved operation authority could not be verified');
       if (operation.name === 'overnight_preflight') {

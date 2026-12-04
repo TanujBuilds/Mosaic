@@ -127,9 +127,12 @@ test('R04 missing state is pending without creation; unsafe paths reject', async
 test('R05 schema, bounded rows and malformed JSON reject before trust', async t => {
   const f = await acceptedFixture(t),
     db = f.c.store.db;
-  db.exec('PRAGMA user_version=2');
+  db.exec('PRAGMA user_version=3');
   await assert.rejects(reader(f.args));
+  // A version 1 database (not yet migrated) is still readable.
   db.exec('PRAGMA user_version=1');
+  await reader(f.args);
+  db.exec('PRAGMA user_version=2');
   const old = f.c.store.get('task', f.task.id);
   for (const data of ['{', '"' + 'a'.repeat(1024 * 1024) + '"']) {
     db.prepare('UPDATE records SET data=? WHERE kind=? AND id=?').run(data, 'task', f.task.id);

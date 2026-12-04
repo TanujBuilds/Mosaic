@@ -424,7 +424,7 @@ export class Integration {
       );
     const run = (async () => {
       const operation = this.c.store
-        .all('operation')
+        .allWithoutResults('operation')
         .find(row => row.key === key || 'effect-' + row.key === key);
       const result = await this.executionContext.run(
         {operationKey: key, ...(operation ? {operationId: operation.id} : {})},

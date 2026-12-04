@@ -747,11 +747,8 @@ export class Coordinator {
     }
   }
   prepareGoal(raw, key, {legacy = false, portable = false} = {}) {
-    const saved =
-      typeof key === 'string'
-        ? this.store.db.prepare('SELECT hash,result FROM commands WHERE key=?').get(key)
-        : null;
-    const previous = saved ? JSON.parse(saved.result) : null;
+    const saved = typeof key === 'string' ? this.store.savedCommand(key) : null;
+    const previous = saved ? saved.result : null;
     if (saved) {
       const approved = previous?.manifest;
       if (
@@ -946,10 +943,7 @@ export class Coordinator {
         ),
         1000,
       ),
-      operations: this.store
-        .all('operation')
-        .slice(-30)
-        .map(({result, ...r}) => r),
+      operations: this.store.allWithoutResults('operation').slice(-30),
       registry: this.registry.snapshot(),
     };
   }
