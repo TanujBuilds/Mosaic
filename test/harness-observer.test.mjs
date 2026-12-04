@@ -564,7 +564,7 @@ test('opening a saved database adds an indexed last-event seek that includes mod
       .join(' ');
     assert.match(activityPlan, /SEARCH events USING INDEX events_task_activity .*task_id=\?/);
     assert.equal(store.db.prepare(nonOutput).get('saved-task').at, 990);
-    assert.equal(store.db.prepare('PRAGMA user_version').get().user_version, 1);
+    assert.equal(store.db.prepare('PRAGMA user_version').get().user_version, 2);
   } finally {
     store.close();
   }

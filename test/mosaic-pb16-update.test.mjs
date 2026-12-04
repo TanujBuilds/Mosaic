@@ -261,6 +261,22 @@ test('rollback refuses incompatible live settings/database rather than restore o
     /database.*schema|incompatible.*database/i,
   );
 });
+test('rollback to a build without storage version 2 refuses a migrated database', async t => {
+  const f = await fixture(t),
+    a = await payload(f.root, '0.1.0-beta.161', {database: [0, 1]}),
+    b = await payload(f.root, '0.1.0-beta.162');
+  await installer.install(f.paths, a, {noPath: true});
+  await installer.install(f.paths, b, {noPath: true});
+  // The current Store creates and migrates databases at version 2.
+  new Coordinator({root: f.paths.state}).close();
+  const launcher = await readFile(f.paths.launcher);
+  await assert.rejects(
+    installer.rollbackVersion(f.paths, '0.1.0-beta.161'),
+    /Incompatible database schema 2\. Keep the newer version/,
+  );
+  assert.deepEqual(await readFile(f.paths.launcher), launcher);
+  assert.equal(JSON.parse(await readFile(f.paths.installation)).version, '0.1.0-beta.162');
+});
 for (const phase of ['transaction-prepared', 'version-staged', 'launcher-switched', 'receipt-switched'])
   test('durable recovery after SIGKILL at ' + phase, async t => {
     const f = await fixture(t),

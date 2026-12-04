@@ -63,10 +63,10 @@ function reviewDisclosure(policy, evidence, deletedPaths) {
 }
 const commandReplay = (c, key, input) => {
   identifier(key, 'idempotencyKey');
-  const saved = c.store.db.prepare('SELECT hash,result FROM commands WHERE key=?').get(key);
+  const saved = c.store.savedCommand(key);
   if (!saved) return null;
   if (saved.hash !== digest(input)) throw Error('Idempotency key conflict');
-  return {result: JSON.parse(saved.result)};
+  return {result: saved.result};
 };
 function policyFor(c, t, {allowReviewed = false} = {}) {
   const g = c.store.get('goal', t.goalId);

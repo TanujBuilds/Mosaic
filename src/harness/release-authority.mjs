@@ -90,7 +90,12 @@ export async function readResearchAuthority({stateRoot, taskId, receipt, policy,
     db = new DatabaseSync(selected.database, {readOnly: true});
     db.exec('PRAGMA busy_timeout=1000; BEGIN');
     transaction = true;
-    need(db.prepare('PRAGMA user_version').get().user_version === 1, 'unsupported_authority_schema');
+    // Version 2 changed only operation and effect results; this reads tasks,
+    // goals, goal history and reviewers, which are the same in both versions.
+    need(
+      [1, 2].includes(db.prepare('PRAGMA user_version').get().user_version),
+      'unsupported_authority_schema',
+    );
     need(
       db.prepare("SELECT type FROM sqlite_schema WHERE name='records'").get()?.type === 'table',
       'unsupported_authority_table',
