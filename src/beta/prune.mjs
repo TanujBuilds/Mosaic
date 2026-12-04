@@ -1,5 +1,6 @@
 import path from 'node:path';
 import {lstat, readdir, readFile, realpath, rm} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {inflateRawSync} from 'node:zlib';
 import {entry, jsonFile, readMaintenanceDatabase, withLock} from './files.mjs';
 
@@ -47,9 +48,47 @@ async function configTexts(paths) {
   return texts;
 }
 
-/** Folders (as text) that saved state names. Each needle ends with a separator. */
-function referencedIn(texts, databaseHits, needles) {
-  return needles.some(needle => texts.some(text => text.includes(needle)) || databaseHits(needle));
+const damaged = () =>
+  Error('A saved result in the Mosaic Beta state database is damaged. Nothing was removed.');
+
+// The verified text of one `blobs` row, checked the way Store reads it: the
+// inflated bytes must have the saved length and sha256. Raw deflate carries no
+// checksum of its own, so damaged bytes can inflate to different text.
+function blobText({hash, size, data}) {
+  let bytes = null;
+  try {
+    if (Number.isSafeInteger(size) && size >= 0)
+      bytes = size ? inflateRawSync(data, {maxOutputLength: size}) : inflateRawSync(data);
+  } catch {}
+  if (!bytes || bytes.length !== size || createHash('sha256').update(bytes).digest('hex') !== hash)
+    throw damaged();
+  return bytes.toString('utf8');
+}
+
+/** The needles (folder paths as text) that saved coordinator state names. */
+function namedInDatabase(database, needles) {
+  const hits = new Set();
+  if (!needles.length) return hits;
+  readMaintenanceDatabase(database, db => {
+    const tables = new Set(
+      db
+        .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
+        .all()
+        .map(row => row.name),
+    );
+    for (const table of ['records', 'requests', 'events'].filter(name => tables.has(name))) {
+      const find = db.prepare(`SELECT 1 FROM ${table} WHERE instr(data, ?) > 0 LIMIT 1`);
+      for (const needle of needles) if (!hits.has(needle) && find.get(needle)) hits.add(needle);
+    }
+    // Storage version 2 keeps large saved replies compressed in `blobs`, out of
+    // reach of instr(). Verify and search each one, one row at a time.
+    if (tables.has('blobs'))
+      for (const row of db.prepare('SELECT hash,size,data FROM blobs').iterate()) {
+        const text = blobText(row);
+        for (const needle of needles) if (text.includes(needle)) hits.add(needle);
+      }
+  });
+  return hits;
 }
 
 /** What `mosaic prune` would keep and remove. Reads only. */
@@ -79,51 +118,22 @@ export async function planVersionPrune(paths) {
   } catch {}
   const texts = await configTexts(paths);
   const database = path.join(paths.state, 'harness.sqlite3');
-  const hasDatabase = Boolean(await entry(database));
-  // Storage version 2 keeps large saved replies compressed in `blobs`, out of
-  // reach of instr(). Read them once per plan and search their text too.
-  let blobTexts = null;
-  const databaseHits = needle =>
-    hasDatabase &&
-    readMaintenanceDatabase(database, db => {
-      const tables = new Set(
-        db
-          .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
-          .all()
-          .map(row => row.name),
-      );
-      if (
-        ['records', 'requests', 'events'].some(
-          table =>
-            tables.has(table) &&
-            db.prepare(`SELECT 1 FROM ${table} WHERE instr(data, ?) > 0 LIMIT 1`).get(needle),
-        )
-      )
-        return true;
-      if (!tables.has('blobs')) return false;
-      blobTexts ??= db
-        .prepare('SELECT data FROM blobs')
-        .all()
-        .map(row => {
-          try {
-            return inflateRawSync(row.data).toString('utf8');
-          } catch {
-            throw Error('A saved result in the Mosaic Beta state database is damaged. Nothing was removed.');
-          }
-        });
-      return blobTexts.some(text => text.includes(needle));
-    });
   const rollback = versions.filter(v => v !== current).at(-1) ?? null;
+  const needlesFor = version => roots.map(root => path.join(root, version) + path.sep);
+  const candidates = versions.filter(version => version !== current && version !== rollback);
+  const inSettings = version => needlesFor(version).some(needle => texts.some(text => text.includes(needle)));
+  const hits = (await entry(database))
+    ? namedInDatabase(database, candidates.filter(version => !inSettings(version)).flatMap(needlesFor))
+    : new Set();
   const keep = [],
     remove = [];
   for (const version of versions) {
-    const needles = roots.map(root => path.join(root, version) + path.sep);
     const reason =
       version === current
         ? 'in use'
         : version === rollback
           ? 'kept for mosaic rollback'
-          : referencedIn(texts, databaseHits, needles)
+          : inSettings(version) || needlesFor(version).some(needle => hits.has(needle))
             ? 'named by saved settings or work'
             : null;
     if (reason) keep.push({version, reason});

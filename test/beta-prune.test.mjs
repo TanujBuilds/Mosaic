@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
+import {deflateRawSync} from 'node:zlib';
 import {mkdtemp, mkdir, writeFile, readdir, rm} from 'node:fs/promises';
 import {locations, privateDirectories} from '../src/beta/files.mjs';
 import {compareVersions, formatPrunePlan, planVersionPrune, runPrune} from '../src/beta/prune.mjs';
@@ -112,6 +113,31 @@ test('a version named only inside a saved result stored as a blob stays', async 
   db.exec("UPDATE blobs SET data=x'00ff'");
   db.close();
   await assert.rejects(planVersionPrune(paths), /saved result .* is damaged\. Nothing was removed/);
+  assert.deepEqual(await names(paths), ['0.1.0-beta.1', '0.1.0-beta.2', '0.1.0-beta.3']);
+});
+
+test('a saved result whose bytes still inflate but fail their checks blocks pruning', async t => {
+  const paths = await fixture(t, ['0.1.0-beta.1', '0.1.0-beta.2', '0.1.0-beta.3'], '0.1.0-beta.3');
+  const runtime = path.join(paths.versions, '0.1.0-beta.1', 'runtime', 'node');
+  const store = new Store(paths.state);
+  try {
+    store.put('operation', {
+      id: 'op-1',
+      status: 'completed',
+      result: {nativeRuntime: runtime, log: 'x'.repeat(blobMinBytes)},
+    });
+  } finally {
+    store.close();
+  }
+  const db = new DatabaseSync(path.join(paths.state, 'harness.sqlite3'));
+  const {hash, size} = db.prepare('SELECT hash,size FROM blobs').get();
+  // Same length, valid deflate, different text: without the sha256 check the
+  // version path would silently disappear and beta.1 would be removed.
+  const swap = Buffer.alloc(size, 'y');
+  db.prepare('UPDATE blobs SET data=? WHERE hash=?').run(deflateRawSync(swap), hash);
+  db.close();
+  await assert.rejects(planVersionPrune(paths), /saved result .* is damaged\. Nothing was removed/);
+  await assert.rejects(runPrune(paths, ['--yes'], {output: out()}), /damaged/);
   assert.deepEqual(await names(paths), ['0.1.0-beta.1', '0.1.0-beta.2', '0.1.0-beta.3']);
 });
 
