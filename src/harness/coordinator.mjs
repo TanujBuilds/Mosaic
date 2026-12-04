@@ -36,6 +36,7 @@ import {Learning} from './learning.mjs';
 import {workerProfile as normalizeWorkerProfile} from './worker-profile.mjs';
 import {recordFailedGate} from './repair-progress.mjs';
 import {matches} from '../project/contracts.mjs';
+import {activatePlan} from './approved-split.mjs';
 import {
   assertRoutingApproval,
   assertRoutePin,
@@ -866,6 +867,9 @@ export class Coordinator {
         g.deadline ??= g.activatedAt + g.manifest.limits.hours * 3600000;
         this.store.put('goal', g);
         this.emit('goal.activated', g.id, null, {hash: g.hash, version: g.version});
+        // The approved split (R33) becomes its tasks in this same transaction:
+        // if any piece fails, the goal stays a draft and no task exists.
+        if (g.manifest.plan) activatePlan(this, g);
       }
       return g;
     });
