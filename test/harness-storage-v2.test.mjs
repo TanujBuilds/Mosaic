@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {lstatSync, mkdtempSync, readdirSync, rmSync, statSync} from 'node:fs';
+import {lstatSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -251,6 +251,7 @@ test('a migration that fails or is killed before commit leaves a valid version 1
     assert.equal(now.blobsTable, false);
   };
 
+  let backupIdentity = null;
   for (const step of ['backup', 'commit']) {
     assert.throws(
       () =>
@@ -262,6 +263,10 @@ test('a migration that fails or is killed before commit leaves a valid version 1
       new RegExp('Simulated migration failure at ' + step),
     );
     assertUntouched();
+    // A retry on unchanged data keeps the first attempt's backup file.
+    const info = statSync(backupFile(dir));
+    backupIdentity ??= `${info.ino}:${info.mtimeMs}`;
+    assert.equal(`${info.ino}:${info.mtimeMs}`, backupIdentity);
   }
 
   // A hard kill after every row is rewritten, just before COMMIT.
@@ -276,9 +281,8 @@ test('a migration that fails or is killed before commit leaves a valid version 1
   assert.equal(child.signal, 'SIGKILL', child.stderr);
   assertUntouched();
 
-  // The backup from the first attempt is kept, not rewritten. A row added
-  // between attempts (for example by a rolled-back older build) is in the
-  // live database but not in that earlier backup.
+  // A row added between attempts (for example by an older build after a
+  // rollback) makes the earlier backup stale, so the next attempt replaces it.
   const backupBefore = rawRows(backupFile(dir));
   assert.deepEqual(backupBefore.records, original.records);
   const db = new DatabaseSync(databaseFile(dir));
@@ -302,11 +306,98 @@ test('a migration that fails or is killed before commit leaves a valid version 1
   } finally {
     store.close();
   }
-  assert.deepEqual(rawRows(backupFile(dir)).records, original.records);
+  const refreshed = rawRows(backupFile(dir));
+  assert.equal(refreshed.version, 1);
+  assert.deepEqual(
+    refreshed.records.filter(row => row.id !== 'op-later'),
+    original.records,
+  );
+  assert.ok(refreshed.records.some(row => row.id === 'op-later'));
+  assert.equal(statSync(backupFile(dir)).mode & 0o777, 0o600);
   assert.deepEqual(
     readdirSync(dir).filter(name => name.includes('.partial')),
     [],
   );
+});
+
+test('the upgrade waits while a coordinator still holds the database', t => {
+  const dir = stateRoot(t);
+  writeV1Database(dir, realisticState());
+  const original = rawRows(databaseFile(dir));
+  const setLease = lease => {
+    const db = new DatabaseSync(databaseFile(dir));
+    db.prepare("INSERT OR REPLACE INTO records(kind,id,data) VALUES('lease','coordinator',?)").run(
+      typeof lease === 'string' ? lease : canonical(lease),
+    );
+    db.close();
+  };
+  // A live process other than this one: the parent of the test runner.
+  for (const lease of [
+    {id: 'coordinator', token: 't', generation: 'g', pid: process.ppid, host: os.hostname(), at: 1},
+    {id: 'coordinator', token: 't', generation: 'g', pid: 1, host: 'some-other-host', at: 1},
+    'not json',
+  ]) {
+    setLease(lease);
+    assert.throws(() => new Store(dir), /coordinator may still be running/);
+    const now = rawRows(databaseFile(dir));
+    assert.equal(now.version, 1);
+    assert.equal(now.blobsTable, false);
+    assert.equal(lstatSync(backupFile(dir), {throwIfNoEntry: false}), undefined);
+  }
+  // A lease left by a coordinator that has exited does not block the upgrade.
+  const exited = spawnSync(process.execPath, ['-e', 'console.log(process.pid)'], {encoding: 'utf8'});
+  setLease({
+    id: 'coordinator',
+    token: 't',
+    generation: 'g',
+    pid: Number(exited.stdout.trim()),
+    host: os.hostname(),
+    at: 1,
+  });
+  const store = new Store(dir);
+  try {
+    assert.equal(store.db.prepare('PRAGMA user_version').get().user_version, schemaVersion);
+    for (const row of original.records) sameBytes(store.get(row.kind, row.id), row.data);
+  } finally {
+    store.close();
+  }
+});
+
+test('the upgrade refuses to start without enough free disk space', t => {
+  const dir = stateRoot(t);
+  writeV1Database(dir, realisticState());
+  const original = rawRows(databaseFile(dir));
+  assert.throws(
+    () => new Store(dir, {freeBytes: () => 1024}),
+    /needs about \d+ MB of free disk space, and 1 MB is free\. .*Nothing was changed\./,
+  );
+  const now = rawRows(databaseFile(dir));
+  assert.equal(now.version, 1);
+  assert.deepEqual(now.records, original.records);
+  assert.equal(lstatSync(backupFile(dir), {throwIfNoEntry: false}), undefined);
+  new Store(dir, {freeBytes: () => Number.MAX_SAFE_INTEGER}).close();
+  assert.equal(rawRows(databaseFile(dir)).version, schemaVersion);
+});
+
+test('old temporary backup files are removed and new ones are private', t => {
+  const dir = stateRoot(t);
+  writeV1Database(dir, realisticState());
+  const stale = path.join(dir, 'harness.sqlite3.v1-backup.0000.partial'),
+    staleJournal = stale + '-journal',
+    recent = path.join(dir, 'harness.sqlite3.v1-backup.1111.partial');
+  for (const file of [stale, staleJournal, recent]) writeFileSync(file, 'partial copy');
+  const old = new Date(Date.now() - 60 * 60 * 1000);
+  utimesSync(stale, old, old);
+  utimesSync(staleJournal, old, old);
+  new Store(dir).close();
+  // A recent one may belong to another process migrating right now.
+  assert.deepEqual(
+    readdirSync(dir)
+      .filter(name => name.includes('.partial'))
+      .sort(),
+    [path.basename(recent)],
+  );
+  assert.equal(statSync(backupFile(dir)).mode & 0o777, 0o600);
 });
 
 test('a new database is created at version 2 and round-trips large results', t => {
@@ -562,6 +653,9 @@ test('scans that never need a saved reply skip it and never touch blobs', t => {
   );
   assert.ok(light.every(row => !Object.hasOwn(row, 'result') && !Object.hasOwn(row, 'resultBlob')));
   assert.deepEqual(store.allWithoutResults('effect'), [{id: 'effect-1', status: 'completed'}]);
+  // Saving a record read this way would drop its reply, so put() refuses it.
+  assert.throws(() => store.put('operation', light[0]), /read without its saved reply/);
+  assert.equal(store.get('operation', 'op-big').result.id, 'light-task');
   // A damaged blob breaks full reads but not the light scan used on scheduling paths.
   store.db.prepare('DELETE FROM blobs').run();
   assert.throws(() => store.all('operation'), /missing from the harness database/);

@@ -1,5 +1,18 @@
 import {DatabaseSync} from 'node:sqlite';
-import {mkdirSync, chmodSync, closeSync, fsyncSync, linkSync, lstatSync, openSync, rmSync} from 'node:fs';
+import {
+  mkdirSync,
+  chmodSync,
+  closeSync,
+  fsyncSync,
+  linkSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statfsSync,
+} from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {deflateRawSync, inflateRawSync} from 'node:zlib';
@@ -24,6 +37,54 @@ const canonicalOrNull = value => {
     return null;
   }
 };
+
+// Marks objects returned by allWithoutResults(); put() refuses them.
+const readWithoutResult = Symbol('readWithoutResult');
+const megabytes = bytes => `${Math.ceil(bytes / 1024 / 1024)} MB`;
+const diskFreeBytes = dir => {
+  const info = statfsSync(dir);
+  return Number(info.bavail) * Number(info.bsize);
+};
+// A cheap summary of a database that changes when rows are added, removed or
+// resized. It tells a backup from an interrupted attempt (same data) apart
+// from one taken before an older build changed the database again.
+const fingerprintQueries = {
+  records: 'SELECT count(*) AS n,max(rowid) AS m,total(length(data)) AS s FROM records',
+  events: 'SELECT count(*) AS n,max(seq) AS m,total(length(data)) AS s FROM events',
+  commands: 'SELECT count(*) AS n,max(rowid) AS m,total(length(result)) AS s FROM commands',
+  requests: 'SELECT count(*) AS n,max(rowid) AS m,total(length(data)) AS s FROM requests',
+  submissions: 'SELECT count(*) AS n,max(rowid) AS m,0 AS s FROM submissions',
+};
+function databaseFingerprint(db) {
+  const tables = new Set(
+    db
+      .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
+      .all()
+      .map(row => row.name),
+  );
+  return JSON.stringify(
+    Object.entries(fingerprintQueries).map(([table, sql]) =>
+      tables.has(table) ? Object.values(db.prepare(sql).get()) : null,
+    ),
+  );
+}
+function readOnly(file, read) {
+  const db = new DatabaseSync(file, {readOnly: true});
+  try {
+    return read(db);
+  } finally {
+    db.close();
+  }
+}
+// An unreadable backup never matches, so it is replaced.
+const backupFingerprint = file => {
+  try {
+    return readOnly(file, databaseFingerprint);
+  } catch {
+    return null;
+  }
+};
+const fileVersion = file => readOnly(file, db => db.prepare('PRAGMA user_version').get().user_version);
 
 export const taskEventLookupId = '+task_id';
 export const taskGoalId = "CASE WHEN json_valid(data) THEN json_extract(data,'$.goalId') END";
@@ -92,7 +153,7 @@ const schema = `CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NULL,id TEXT NO
 export class Store {
   // `migrationStep` is for tests only: it is called with 'backup' and 'commit'
   // during a version 1 migration, so a test can fail or kill it at that point.
-  constructor(root, {migrationStep} = {}) {
+  constructor(root, {migrationStep, freeBytes = diskFreeBytes} = {}) {
     this.root = path.resolve(root);
     mkdirSync(this.root, {recursive: true, mode: 0o700});
     const file = path.join(this.root, 'harness.sqlite3');
@@ -113,7 +174,7 @@ export class Store {
       // Version 0 with tables predates the version marker; treat it as version 1.
       // A new, empty database is created directly at the current version.
       if (version === 1 || (version === 0 && this.db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()))
-        this.#migrateFromV1(file, version, migrationStep);
+        this.#migrateFromV1(file, version, migrationStep, freeBytes);
       this.db.exec(`${schema}\nPRAGMA user_version=${schemaVersion};`);
     } catch (error) {
       this.db.close();
@@ -147,16 +208,36 @@ export class Store {
   // Version 1 to 2. Until the transaction commits, the file stays a valid
   // version 1 database, so an interrupted or failed attempt is retried on the
   // next open. The file does not shrink here; pruning reclaims space later.
-  #migrateFromV1(file, from, step) {
-    // A consistent copy of the database as found, written once. A copy left by
-    // an earlier interrupted attempt is kept and never overwritten. The copy is
-    // written under a temporary name and linked into place only when complete.
+  #migrateFromV1(file, from, step, freeBytes) {
+    // An older coordinator still running on this file would keep reading it as
+    // version 1 after the upgrade, so it must be stopped first.
+    this.#assertNoLiveCoordinator();
+    // A consistent copy of the database as found. A copy left by an earlier
+    // interrupted attempt is kept while the database still matches it, and
+    // replaced once the database has changed since (for example after an older
+    // build ran on a restored copy). The copy is written under a temporary,
+    // private name and moved into place only when complete.
     const backup = file + '.v1-backup';
-    if (!lstatSync(backup, {throwIfNoEntry: false})) {
+    this.#removeStalePartials(path.basename(backup));
+    const existing = lstatSync(backup, {throwIfNoEntry: false});
+    const fresh = !existing || backupFingerprint(backup) !== databaseFingerprint(this.db);
+    const bytes = name => lstatSync(name, {throwIfNoEntry: false})?.size ?? 0;
+    const size = bytes(file) + bytes(file + '-wal');
+    // The copy, plus room for the rewrite's write-ahead log.
+    const needed = (fresh ? size : 0) + Math.ceil(size / 2) + 16 * 1024 * 1024;
+    const free = freeBytes(this.root);
+    if (free < needed)
+      throw Error(
+        `Upgrading the Mosaic database needs about ${megabytes(needed)} of free disk space, ` +
+          `and ${megabytes(free)} is free. Free some space, then start Mosaic again. Nothing was changed.`,
+      );
+    if (fresh) {
       const partial = `${backup}.${randomUUID()}.partial`;
       try {
+        // Created private and empty first: VACUUM INTO writes into an empty
+        // file, and SQLite gives its journal the same permissions.
+        closeSync(openSync(partial, 'wx', 0o600));
         this.db.prepare('VACUUM INTO ?').run(partial);
-        chmodSync(partial, 0o600);
         // SQLite does not sync the VACUUM INTO output.
         const handle = openSync(partial, 'r');
         try {
@@ -164,19 +245,26 @@ export class Store {
         } finally {
           closeSync(handle);
         }
-        try {
-          linkSync(partial, backup);
-        } catch (error) {
-          if (error.code !== 'EEXIST') throw error;
-        }
-        const directory = openSync(this.root, 'r');
-        try {
-          fsyncSync(directory);
-        } finally {
-          closeSync(directory);
+        // Another connection may have finished the upgrade after this one
+        // opened the file. A copy of an upgraded database is not a backup.
+        if ([0, 1].includes(fileVersion(partial))) {
+          if (existing) renameSync(partial, backup);
+          else
+            try {
+              linkSync(partial, backup);
+            } catch (error) {
+              if (error.code !== 'EEXIST') throw error;
+            }
+          const directory = openSync(this.root, 'r');
+          try {
+            fsyncSync(directory);
+          } finally {
+            closeSync(directory);
+          }
         }
       } finally {
         rmSync(partial, {force: true});
+        rmSync(partial + '-journal', {force: true});
       }
     }
     step?.('backup');
@@ -185,6 +273,8 @@ export class Store {
       const current = this.db.prepare('PRAGMA user_version').get().user_version;
       // Another connection finished the migration first.
       if (current === schemaVersion) return void this.db.exec('COMMIT');
+      // Checked again under the write lock.
+      this.#assertNoLiveCoordinator();
       if (current !== from) throw Error(`Unsupported harness database schema version ${current}`);
       this.db.exec(schema);
       if (!this.db.prepare("SELECT 1 FROM pragma_table_info('commands') WHERE name='blob'").get())
@@ -234,6 +324,40 @@ export class Store {
         this.db.exec('ROLLBACK');
       } catch {}
       throw error;
+    }
+  }
+  // Refuses while the coordinator lease names a live process other than this
+  // one. A lease from another host, or one that cannot be read, also refuses:
+  // that coordinator could not start here either.
+  #assertNoLiveCoordinator() {
+    if (!this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='records'").get()) return;
+    const row = this.db.prepare("SELECT data FROM records WHERE kind='lease' AND id='coordinator'").get();
+    if (!row) return;
+    let lease = null;
+    try {
+      lease = JSON.parse(row.data);
+    } catch {}
+    if (lease?.host === os.hostname() && Number.isInteger(lease.pid) && lease.pid > 0) {
+      if (lease.pid === process.pid) return;
+      try {
+        process.kill(lease.pid, 0);
+      } catch (error) {
+        if (error.code === 'ESRCH') return;
+      }
+    }
+    throw Error(
+      'A Mosaic coordinator may still be running on this database. Stop it, then start Mosaic again to upgrade the database. Nothing was changed.',
+    );
+  }
+  // Removes temporary backup files left by a killed attempt. Recent ones may
+  // belong to another process migrating right now, so they stay.
+  #removeStalePartials(prefix) {
+    const cutoff = Date.now() - 10 * 60 * 1000;
+    for (const name of readdirSync(this.root)) {
+      if (!name.startsWith(prefix + '.') || !/\.partial(-journal)?$/.test(name)) continue;
+      const file = path.join(this.root, name),
+        info = lstatSync(file, {throwIfNoEntry: false});
+      if (info?.isFile() && info.mtimeMs < cutoff) rmSync(file, {force: true});
     }
   }
   // Stores canonical JSON text once and returns its hash.
@@ -378,7 +502,8 @@ export class Store {
       .all(kind)
       .map(r => {
         const {result, resultBlob, ...rest} = JSON.parse(r.data);
-        return rest;
+        // put() refuses this object, so its reply cannot be lost by accident.
+        return Object.defineProperty(rest, readWithoutResult, {value: true});
       });
   }
 
@@ -430,6 +555,10 @@ export class Store {
     return true;
   }
   put(kind, value) {
+    if (value?.[readWithoutResult])
+      throw Error(
+        `This ${kind} record was read without its saved reply. Read it with get() before saving it.`,
+      );
     this.db
       .prepare(
         'INSERT INTO records(kind,id,data) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data',
