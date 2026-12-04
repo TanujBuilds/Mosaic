@@ -82,7 +82,7 @@ async function payload(
   version,
   {
     settings = [1, 2],
-    database = [0, 1],
+    database = [0, 1, 2],
     providerTransport,
     supervisor = 'reviewed C source',
     implementation = {},
