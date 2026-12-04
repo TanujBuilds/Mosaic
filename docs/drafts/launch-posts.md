@@ -1,6 +1,6 @@
 # Draft: launch posts
 
-*Drafts for R42. Nothing here has been posted. The owner edits and posts them himself.*
+*Drafts for R42. Nothing here has been posted. The owner edits and posts them.*
 
 ## Show HN
 
@@ -8,7 +8,7 @@
 
 **Body:**
 
-I'm an 18-year-old solo dev and I kept running out of Claude and Codex usage in the middle of real work. A lot of that work didn't need a frontier model, but I couldn't trust a cheaper model's output without checking everything by hand.
+I'm a solo dev and I kept running out of Claude and Codex usage in the middle of real work. A lot of that work didn't need a frontier model, but I couldn't trust a cheaper model's output without checking everything by hand.
 
 Mosaic is a local coordinator for Mac. Your coding app (Claude Code or Codex) stays the manager. A cheaper model, local or hosted (anything OpenAI-compatible), does the work in its own copy of the repo. Before anything lands:
 
@@ -39,6 +39,6 @@ It's MIT-licensed. Install is one line, and the installer is readable first. I'd
 
 Notes for the owner:
 
-- "18-year-old solo dev" comes from you. Remove it if you'd rather not share it.
+- Add a line about yourself (age, background) only if you want it public. The repository is public, so it's left out here.
 - Only post after the R22 numbers are in, and quote them exactly.
 - Replace `<link>` with the repository URL when posting.

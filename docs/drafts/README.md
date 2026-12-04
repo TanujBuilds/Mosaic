@@ -1,6 +1,6 @@
 # Launch drafts (not published)
 
-These are drafts for the launch (roadmap R42) and the public write-up of a real large job (R38). Nothing here has been posted anywhere. The owner edits, approves and posts them himself.
+These are drafts for the launch (roadmap R42) and the public write-up of a real large job (R38). Nothing here has been posted anywhere. The owner edits, approves and posts them.
 
 | File | What it is |
 | --- | --- |
