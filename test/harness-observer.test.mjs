@@ -649,21 +649,20 @@ test('worker overview never relabels supervisor activity as captured worker acti
   assert.equal(row.lastActivity, 'Read approved files');
 });
 
-test('the product home opens the read-only observer; legacy controls require operator authority', async t => {
+test('the product home opens the read-only observer; the legacy console is retired', async t => {
   const f = await apiFixture(t);
   for (const token of [f.viewerToken, f.token]) {
     const r = await fetch(f.api.url + '/', {headers: {authorization: 'Bearer ' + token}, redirect: 'manual'});
     assert.equal(r.status, 303);
     assert.equal(r.headers.get('location'), '/observer');
   }
-  assert.equal(
-    (await fetch(f.api.url + '/legacy-console', {headers: {authorization: 'Bearer ' + f.viewerToken}}))
-      .status,
-    403,
-  );
-  const legacy = await fetch(f.api.url + '/legacy-console', {headers: {authorization: 'Bearer ' + f.token}});
-  assert.equal(legacy.status, 200);
-  assert.match(await legacy.text(), /new-goal/);
+  for (const token of [f.viewerToken, f.token])
+    for (const route of ['/legacy-console', '/app.js'])
+      assert.equal(
+        (await fetch(f.api.url + route, {headers: {authorization: 'Bearer ' + token}})).status,
+        404,
+        route + ' is retired',
+      );
 });
 
 test('outcome summary uses authoritative integration and checks without copying source or private paths', t => {

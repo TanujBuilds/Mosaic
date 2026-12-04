@@ -215,8 +215,6 @@ export async function startApi({
         response.end();
         return;
       }
-      if (pathname === '/legacy-console' && role !== 'operator')
-        throw problem(403, 'Legacy console requires operator authority');
       if (pathname === '/api/session' && request.method === 'GET')
         return send(200, {authenticated: true, role, csrf: session?.csrf ?? null});
       if (pathname.startsWith('/api/artifacts/') && request.method === 'GET') {
@@ -258,8 +256,6 @@ export async function startApi({
         '/observer': 'observer.html',
         '/observer.js': 'observer.js',
         '/observer.css': 'observer.css',
-        '/legacy-console': 'index.html',
-        '/app.js': 'app.js',
         '/style.css': 'style.css',
       };
       if (request.method === 'GET' && assets[pathname]) {
