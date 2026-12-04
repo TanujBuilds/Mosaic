@@ -4,6 +4,7 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- Research missions and the deep-research skill are removed (about 26,000 lines, most of it the Python worker and its tests): the `research_*` and `research_mission_*` tools, the research release gates and the Markdown outcomes report. Old research tasks stay readable; new ones are refused with a clear message, and a pending research operation from an old version is marked failed at startup. `outcomes_report` keeps `json` and `scorecard` and refuses `format: markdown`.
 - Learning is removed (about 3,300 lines): the `memory_retrieve` and `learning_*` tools, project guidance and the dashboard Learning view. Old learning tasks stay readable; new ones are refused with a clear message, and a pending learning operation from an old version is marked failed at startup instead of running.
 - The plan you approve now says how many times your coding app may take over a stuck worker (`limits.takeovers`; new drafts propose 1). Mosaic refuses a takeover past that number, the owner inbox stops offering one, and `mosaic scorecard` shows takeovers against the limit. Plans approved before this change have no limit.
 - Type checking: `npm run typecheck` checks the source files that opt in with `// @ts-check` (51 so far), and CI runs it. See `docs/TESTING.md`.
