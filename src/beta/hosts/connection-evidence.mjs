@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {realpath} from 'node:fs/promises';
 import {digest} from '../../harness/contracts.mjs';
@@ -75,7 +76,10 @@ async function readReceipt(file, identity, kind, {legacy = false} = {}) {
 
 // The default is the installer's registry-only API. Terminal callers can opt
 // into project evidence, and bind the result to settings they already read.
-export async function readHostConnection(paths, {includeProject = false, settings} = {}) {
+export async function readHostConnection(
+  paths,
+  {includeProject = false, settings} = /** @type {{includeProject?: boolean, settings?: any}} */ ({}),
+) {
   const identity = bridgeConnectionIdentity(await readSettings(paths));
   if (
     !identity ||

@@ -1,3 +1,4 @@
+// @ts-check
 import {identifier, keys, taskDispatchInputSchema} from '../contracts.mjs';
 
 export const MAX_BACKLOG_ITEMS = 20;

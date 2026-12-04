@@ -1,3 +1,4 @@
+// @ts-check
 import {stripVTControlCharacters} from 'node:util';
 
 const MAX_CHECKS = 8;

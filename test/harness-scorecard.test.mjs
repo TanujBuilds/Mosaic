@@ -162,6 +162,22 @@ test('a job the coding app took over from a stuck worker says so', () => {
   assert.match(text, /Why it took over: Worker got stuck on the parser/);
 });
 
+test('the scorecard shows takeovers against the approved limit (R25)', () => {
+  const card = buildScorecard({
+    generatedAt: new Date(5000).toISOString(),
+    goals: [
+      {id: 'g', manifest: {limits: {takeovers: 2}}},
+      {id: 'goal-old', manifest: {limits: {}}},
+    ],
+    tasks: [task('t', {status: 'awaiting_review'})],
+    events: [event(1, 't', 'task.taken_over', {reason: 'Stuck'})],
+    requests: [],
+    evidence: [],
+  });
+  assert.deepEqual(card.totals.takeoverLimits, [{goalId: 'g', used: 1, allowed: 2}]);
+  assert.match(renderScorecard(card), /^Takeovers 1 of 2 allowed$/m);
+});
+
 test('the owner inbox says a stuck worker can be taken over by the coding app', async t => {
   const {stateRoot, goalId} = await createOutcomeDemo(temp(t));
   const c = new Coordinator({root: stateRoot});

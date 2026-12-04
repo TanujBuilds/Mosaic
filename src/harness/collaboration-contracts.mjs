@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {keys, identifier, integer, text, canonical} from './contracts.mjs';
 

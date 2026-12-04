@@ -1,3 +1,4 @@
+// @ts-check
 // The coordinator generates UUIDs for goals. Only print a verified record ID in a copyable command.
 const goalId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 

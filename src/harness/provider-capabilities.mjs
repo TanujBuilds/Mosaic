@@ -1,3 +1,4 @@
+// @ts-check
 export const STRUCTURED_WORKER_PROTOCOL = 'mosaic-structured-v1';
 const fields = ['protocol', 'transports', 'modelDiscovery'];
 const supportedTransports = ['json', 'sse'];

@@ -140,6 +140,27 @@ test('CLI prepares and fetches one exact draft through existing goal controls', 
   await assert.rejects(access(repo.marker), {code: 'ENOENT'});
 });
 
+test('intake accepts an approved takeover limit and refuses one outside 0–10 (R25)', async t => {
+  const service = await coordinator(t);
+  const repo = await repository(service);
+  const prepare = (takeovers, key) => {
+    const manifest = assignment(repo);
+    manifest.limits.takeovers = takeovers;
+    return service.call('assignment_prepare', {manifest, idempotencyKey: key});
+  };
+  const bad = await prepare(11, 'bad');
+  assert.equal(bad.status, 'needs_input');
+  assert.deepEqual(
+    bad.issues.map(({code, field}) => [code, field]),
+    [['invalid_input', 'limits.takeovers']],
+  );
+  const good = await prepare(1, 'good');
+  assert.notEqual(good.status, 'needs_input', JSON.stringify(good.issues));
+  assert.equal(good.summary.limits.takeovers, 1);
+  const [draft] = (await assertNoExecution(service, [good.goalId])).goals;
+  assert.equal(draft.manifest.limits.takeovers, 1);
+});
+
 test('Codex intake returns oversized read scopes for narrowing before saving a first draft', async t => {
   const service = await coordinator(t);
   const repo = await repository(service);

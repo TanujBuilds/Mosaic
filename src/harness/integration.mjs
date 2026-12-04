@@ -35,6 +35,7 @@ import {
   deriveBehavioralEvidence,
   readBehavioralFileModes,
 } from './behavioral-validation.mjs';
+import {takeoverLimit, takeoversLeft} from './takeovers.mjs';
 
 function behavioralEvidenceFor(project, checkSpecs, checks, snapshot, modes) {
   const executableModesHash = modes ? behavioralModeHash(modes) : undefined;
@@ -1480,6 +1481,12 @@ export class Integration {
         throw Error('Stop and verify worker quiescence before takeover');
       const g = this.c.store.get('goal', t.goalId);
       if (!g.manifest.mode.actors.includes('codex')) throw Error('Mode prohibits takeover');
+      if (takeoversLeft(this.c.store, g) <= 0) {
+        const allowed = takeoverLimit(g);
+        throw Error(
+          `The approved plan allows ${allowed} takeover${allowed === 1 ? '' : 's'} for this goal, and ${allowed === 1 ? 'it has' : 'they have'} been used. Tell the owner the worker is stuck; they can approve a new plan with more takeovers or finish the task themselves.`,
+        );
+      }
       const source = await this.candidate(t, {original: true}),
         release = await source.journal.lock();
       try {

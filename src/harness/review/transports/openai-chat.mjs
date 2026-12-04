@@ -1,3 +1,4 @@
+// @ts-check
 import {reviewerTransport, reviewInstructions, result, fail} from './common.mjs';
 const protocol = {
   id: 'openai-chat',

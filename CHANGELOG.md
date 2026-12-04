@@ -5,6 +5,8 @@ This file tracks source checkpoints. Local archive version labels are not publis
 ## Unreleased
 
 - The legacy web console is removed (about 1,000 lines, `/legacy-console` and `/app.js` now return 404). The read-only web observer and the terminal (`mosaic observe`, `mosaic act`) are the monitoring views; instructions, approvals and execution happen in your coding app.
+- The plan you approve now says how many times your coding app may take over a stuck worker (`limits.takeovers`; new drafts propose 1). Mosaic refuses a takeover past that number, the owner inbox stops offering one, and `mosaic scorecard` shows takeovers against the limit. Plans approved before this change have no limit.
+- Type checking: `npm run typecheck` checks the source files that opt in with `// @ts-check` (51 so far), and CI runs it. See `docs/TESTING.md`.
 - Projects that use Git LFS now work, with LFS files read-only: Mosaic never runs git-lfs, workers and checks see pointer files, and a change that edits or deletes an LFS file does not land.
 - The capacity and write-scope check no longer reads every past task. It reads unfinished tasks, finished tasks that still hold a writer, and a goal's tasks only when a check needs them; a test compares its decisions with a full scan.
 - The native check supervisor is now built for macOS 15 and later (it was built for macOS 26 only). The macOS 15 probe also checks the shipped binaries. The installer still requires macOS 26 until a release ships the rebuilt supervisor; the release checklist says how to lower it.
