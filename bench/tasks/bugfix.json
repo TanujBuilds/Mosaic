@@ -1,0 +1,18 @@
+{
+  "id": "bugfix",
+  "kind": "bug-hunt",
+  "title": "Bug hunt against a behaviour spec",
+  "objective": "Users report that tock gets several things subtly wrong. Below is the intended behaviour. Find every place where the code does not match it, fix the code, and add a regression test for each bug you fix. Some of the statements already hold; do not change behaviour that is already correct.",
+  "acceptance": [
+    "Durations: plain minutes (`45`), `90m`, `2h`, `1h30m` and fractional hours (`1.5h`) are accepted. Fractional hours round to the nearest minute: `0.33h` is 20 minutes and `1.01h` is 61 minutes.",
+    "`yesterday` is the calendar day before today, also across month and year boundaries: on 2026-12-01 it is 2026-11-30, on 2027-01-01 it is 2026-12-31 and on 2028-03-01 it is 2028-02-29.",
+    "A tag is `#` followed by letters, digits, hyphens or underscores. Tags are stored lowercase without the `#`, without duplicates, in the order first seen, and are removed from the note: `1h acme: call #Client-Call #billable #client-call` gives the note `call` and the tags `client-call` and `billable`.",
+    "CSV export and import round-trip fields that contain commas, double quotes and line breaks, and a doubled quote inside a quoted field reads as one quote character (`\"say \"\"hi\"\"\"` reads as `say \"hi\"`).",
+    "The `--from` and `--to` filters include both end days, for `list`, `report`, `invoice` and `export` alike.",
+    "`tock report --by week` uses ISO-8601 weeks: weeks start on Monday and week 1 is the week that contains the year's first Thursday. 2027-01-01 is in 2026-W53 and 2025-12-29 is in 2026-W01.",
+    "Invoices bill each project at its total minutes times its hourly rate, rounded once to the nearest cent with halves rounding up; the invoice total is the sum of the project amounts. Three 1-minute entries at $100/h bill $5.00, and one 21-minute entry at $22.50/h bills $7.88.",
+    "Durations format as hours and minutes and omit zero parts (`1h 30m`, `2h`, `45m`); a zero duration formats as `0m`.",
+    "Money formats with a dollar sign, thousands separators and two decimals: 1234567.5 is `$1,234,567.50`.",
+    "Each fixed bug has a regression test in `test/`, and the existing tests keep passing unchanged."
+  ]
+}

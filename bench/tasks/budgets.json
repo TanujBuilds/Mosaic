@@ -1,0 +1,16 @@
+{
+  "id": "budgets",
+  "kind": "feature",
+  "title": "Per-project time budgets",
+  "objective": "Add per-project time budgets to tock: a new `tock budget` command to set, clear and list them, a library function that reports budget status, and an over-budget warning in `tock report`. Budgets are stored in the store file and add tests for the new behaviour.",
+  "acceptance": [
+    "`tock budget set <project> <duration>` saves a budget for the project and prints `Budget for <project>: <duration>`, where the project name is normalized like entry projects and the duration is parsed like `add` durations and printed with the usual duration format (for example `tock budget set Acme 1h30m` prints `Budget for acme: 1h 30m`).",
+    "`tock budget clear <project>` removes the budget and prints `Budget for <project> cleared`. Clearing a project that has no budget fails with a non-zero exit code and `no budget for <project>` on stderr.",
+    "`tock budget list` prints a table with the columns Project, Budget, Used and Remaining, one row per budgeted project sorted by project name. Used counts all of the project's entries regardless of date. Remaining for an over-budget project is a minus sign followed by the formatted overrun, for example `-30m`. With no budgets it prints `No budgets.`",
+    "Budgets are saved in the store file as a top-level `budgets` object that maps each project name to whole minutes, for example `\"budgets\": {\"acme\": 600}`. Store files without a `budgets` key still load and behave as having no budgets.",
+    "`tock report` prints one line `Over budget: <project> by <overrun>` after its usual output for every over-budget project, in project name order, using all of the project's entries. Report output is unchanged when no project is over budget.",
+    "`src/index.js` exports `budgetStatus(entries, budgets)`, where `budgets` maps project names to minutes. It returns one object per budgeted project, sorted by project name, with `project`, `budgetMinutes`, `usedMinutes`, `remainingMinutes` (negative when over) and `over` (true only when used is greater than the budget).",
+    "An invalid duration in `budget set` fails with a non-zero exit code and the same `invalid duration` error that `add` reports; a missing argument is a usage error.",
+    "New tests in `test/` cover the budget command and `budgetStatus`, and the existing tests keep passing unchanged."
+  ]
+}

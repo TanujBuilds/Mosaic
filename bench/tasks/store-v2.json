@@ -1,0 +1,16 @@
+{
+  "id": "store-v2",
+  "kind": "migration",
+  "title": "Store format version 2 with integer-cent rates",
+  "objective": "Migrate tock's store file from format version 1 to version 2. Version 2 replaces the `rates` object of float dollar amounts with a `projects` object that holds integer cents, upgrades old files transparently with a backup, adds a `tock migrate` command, and moves money calculations to integer cents.",
+  "acceptance": [
+    "Version 2 store files look like `{\"version\": 2, \"entries\": [...], \"projects\": {\"acme\": {\"rateCents\": 8550}}}`. Entries keep exactly the same fields as in version 1. `projects` has one key per project that has a rate, and there is no `rates` key. New stores are created at version 2.",
+    "`src/index.js` exports `STORE_VERSION` equal to 2 and a pure function `migrateData(data)`. Given version 1 data it returns the equivalent version 2 data, converting each dollar rate to integer cents rounded to the nearest cent with halves rounding up (85.5 becomes 8550, 0.125 becomes 13). Given version 2 data it returns equal version 2 data. It never mutates its input, and for any other version it throws an error whose message is `unsupported store version <n>`.",
+    "Loading a version 1 file returns version 2 data without writing anything. The first save after that writes version 2, and before writing it copies the original file byte-for-byte to `<store file>.v1.bak` unless that backup already exists. Later saves never touch the backup.",
+    "A new `tock migrate` command upgrades the store file in place (with the same backup) and prints `Migrated store to version 2`. If the file is already at version 2 or does not exist it prints `Store is already at version 2` and does not write anything.",
+    "Loading a file with an unknown or newer version fails with `unsupported store version <n>` on stderr and a non-zero exit code for every command, and leaves the file untouched with no backup.",
+    "`tock rate <project> <dollars>` stores integer cents (`tock rate acme 85.50` stores 8550) and still prints `Rate for acme: $85.50/h`; `tock rate` with no arguments still lists rates in dollars. Invoice amounts are computed from integer cents and print in dollars exactly as before.",
+    "CSV export and import, and all other command output, stay the same.",
+    "Tests cover `migrateData`, loading version 1 files, the backup and `tock migrate`, and the existing tests keep passing unchanged."
+  ]
+}

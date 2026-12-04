@@ -1,0 +1,16 @@
+{
+  "id": "errors",
+  "kind": "refactor",
+  "title": "Typed errors and consistent exit codes",
+  "objective": "Refactor tock's error handling across the parsers, the store, the argument parser and the CLI. Replace plain `Error` objects and the CLI's message-prefix checks with a small typed error hierarchy that carries a stable code and an exit code, and make the CLI report every failure in one consistent format.",
+  "acceptance": [
+    "A new module `src/errors.js` defines `TockError` (a subclass of `Error`) and three subclasses: `UsageError` (exit code 2), `ParseError` (exit code 3) and `StoreError` (exit code 4). Each constructor takes `(code, message)`; instances have `code`, `message`, `exitCode` and a `name` equal to the class name. All four classes are exported from `src/index.js`.",
+    "`parseDuration`, `parseDate`, `parseEntryLine` and `parseCsv` throw `ParseError` for invalid input with the codes `E_DURATION`, `E_DATE`, `E_ENTRY` and `E_CSV`. When `parseEntryLine` fails because of its duration or date, the error keeps the inner `E_DURATION` or `E_DATE` code. Error messages keep their current wording.",
+    "Other input checks also throw `ParseError`: invalid project names use `E_PROJECT`, invalid rates use `E_RATE`, invalid entries use `E_ENTRY`, and invalid rows in `tock import` use `E_IMPORT`.",
+    "The store throws `StoreError`: a store file that is not valid JSON gives `E_STORE_CORRUPT` with a message that contains `not valid JSON` and the file path; JSON that fails validation (including an unsupported version) gives `E_STORE_INVALID`; a failure while writing gives `E_STORE_WRITE`; a failure reading an existing file gives `E_STORE_READ`.",
+    "Command-line problems throw `UsageError` with code `E_USAGE`: unknown commands, unknown options, missing option values, wrong positional arguments and invalid `--by` values.",
+    "`main` (and so the `tock` binary) catches `TockError` and writes exactly `tock: error[<code>]: <message>` plus a newline to stderr, writes nothing more to stdout, and returns the error's exit code. Usage errors may add one line `Run \"tock help\" for the list of commands.` after it. Any other thrown value writes `tock: internal error: <message>` to stderr and returns 70.",
+    "No code decides behaviour by inspecting error message text any more, and successful commands behave exactly as before.",
+    "Tests cover the new error classes and exit codes, and the existing tests keep passing unchanged."
+  ]
+}
