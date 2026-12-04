@@ -1,8 +1,17 @@
+// @ts-check
 import {spawn} from 'node:child_process';
 
 export function command(
   argv,
-  {cwd, env = process.env, timeoutMs = 60_000, signal, input, raw = false, maxBuffer = 4 * 1024 * 1024} = {},
+  {
+    cwd,
+    env = process.env,
+    timeoutMs = 60_000,
+    signal,
+    input,
+    raw = false,
+    maxBuffer = 4 * 1024 * 1024,
+  } = /** @type {{cwd?: string, env?: NodeJS.ProcessEnv, timeoutMs?: number, signal?: AbortSignal, input?: string | Buffer, raw?: boolean, maxBuffer?: number}} */ ({}),
 ) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('Interrupted'));

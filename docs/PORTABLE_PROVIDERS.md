@@ -96,8 +96,8 @@ checks its goal/version, autonomous actor and supported task kind. Legacy
 no-policy verification keeps its prior behavior.
 
 `submitTask` creates an autonomous task's `providerBinding` inside the existing
-Store command transaction, using `defaultWorkerId`. Backlog, registered workflow
-and recipe submission all enter that operation. Host tasks have no worker pin.
+Store command transaction, using `defaultWorkerId`. Backlog and registered workflow
+submission both enter that operation. Host tasks have no worker pin.
 A submitted task retains the pin through claims, restart and retries; request
 reservation copies it into the existing request receipt. Exact command replay
 returns its saved result, and exact submission replay retains the original task

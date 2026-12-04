@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {lstat, open, realpath} from 'node:fs/promises';
 import {constants} from 'node:fs';

@@ -53,13 +53,20 @@ export function hasPendingReview(c, goal) {
     .get({$goal: goal.id, $version: goal.version, $hash: goal.hash, $now: c.now()});
 }
 
+// Capacity snapshots read tasks per goal on demand (R30). Hand-built
+// snapshots in tests may carry only a full `tasks` list.
+export const snapshotTasksOf = (snapshot, goalId) =>
+  snapshot.tasksOf ? snapshot.tasksOf(goalId) : snapshot.tasks.filter(t => t.goalId === goalId);
+export const snapshotHasTask = (snapshot, id) =>
+  snapshot.hasTask ? snapshot.hasTask(id) : snapshot.tasks.some(t => t.id === id);
+
 export function predecessorRequestHeld(goalId, tasks, snapshot) {
   return snapshot.requests.some(
     request =>
       request.task_id === goalId ||
       tasks.some(task => task.id === request.task_id) ||
       (!snapshot.goals.some(goal => goal.id === request.task_id) &&
-        !snapshot.tasks.some(task => task.id === request.task_id)),
+        !snapshotHasTask(snapshot, request.task_id)),
   );
 }
 
@@ -154,7 +161,7 @@ export function retiredNativeScope(goal, task, snapshot) {
   )
     return false;
   if (![snapshot.requests, snapshot.planning, snapshot.executionOwners].every(Array.isArray)) return false;
-  const tasks = snapshot.tasks.filter(other => other.goalId === goal.id);
+  const tasks = snapshotTasksOf(snapshot, goal.id);
   if (
     predecessorRequestHeld(goal.id, tasks, snapshot) ||
     snapshot.planning.some(entry => entry.goalId === goal.id) ||

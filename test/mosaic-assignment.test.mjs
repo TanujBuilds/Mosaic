@@ -140,6 +140,27 @@ test('CLI prepares and fetches one exact draft through existing goal controls', 
   await assert.rejects(access(repo.marker), {code: 'ENOENT'});
 });
 
+test('intake accepts an approved takeover limit and refuses one outside 0–10 (R25)', async t => {
+  const service = await coordinator(t);
+  const repo = await repository(service);
+  const prepare = (takeovers, key) => {
+    const manifest = assignment(repo);
+    manifest.limits.takeovers = takeovers;
+    return service.call('assignment_prepare', {manifest, idempotencyKey: key});
+  };
+  const bad = await prepare(11, 'bad');
+  assert.equal(bad.status, 'needs_input');
+  assert.deepEqual(
+    bad.issues.map(({code, field}) => [code, field]),
+    [['invalid_input', 'limits.takeovers']],
+  );
+  const good = await prepare(1, 'good');
+  assert.notEqual(good.status, 'needs_input', JSON.stringify(good.issues));
+  assert.equal(good.summary.limits.takeovers, 1);
+  const [draft] = (await assertNoExecution(service, [good.goalId])).goals;
+  assert.equal(draft.manifest.limits.takeovers, 1);
+});
+
 test('Codex intake returns oversized read scopes for narrowing before saving a first draft', async t => {
   const service = await coordinator(t);
   const repo = await repository(service);
@@ -777,6 +798,49 @@ test('a fresh assignment key cannot return a revised active goal as prepared', a
   assert.deepEqual(service.providerRequests, []);
   assert.equal(service.savedRequestCount(), 0);
   await assert.rejects(access(service.codexMarker), {code: 'ENOENT'});
+});
+
+test('a Git LFS checkout prepares without ever starting git-lfs (read-only LFS)', async t => {
+  const service = await coordinator(t);
+  const repo = await repository(service);
+  const pointer = 'version https://git-lfs.github.com/spec/v1\noid sha256:' + '0'.repeat(64) + '\nsize 5\n';
+  await writeFile(path.join(repo.root, 'logo.bin'), pointer);
+  await writeFile(path.join(repo.root, '.gitattributes'), 'logo.bin filter=lfs diff=lfs merge=lfs -text\n');
+  await repo.git('add', '.gitattributes', 'logo.bin');
+  await repo.git('commit', '-m', 'Track a logo with Git LFS');
+  const script = path.join(service.root, 'fake-git-lfs');
+  const marker = path.join(service.root, 'fake-git-lfs-ran');
+  await writeFile(script, `#!/bin/sh\nprintf ran >> '${marker}'\ncat\n`, {mode: 0o700});
+  for (const key of ['clean', 'smudge', 'process'])
+    await repo.git('config', '--local', `filter.lfs.${key}`, script);
+  await repo.git('config', '--local', 'filter.lfs.required', 'true');
+  const changedTime = new Date(Date.now() - 60_000);
+  await utimes(path.join(repo.root, 'logo.bin'), changedTime, changedTime);
+  const before = await repositoryBytes(repo.root);
+  const prepared = await service.call('assignment_prepare', {
+    idempotencyKey: 'read-only-lfs',
+    manifest: assignment(repo),
+  });
+  assert.equal(prepared.status, 'prepared', JSON.stringify(prepared));
+  await assert.rejects(access(marker), {code: 'ENOENT'});
+  assert.deepEqual(await repositoryBytes(repo.root), before);
+});
+
+test('a Git filter other than LFS is still refused', async t => {
+  const service = await coordinator(t);
+  const repo = await repository(service);
+  await writeFile(path.join(repo.root, '.gitattributes'), 'src/export.mjs filter=crypt\n');
+  await repo.git('add', '.gitattributes');
+  await repo.git('commit', '-m', 'Add a crypt filter attribute');
+  const result = await service.call('assignment_prepare', {
+    idempotencyKey: 'other-filter',
+    manifest: assignment(repo),
+  });
+  assert.equal(result.status, 'needs_input');
+  assert.ok(
+    result.issues.some(issue => issue.code === 'unsupported_git_filter'),
+    JSON.stringify(result),
+  );
 });
 
 for (const configScope of ['local', 'global']) {

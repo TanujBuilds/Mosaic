@@ -7,6 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const label = 'com.mosaic.beta';
+// A real install keeps the historical service name. An isolated (--home) install
+// derives its own, so a test install can run beside the real one.
+export const serviceLabel = (home, isolated) =>
+  isolated ? label + '.' + createHash('sha256').update(home).digest('hex').slice(0, 8) : label;
 export const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export const shellQuote = value => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 export const currentHome = () => os.homedir();
@@ -18,10 +22,12 @@ export function locations(home, isolated = false) {
   const configDir = path.join(root, 'config');
   const codexHome =
     !isolated && process.env.CODEX_HOME ? path.resolve(process.env.CODEX_HOME) : path.join(home, '.codex');
+  const serviceName = serviceLabel(home, isolated);
   return {
     home,
     root,
     isolated,
+    label: serviceName,
     codexHome,
     configDir,
     versions: path.join(root, 'versions'),
@@ -34,7 +40,8 @@ export function locations(home, isolated = false) {
     credentials: path.join(configDir, 'credentials.json'),
     disabled: path.join(configDir, 'disabled.json'),
     isolatedMcp: path.join(configDir, 'isolated-mcp.json'),
-    plist: path.join(home, 'Library', 'LaunchAgents', label + '.plist'),
+    serviceOptIn: path.join(configDir, 'isolated-service.json'),
+    plist: path.join(home, 'Library', 'LaunchAgents', serviceName + '.plist'),
     skill: path.join(codexHome, 'skills', 'mosaic-beta', 'SKILL.md'),
     zshrc: path.join(home, '.zshrc'),
   };

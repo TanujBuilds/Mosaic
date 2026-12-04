@@ -1,3 +1,4 @@
+// @ts-check
 import {reviewerTransport, reviewInstructions, result, fail} from './common.mjs';
 // Explicitly pinned direct Claude API protocol, independently documented/tested.
 export const ANTHROPIC_VERSION = '2026-10-21';

@@ -1,3 +1,4 @@
+// @ts-check
 // The response format is a caller preference. Exact retries of the same
 // verdict must keep the original command identity and durable result.
 export async function submitHostReview(service, {view, ...submission}, key) {

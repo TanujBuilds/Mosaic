@@ -381,7 +381,8 @@ async function portableReady(paths, intent, options = {}) {
 async function finishPortable(paths, intent, {lifecycle, codexRegistrations} = {}) {
   const service = await import('./service.mjs'),
     controls = {...service, ...lifecycle};
-  if (intent.hadAgent || (!paths.isolated && !intent.repair))
+  const launchd = await service.usesLaunchd(paths);
+  if (intent.hadAgent || (launchd && !intent.repair))
     await controls.startLaunchAgent(paths, {allowUnrecorded: !intent.hadAgent});
   return withLock(paths, async () => {
     await service.assertSettingsMaintenanceAllowed(paths, {kind: 'setup'});
@@ -389,7 +390,7 @@ async function finishPortable(paths, intent, {lifecycle, codexRegistrations} = {
       throw Error('Setup intent changed during owned restart; preserve newer state.');
     if (!(await portableReady(paths, intent, {codexRegistrations})))
       throw Error('Setup snapshot changed during owned restart; preserve newer settings.');
-    if (!paths.isolated && !intent.repair) {
+    if (launchd && !intent.repair) {
       const previous = await jsonFile(paths.ownership, {privateFile: true});
       await saveJson(paths.ownership, {
         ...previous,

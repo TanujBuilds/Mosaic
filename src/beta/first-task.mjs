@@ -201,7 +201,8 @@ function showDraft(output, goal, summary) {
   showChecks(output, project.checks);
   line(
     output,
-    `Goal limits: ${limits.hours} hour(s), ${limits.maxTasks} assignment(s), ${limits.reviewAgentRuns} separate reviewer run(s).`,
+    `Goal limits: ${limits.hours} hour(s), ${limits.maxTasks} assignment(s), ${limits.reviewAgentRuns} separate reviewer run(s)` +
+      (Number.isInteger(limits.takeovers) ? `, ${limits.takeovers} takeover(s) of a stuck worker.` : '.'),
   );
   const {seconds, attempts, modelCalls, reviews, questions} = limits.coding;
   line(

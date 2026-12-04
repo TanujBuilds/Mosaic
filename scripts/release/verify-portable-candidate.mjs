@@ -854,8 +854,6 @@ async function runtimeClosure(root, s) {
       .matchAll(/(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)['"](\.[^'"]+\.mjs)['"]/g))
       pending.push(path.posix.normalize(path.posix.join(path.posix.dirname(p), m[1])));
   }
-  const prefix = 'src/harness/workflow-recipes/definitions/';
-  for (const p of s.files.keys()) if (p.startsWith(prefix)) expected.add(p);
   const native = 'src/project/check-backends/native-supervisor.c';
   need(s.files.has(native), 'runtime_source_closure_missing');
   expected.add(native);

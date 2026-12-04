@@ -244,7 +244,7 @@ async function advance(f, taskId, predicate) {
 
 for (const beta of [false, true])
   test(
-    `provider-pinned coding composes intake, recipe/backlog, failed gate restart, host review and integration (${beta ? 'beta' : 'core'})`,
+    `provider-pinned coding composes intake, backlog, failed gate restart, host review and integration (${beta ? 'beta' : 'core'})`,
     {timeout: 120000},
     async t => {
       const a = await endpoint(t, 'a', {failFirst: true}),
@@ -262,32 +262,31 @@ for (const beta of [false, true])
         writePaths: [sourcePath],
         checks: ['parser-unit'],
       };
-      const parameters = {
-        issue: 'Fix parser whitespace in src/parser.mjs',
-        context: 'Trim surrounding spaces',
-        ...permissions,
-      };
-      const preview = await f.read('workflow_recipe_preview', {
+      const firstInput = {
         goalId: ga.id,
-        recipeId: 'bugfix',
-        version: 1,
-        parameters,
-      });
-      assert.equal(preview.launchable, true, JSON.stringify(preview.diagnostics));
-      const recipeInput = {
-        goalId: ga.id,
-        expectedGoalHash: preview.goalHash,
-        recipeId: 'bugfix',
-        version: 1,
-        parameters,
-        definitionDigest: preview.definitionDigest,
-        parameterDigest: preview.parameterDigest,
-        previewDigest: preview.previewDigest,
+        expectedGoalHash: ga.hash,
+        expectedGoalVersion: ga.version,
         submissionId: 'repair-parser',
+        items: [
+          {
+            key: 'parser',
+            dependsOnKeys: [],
+            task: {
+              kind: 'coding',
+              actor: 'deepseek',
+              objective: 'Fix parser whitespace in src/parser.mjs',
+              context: 'Trim surrounding spaces',
+              acceptance: ['Protected parser check passes'],
+              permissions,
+            },
+          },
+        ],
       };
-      const recipe = await f.mutate('workflow_recipe_submit', recipeInput, 'recipe-a');
-      assert.equal(recipe.tasks.length, 1);
-      const taskId = recipe.tasks[0];
+      const preview = await f.read('backlog_preview', firstInput);
+      assert.equal(preview.valid, true, JSON.stringify(preview));
+      const first = await f.mutate('backlog_submit', firstInput, 'first-a');
+      assert.equal(first.items.length, 1);
+      const taskId = first.items[0].taskId;
       const backlogInput = {
         goalId: gb.id,
         expectedGoalHash: gb.hash,
@@ -358,7 +357,7 @@ for (const beta of [false, true])
       ])
         assert.deepEqual(recovered[field], failed[field], field);
       assert.deepEqual(f.current().store.requestOutcomes(taskId), requests);
-      assert.deepEqual(await f.mutate('workflow_recipe_submit', recipeInput, 'recipe-a'), recipe);
+      assert.deepEqual(await f.mutate('backlog_submit', firstInput, 'first-a'), first);
       assert.deepEqual(await f.mutate('backlog_submit', backlogInput, 'backlog-b'), backlog);
       assert.equal(f.current().store.all('task').length, 2);
       for (const goal of [ga, gb])

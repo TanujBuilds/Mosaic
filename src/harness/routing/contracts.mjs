@@ -1,3 +1,4 @@
+// @ts-check
 import {identifier} from '../contracts.mjs';
 import {normalizeProviderPolicy} from '../providers/contracts.mjs';
 

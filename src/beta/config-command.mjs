@@ -12,16 +12,63 @@ import {hostedWorkerPresets} from './hosted-worker-presets.mjs';
 // restart, crash recovery). Keys never appear in the settings file or output.
 
 const hosted = name => hostedWorkerPresets.find(p => p.displayName === name);
+// `suggested` fills in what the user left out. Model names were checked
+// against each provider's own docs on 2026-12-03; they change, so --model
+// always wins. Local servers and custom endpoints have no suggested model
+// because it depends on what the user has pulled or loaded.
 export const workerPresets = {
-  kimi: {displayName: 'Kimi', baseUrl: hosted('Kimi Platform').baseUrl, key: true},
-  glm: {displayName: 'GLM', baseUrl: hosted('Z.ai GLM').baseUrl, key: true},
-  openrouter: {displayName: 'OpenRouter', baseUrl: hosted('OpenRouter').baseUrl, key: true},
-  openai: {displayName: 'OpenAI', baseUrl: hosted('OpenAI Platform').baseUrl, key: true},
-  deepseek: {displayName: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', key: true},
-  ollama: {displayName: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', key: false},
-  lmstudio: {displayName: 'LM Studio', baseUrl: 'http://127.0.0.1:1234/v1', key: false},
+  kimi: {
+    displayName: 'Kimi',
+    baseUrl: hosted('Kimi Platform').baseUrl,
+    key: true,
+    suggested: {model: 'kimi-k3.1-pro', concurrency: 2, maxContextTokens: 1000000, maxOutputTokens: 12000},
+  },
+  glm: {
+    displayName: 'GLM',
+    baseUrl: hosted('Z.ai GLM').baseUrl,
+    key: true,
+    // No suggested model: in December 2026 Z.ai served its newest GLM models on
+    // the Coding Plan endpoint, and pay-as-you-go support was unconfirmed.
+    suggested: {concurrency: 2, maxOutputTokens: 12000},
+  },
+  openrouter: {
+    displayName: 'OpenRouter',
+    baseUrl: hosted('OpenRouter').baseUrl,
+    key: true,
+    suggested: {model: hosted('OpenRouter').modelExample, concurrency: 2, maxOutputTokens: 12000},
+  },
+  openai: {
+    displayName: 'OpenAI',
+    baseUrl: hosted('OpenAI Platform').baseUrl,
+    key: true,
+    suggested: {model: 'gpt-6.2-sol', concurrency: 2, maxContextTokens: 1000000, maxOutputTokens: 12000},
+  },
+  deepseek: {
+    displayName: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    key: true,
+    suggested: {model: 'deepseek-flash', concurrency: 2, maxContextTokens: 1000000, maxOutputTokens: 12000},
+  },
+  ollama: {
+    displayName: 'Ollama',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    key: false,
+    suggested: {concurrency: 1, maxOutputTokens: 12000},
+  },
+  lmstudio: {
+    displayName: 'LM Studio',
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    key: false,
+    suggested: {concurrency: 1, maxOutputTokens: 12000},
+  },
   custom: {displayName: null, baseUrl: null, key: null},
 };
+
+const presetsWithModels = () =>
+  Object.entries(workerPresets)
+    .filter(([, p]) => p.suggested?.model)
+    .map(([name, p]) => `${name} (${p.suggested.model})`)
+    .join(', ');
 
 export const configKeys = {
   'default-worker': 'The worker that takes tasks with no chosen route (a worker ID)',
@@ -119,8 +166,14 @@ export function addWorker(current, {preset = 'custom', id, model, url, name, key
   if (!url && !template.baseUrl)
     throw Error('A custom worker needs --url with its OpenAI-compatible API address.');
   const baseUrl = workerEndpoint(url ?? template.baseUrl);
+  const suggested = template.suggested ?? {};
+  const usedSuggestedModel = !(typeof model === 'string' && model.trim()) && Boolean(suggested.model);
+  if (usedSuggestedModel) model = suggested.model;
   if (typeof model !== 'string' || !model.trim())
-    throw Error('Name the model with --model, for example --model kimi-k2.');
+    throw Error(
+      `Name the model with --model; ${preset} has no suggested model. Presets with suggestions: ${presetsWithModels()}.`,
+    );
+  const concurrency = suggested.concurrency ?? 1;
   const workerId = identifier(id ?? uniqueId(settings, preset), 'worker ID');
   if (settings.providers.some(p => p.id === workerId))
     throw Error(`A profile called "${workerId}" already exists. Pick another with --id.`);
@@ -138,7 +191,7 @@ export function addWorker(current, {preset = 'custom', id, model, url, name, key
   // Profiles that reach the same service share its slots.
   const sharing = settings.providers.find(p => p.baseUrl === baseUrl);
   const capacityGroup = sharing?.capacityGroup ?? uniqueId({providers: settings.capacityGroups}, workerId);
-  if (!sharing) settings.capacityGroups.push({id: capacityGroup, limit: 1});
+  if (!sharing) settings.capacityGroups.push({id: capacityGroup, limit: concurrency});
   settings.providers.push({
     schema: 1,
     id: workerId,
@@ -154,9 +207,9 @@ export function addWorker(current, {preset = 'custom', id, model, url, name, key
       modelDiscovery: 'manual',
       taskKinds: ['coding', 'consult'],
     },
-    maxContextTokens: null,
-    maxOutputTokens: 12000,
-    concurrency: 1,
+    maxContextTokens: suggested.maxContextTokens ?? null,
+    maxOutputTokens: suggested.maxOutputTokens ?? 12000,
+    concurrency,
     capacityGroup,
     credentialRef,
     streaming: false,
@@ -165,7 +218,7 @@ export function addWorker(current, {preset = 'custom', id, model, url, name, key
     settings.defaults.workerId = workerId;
     settings.defaults.plannerWorkerId = workerId;
   }
-  return {settings: normalizeSettings(settings), workerId, credentialRef};
+  return {settings: normalizeSettings(settings), workerId, credentialRef, usedSuggestedModel};
 }
 
 /** Remove one worker. Its default, planner and routes move to the next worker. */
@@ -237,7 +290,7 @@ export function formatConfig(settings, {file, keys} = {}) {
   lines.push(
     '',
     'Change a value:  mosaic config set KEY VALUE   (keys: ' + Object.keys(configKeys).join(', ') + ')',
-    'Add a worker:    mosaic worker add kimi --model MODEL',
+    'Add a worker:    mosaic worker add kimi',
   );
   return lines.join('\n') + '\n';
 }
@@ -311,10 +364,12 @@ ${Object.entries(configKeys)
   .join('\n')}
 `;
 const workerHelp = `mosaic worker list
-mosaic worker add TYPE --model MODEL [--id ID] [--name NAME] [--url URL] [--no-key] [--key-stdin] [--yes]
+mosaic worker add TYPE [--model MODEL] [--id ID] [--name NAME] [--url URL] [--no-key] [--key-stdin] [--yes]
 mosaic worker remove ID [--yes]
 
 Types: ${Object.keys(workerPresets).join(', ')}
+  Without --model, these use a suggested model: ${presetsWithModels()}.
+  --model always wins. glm, ollama, lmstudio and custom need --model.
   Hosted types ask for an API key, hidden as you type (or read it from stdin with --key-stdin).
   ollama and lmstudio point at the usual address on this Mac and need no key.
   custom needs --url with any OpenAI-compatible API base URL.
@@ -443,7 +498,7 @@ export async function runWorker(paths, args, io) {
     const before = await readCurrent(paths);
     const {readCredentials} = await import('./settings.mjs');
     const existingRefs = Object.keys((await readCredentials(paths)).entries);
-    const {settings, workerId, credentialRef} = addWorker(before, {
+    const {settings, workerId, credentialRef, usedSuggestedModel} = addWorker(before, {
       preset: more[0],
       id: flags.id,
       model: flags.model,
@@ -452,6 +507,10 @@ export async function runWorker(paths, args, io) {
       key: flags['no-key'] ? false : undefined,
       credentialRefs: existingRefs,
     });
+    if (usedSuggestedModel)
+      io.output.write(
+        `Using the suggested model ${settings.providers.find(p => p.id === workerId).model}; pass --model to choose another.\n`,
+      );
     const entries = {};
     if (credentialRef) {
       const key = flags['key-stdin']

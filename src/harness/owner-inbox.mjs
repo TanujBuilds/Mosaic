@@ -7,6 +7,7 @@ import {
 } from './delivery-records.mjs';
 import {stripVTControlCharacters} from 'node:util';
 import {digest, identifier} from './contracts.mjs';
+import {takeoversLeft} from './takeovers.mjs';
 
 export function terminalText(value) {
   return stripVTControlCharacters(typeof value === 'object' ? '' : String(value ?? '')).replace(
@@ -324,7 +325,7 @@ function renderInboxItem(c, goal, task) {
     task,
     task.status === 'uncertain'
       ? 'Execution ownership is uncertain. Inspect saved evidence before recovery.'
-      : canTakeOver(goal, task)
+      : canTakeOver(goal, task) && takeoversLeft(c.store, goal) > 0
         ? 'The worker is stuck. Your coding app can take over its saved work with the same approved plan and review.'
         : 'Work is blocked. Inspect the saved task evidence.',
   );

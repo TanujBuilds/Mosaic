@@ -1,3 +1,4 @@
+// @ts-check
 import {executionApproval} from './execution-ownership.mjs';
 import path from 'node:path';
 import {Journal} from '../project/journal.mjs';
@@ -37,7 +38,11 @@ export function assertNativePreflight(c, g) {
 export async function preflightNativeExecution(
   c,
   input,
-  {config = c.executionConfig, checksFactory, resumeBinding} = {},
+  {
+    config = c.executionConfig,
+    checksFactory,
+    resumeBinding,
+  } = /** @type {{config?: any, checksFactory?: any, resumeBinding?: any}} */ ({}),
 ) {
   const parent = c.store.get('goal', input.goalId),
     revision =

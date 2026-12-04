@@ -1,3 +1,4 @@
+// @ts-check
 // Optional provider metadata only. Never retain the untrusted header value.
 export function parseRetryAfter(value, nowMs) {
   if (

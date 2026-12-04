@@ -123,7 +123,14 @@ export function assertExecutionAvailable(manifest, config = {}) {
       );
   }
 }
-export function approvedChecks(workspace, {checksFactory, config = {}, context = {}} = {}) {
+export function approvedChecks(
+  workspace,
+  {
+    checksFactory,
+    config = {},
+    context = {},
+  } = /** @type {{checksFactory?: any, config?: any, context?: any}} */ ({}),
+) {
   const policy = executionIdentity(workspace.manifest);
   assertExecutionAvailable(workspace.manifest, config);
   let options = {codex: config.codexPath ?? 'codex', backend: policy.backend};

@@ -1,3 +1,4 @@
+// @ts-check
 import {createHostAdapter} from './shared.mjs';
 export const codex = createHostAdapter({
   id: 'codex',

@@ -1,3 +1,4 @@
+// @ts-check
 import {keys, integer, digest} from './contracts.mjs';
 export const isOvernightV2 = manifest =>
   manifest?.mode?.id === 'overnight_review' && manifest.mode.version === 2;

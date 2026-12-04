@@ -1,3 +1,4 @@
+// @ts-check
 const problem = (status, message) => Object.assign(Error(message), {status});
 
 // Internal byte reader shared by login/invoke and deterministic fragment tests.

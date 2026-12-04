@@ -4,7 +4,15 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- The plan you approve now says how many times your coding app may take over a stuck worker (`limits.takeovers`; new drafts propose 1). Mosaic refuses a takeover past that number, the owner inbox stops offering one, and `mosaic scorecard` shows takeovers against the limit. Plans approved before this change have no limit.
+- Type checking: `npm run typecheck` checks the source files that opt in with `// @ts-check` (51 so far), and CI runs it. See `docs/TESTING.md`.
+- Projects that use Git LFS now work, with LFS files read-only: Mosaic never runs git-lfs, workers and checks see pointer files, and a change that edits or deletes an LFS file does not land.
+- The capacity and write-scope check no longer reads every past task. It reads unfinished tasks, finished tasks that still hold a writer, and a goal's tasks only when a check needs them; a test compares its decisions with a full scan.
 - The native check supervisor is now built for macOS 15 and later (it was built for macOS 26 only). The macOS 15 probe also checks the shipped binaries. The installer still requires macOS 26 until a release ships the rebuilt supervisor; the release checklist says how to lower it.
+- `mosaic worker add kimi` (also openai, deepseek, openrouter) works without `--model`: each hosted type suggests a model, checked against the provider's docs on 2026-12-03, and sets how many tasks it runs at once and its token limits. `--model` always wins.
+- `mosaic observe` has a Team section: each worker's running jobs against its limit, your coding app's jobs, and how many service slots are in use.
+- A test install made with `./install --home DIR` gets its own background service name, so it can run next to your real install. Add `--service` to run it as a background service; without it, run `mosaic serve` yourself as before.
+- Workflow recipes are removed (about 3,000 lines). Use `backlog_submit` for grouped work. Saved recipe runs still show in the backlog, and a pending recipe operation from an old version is marked failed at startup instead of running.
 - A macOS 15 probe workflow runs the Mac test suite on macOS 15 to show what still needs macOS 26. It only gathers evidence; the installer still requires macOS 26.
 - Another review before landing: the landing pop-up and your coding app's approval form offer "Another review" while the approved plan has a review left. Asking in chat works too (`task_review_again`). Every change is still reviewed at least once; nothing can skip review. New drafts now budget two reviews so a correction or an extra review fits.
 - When a worker gets stuck, your coding app now tells you the frontier model is taking over, takes over the saved work with `task_takeover` and finishes it under the same approved plan and review. The owner inbox marks a stuck worker's job as one the coding app can take over, and `mosaic scorecard` shows which jobs were taken over and why.

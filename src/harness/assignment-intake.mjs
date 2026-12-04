@@ -234,7 +234,7 @@ function inspectInput(raw, registry, c) {
   }
 
   const limits = object(raw.limits) ? raw.limits : {};
-  fields(raw.limits, ['hours', 'maxTasks', 'reviewAgentRuns', 'taskLimits'], 'limits');
+  fields(raw.limits, ['hours', 'maxTasks', 'reviewAgentRuns', 'takeovers', 'taskLimits'], 'limits');
   const maxTasks = isOvernightV2({mode}) ? 10 : 100;
   const maxReviewers = mode && mode.review !== 'operator' && !raw.reviewPolicy && !c?.selectedHost ? 0 : 10;
   for (const [name, min, max] of [
@@ -249,6 +249,13 @@ function inspectInput(raw, registry, c) {
       `Explicitly set ${name} to ${min === max ? min : `${min}–${max}`}.`,
     );
   }
+  if (
+    Object.hasOwn(limits, 'takeovers') &&
+    !(Number.isInteger(limits.takeovers) && limits.takeovers >= 0 && limits.takeovers <= 10)
+  )
+    issues.push(
+      issue('invalid_input', 'limits.takeovers', 'Set takeovers to 0–10, or leave it out for no limit.'),
+    );
   if (isOvernightV2({mode})) {
     const policy = object(raw.overnightPolicy) ? raw.overnightPolicy : {};
     need(
@@ -302,7 +309,7 @@ async function inspectCheckout(project, codexIntake) {
   const filter = () =>
     failure(
       'unsupported_git_filter',
-      'Choose a checkout without configured Git clean, smudge or process filters or tracked paths using filter attributes.',
+      'Choose a checkout without configured Git clean, smudge or process filters or tracked paths using filter attributes. Git LFS is the one supported filter; its files stay read-only.',
     );
   const checkoutFailure = (error, fallback) => {
     if (error.code === 'unsupported_config')
@@ -384,13 +391,15 @@ async function inspectCheckout(project, codexIntake) {
     }
     const tracked = new Map(index.map(entry => [entry.slice(entry.indexOf('\t') + 1), entry.slice(2, 8)]));
     // A repository attribute can select a driver from suppressed system/user config.
-    // Use attribute names only, and fail closed even if the driver is unavailable here.
+    // Fail closed even if the driver is unavailable here. The one exception is
+    // Git LFS, which Mosaic's Git settings never run: LFS files stay pointers
+    // and integration refuses any change to them (read-only LFS, R44).
     if (tracked.size) {
-      const attributes = await git(
-        ['check-attr', '--all', '--stdin', '-z'],
-        [...tracked.keys()].join('\0') + '\0',
-      );
-      if (attributes.split('\0').some((name, index) => index % 3 === 1 && name === 'filter')) return filter();
+      const attributes = (
+        await git(['check-attr', '--all', '--stdin', '-z'], [...tracked.keys()].join('\0') + '\0')
+      ).split('\0');
+      for (let index = 1; index + 1 < attributes.length; index += 3)
+        if (attributes[index] === 'filter' && attributes[index + 1] !== 'lfs') return filter();
     }
     const status = await git([
       'status',
