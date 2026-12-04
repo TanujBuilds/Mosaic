@@ -4,6 +4,7 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- Learning is removed (about 3,300 lines): the `memory_retrieve` and `learning_*` tools, project guidance and the dashboard Learning view. Old learning tasks stay readable; new ones are refused with a clear message, and a pending learning operation from an old version is marked failed at startup instead of running.
 - The plan you approve now says how many times your coding app may take over a stuck worker (`limits.takeovers`; new drafts propose 1). Mosaic refuses a takeover past that number, the owner inbox stops offering one, and `mosaic scorecard` shows takeovers against the limit. Plans approved before this change have no limit.
 - Type checking: `npm run typecheck` checks the source files that opt in with `// @ts-check` (51 so far), and CI runs it. See `docs/TESTING.md`.
 - Projects that use Git LFS now work, with LFS files read-only: Mosaic never runs git-lfs, workers and checks see pointer files, and a change that edits or deletes an LFS file does not land.
