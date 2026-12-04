@@ -1,3 +1,4 @@
+// @ts-check
 import {createInterface} from 'node:readline/promises';
 import {identifier} from '../harness/contracts.mjs';
 
@@ -24,7 +25,11 @@ export async function chooseGoal(invoke, goalId, {active = false} = {}) {
 
 export async function confirmTerminal(
   message,
-  {input = process.stdin, output = process.stdout, confirm} = {},
+  {
+    input = process.stdin,
+    output = process.stdout,
+    confirm,
+  } = /** @type {{input?: any, output?: any, confirm?: any}} */ ({}),
 ) {
   if (confirm) return (await confirm(message)) === true;
   if (!input.isTTY || !output.isTTY)

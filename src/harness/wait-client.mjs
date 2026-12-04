@@ -1,3 +1,4 @@
+// @ts-check
 import {open} from 'node:fs/promises';
 import path from 'node:path';
 import {constants} from 'node:fs';
@@ -16,7 +17,11 @@ async function readBounded(file, max) {
 }
 /** Private connection bytes never leave this client. No coordinator construction or fallback. */
 export function waitClient(root) {
-  return async (name, input, {signal, timeoutMs} = {}) => {
+  return async (
+    name,
+    input,
+    {signal, timeoutMs} = /** @type {{signal?: AbortSignal, timeoutMs?: number}} */ ({}),
+  ) => {
     if (!['task_get', 'operation_get', 'events_wait'].includes(name)) throw fault('request_failed');
     let cfg, url;
     try {

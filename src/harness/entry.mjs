@@ -1,3 +1,4 @@
+// @ts-check
 import {realpathSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 // macOS temporary paths have /var and /private/var aliases. Compare canonical

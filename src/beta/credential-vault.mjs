@@ -1,3 +1,4 @@
+// @ts-check
 // Provider API keys at rest. credentials.json keeps its place in the crash-safe
 // setup, repair and migration steps, but on a real Mac home its entries are
 // sealed with AES-256-GCM. The 256-bit sealing key lives in the login Keychain,
@@ -122,12 +123,12 @@ export function openSealed(raw, key) {
 }
 
 // What to write to a credential file: sealed on a real Mac home, plain otherwise.
-export function credentialFileValue(paths, credentials, {keychain} = {}) {
+export function credentialFileValue(paths, credentials, {keychain} = /** @type {{keychain?: any}} */ ({})) {
   if (isSealed(credentials) || !usesKeychain(paths)) return credentials;
   return sealCredentials(credentials, keychainKey({create: true, keychain}));
 }
 
 // Turn a credential file's JSON into plain {schema: 1, entries}.
-export function openCredentialFile(raw, {keychain} = {}) {
+export function openCredentialFile(raw, {keychain} = /** @type {{keychain?: any}} */ ({})) {
   return isSealed(raw) ? openSealed(raw, keychainKey({keychain})) : raw;
 }

@@ -1,3 +1,4 @@
+// @ts-check
 import {isOvernightV2} from './overnight.mjs';
 
 const roleDescriptions = {

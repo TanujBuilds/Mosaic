@@ -1,3 +1,4 @@
+// @ts-check
 import {lstat} from 'node:fs/promises';
 import {digest, keys, text} from './contracts.mjs';
 

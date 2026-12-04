@@ -1,3 +1,4 @@
+// @ts-check
 import {previewRoute} from './runtime.mjs';
 export function registerRoutingTools({add, c, taskSchema}) {
   add(
