@@ -4,6 +4,7 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- Storage version 2: large saved replies are kept once, compressed, instead of a full task copy in every reply; replays return the same bytes. Mosaic upgrades the database on start after writing a private backup (`harness.sqlite3.v1-backup`); it waits if an older coordinator is still running and stops with a clear message if the disk is too full. Older versions refuse the upgraded database, so to go back, use `mosaic rollback` with the backup.
 - Projects that use Git LFS now work, with LFS files read-only: Mosaic never runs git-lfs, workers and checks see pointer files, and a change that edits or deletes an LFS file does not land.
 - The capacity and write-scope check no longer reads every past task. It reads unfinished tasks, finished tasks that still hold a writer, and a goal's tasks only when a check needs them; a test compares its decisions with a full scan.
 - The native check supervisor is now built for macOS 15 and later (it was built for macOS 26 only). The macOS 15 probe also checks the shipped binaries. The installer still requires macOS 26 until a release ships the rebuilt supervisor; the release checklist says how to lower it.
