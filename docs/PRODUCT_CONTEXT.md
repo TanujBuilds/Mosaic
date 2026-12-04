@@ -40,7 +40,7 @@ The earlier November 17 source `ddd922c` retains its support-export/private-read
 
 Listing models and fixed-message inference tests establish limited connectivity evidence, not coding quality, context capacity or an actual app connection. Actual host discovery/calls (M003), useful ordinary owner projects (M079), three real independently addressable workers (M063), clean-Mac use and distribution authenticity remain separate requirements. A first owner task alone does not close M079; a supported one-worker trial does not require three workers. M001 remains blocked by the native TCP/Unix boundary and absent Postgres proof. Public source availability does not waive these gates.
 
-Host review is pulled by an active conversation. A disconnected app retains a durable wait; no automatic chat wakeup or silent API fallback is promised. Explicit API review can run automatically in collaborative or overnight mode under its approved policy and limits. Legacy detached overnight review has its own configured reviewer. Research remains parked in this coding-core scope; historical research packets grant no new authority.
+Host review is pulled by an active conversation. A disconnected app retains a durable wait; no automatic chat wakeup or silent API fallback is promised. Explicit API review can run automatically in collaborative or overnight mode under its approved policy and limits. Legacy detached overnight review has its own configured reviewer. Research missions were removed on December 3, 2026 (R31); old research tasks stay readable and historical research packets grant no new authority.
 
 ## Development, privacy and release boundaries
 
