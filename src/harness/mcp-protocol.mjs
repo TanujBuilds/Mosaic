@@ -162,7 +162,9 @@ export class McpStdioServer {
   #inflight = new Map(); // client request id -> AbortController
   #pending = new Map(); // our request id -> settle(responseOrError)
   #nextId = 0;
-  #buffer;
+  #chunks = []; // the unterminated end of the input: no newline seen yet
+  #chunksLength = 0;
+  #drain; // one shared promise while the output is backpressured
   #input;
   #output;
   #inputEnded = false;
@@ -230,7 +232,8 @@ export class McpStdioServer {
     this.#input.off('error', this.#onError);
     this.#input.off('end', this.#onEnd);
     if (!this.#input.listenerCount('data')) this.#input.pause();
-    this.#buffer = undefined;
+    this.#chunks = [];
+    this.#chunksLength = 0;
     for (const controller of this.#inflight.values()) controller.abort();
     this.#inflight.clear();
     this.#failPending();
@@ -290,8 +293,19 @@ export class McpStdioServer {
   #send(message) {
     return new Promise((resolve, reject) => {
       if (this.#closed) return reject(Error('Not connected'));
-      if (this.#output.write(JSON.stringify(message) + '\n')) resolve(undefined);
-      else this.#output.once('drain', () => resolve(undefined));
+      if (this.#output.write(JSON.stringify(message) + '\n')) return resolve(undefined);
+      // Every writer waiting on a full output shares one 'drain' listener.
+      this.#drain ??= new Promise(done => {
+        const finish = () => {
+          this.#output.off('drain', finish);
+          this.#output.off('close', finish);
+          this.#drain = undefined;
+          done(undefined);
+        };
+        this.#output.once('drain', finish);
+        this.#output.once('close', finish);
+      });
+      this.#drain.then(resolve);
     });
   }
 
@@ -312,18 +326,28 @@ export class McpStdioServer {
     this.#failPending();
   };
 
+  // Lines are framed on newlines. Only the unterminated end is kept, and a
+  // line longer than MAX_BUFFER_BYTES closes the connection before it is stored.
   #onData = chunk => {
     if (!Buffer.isBuffer(chunk)) chunk = Buffer.from(chunk);
-    if ((this.#buffer?.length ?? 0) + chunk.length > MAX_BUFFER_BYTES) {
-      this.#buffer = undefined;
-      this.onerror?.(Error(`ReadBuffer exceeded maximum size of ${MAX_BUFFER_BYTES} bytes`));
-      return this.close();
-    }
-    this.#buffer = this.#buffer ? Buffer.concat([this.#buffer, chunk]) : chunk;
-    let index;
-    while (!this.#closed && this.#buffer && (index = this.#buffer.indexOf(10)) !== -1) {
-      const line = this.#buffer.toString('utf8', 0, index).replace(/\r$/, '');
-      this.#buffer = this.#buffer.subarray(index + 1);
+    while (!this.#closed && chunk.length) {
+      const index = chunk.indexOf(10),
+        end = index === -1 ? chunk.length : index;
+      if (this.#chunksLength + end > MAX_BUFFER_BYTES) {
+        this.onerror?.(Error(`ReadBuffer exceeded maximum size of ${MAX_BUFFER_BYTES} bytes`));
+        return this.close();
+      }
+      if (index === -1) {
+        this.#chunks.push(chunk);
+        this.#chunksLength += chunk.length;
+        return;
+      }
+      const line = Buffer.concat([...this.#chunks, chunk.subarray(0, index)])
+        .toString('utf8')
+        .replace(/\r$/, '');
+      this.#chunks = [];
+      this.#chunksLength = 0;
+      chunk = chunk.subarray(index + 1);
       this.#onLine(line);
     }
   };
@@ -340,8 +364,9 @@ export class McpStdioServer {
     if (kind === 'request') return this.#onRequest(message);
     if (kind === 'notification') return this.#onNotification(message);
     if (kind) return this.#onResponse(message);
-    // Never answer something shaped like a response, to avoid reply loops.
-    if (!isObject(message) || !('result' in message || 'error' in message))
+    // Never answer something shaped like a response, to avoid reply loops, nor
+    // an object with no id: that is a notification, and notifications get no reply.
+    if (isObject(message) ? 'id' in message && !('result' in message || 'error' in message) : true)
       this.#reply(
         isId(message?.id) ? message.id : undefined,
         rpcError(ErrorCode.InvalidRequest, 'Invalid Request'),
@@ -399,7 +424,7 @@ export class McpStdioServer {
   }
 
   #onResponse(response) {
-    const settle = this.#pending.get(Number(response.id));
+    const settle = this.#pending.get(response.id);
     if (!settle) return this.onerror?.(Error('Received a response for an unknown message ID'));
     if (response.error)
       settle(new McpError(response.error.code, response.error.message, response.error.data));

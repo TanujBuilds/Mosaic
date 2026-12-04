@@ -254,6 +254,66 @@ test('standard JSON-RPC error codes', async t => {
   assert.equal(server.lines.length, 0);
 });
 
+test('messages without an id never get a reply', async t => {
+  const server = start();
+  stop(t, server);
+  await server.initialize();
+  for (const raw of [
+    '{"jsonrpc":"2.0","method":"ping","params":[1]}',
+    '{"jsonrpc":"2.0","method":"tools/call","params":{"name":7}}',
+    '{"jsonrpc":"2.0","method":"nope","extra":true}',
+    '{"jsonrpc":"1.0","method":"ping"}',
+    '{"jsonrpc":"2.0","error":{"code":-32600,"message":"bad"}}',
+    '{"jsonrpc":"2.0","error":{"code":"x"}}',
+    '{"jsonrpc":"2.0","result":{}}',
+  ])
+    server.send(raw);
+  assert.deepEqual(await server.request(1, 'ping'), {result: {}, jsonrpc: '2.0', id: 1});
+  assert.equal(server.lines.length, 0);
+});
+
+test('a line over the limit closes the connection without answering, even with its newline', async t => {
+  const server = start();
+  stop(t, server);
+  await server.initialize();
+  const big = Buffer.alloc(MAX_BUFFER_BYTES + 1, 'a');
+  server.write(Buffer.concat([big, Buffer.from('\n{"jsonrpc":"2.0","id":5,"method":"ping"}\n')]));
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.equal(server.lines.length, 0);
+  // A line of exactly the limit is still read.
+  const ok = start();
+  stop(t, ok);
+  await ok.initialize();
+  const prefix = '{"jsonrpc":"2.0","method":"notifications/x","params":{"pad":"';
+  const suffix = '"}}';
+  ok.write(prefix + 'a'.repeat(MAX_BUFFER_BYTES - prefix.length - suffix.length) + suffix + '\n');
+  assert.deepEqual(await ok.request(2, 'ping'), {result: {}, jsonrpc: '2.0', id: 2});
+});
+
+test('writers blocked by a full output share one drain listener', async () => {
+  const {EventEmitter} = await import('node:events');
+  const {McpStdioServer} = await import('../src/harness/mcp-protocol.mjs');
+  const output = Object.assign(new EventEmitter(), {writes: 0, full: true});
+  output.write = () => (output.writes++, !output.full);
+  const server = new McpStdioServer({name: 'drain', version: '1'});
+  await server.connect({input: Object.assign(new EventEmitter(), {pause() {}}), output});
+  let settled = 0;
+  const writers = [1, 2, 3].map(n =>
+    server.notification({method: 'notifications/n' + n}).then(() => settled++),
+  );
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(output.writes, 3);
+  assert.equal(output.listenerCount('drain'), 1);
+  assert.equal(settled, 0);
+  output.full = false;
+  output.emit('drain');
+  await Promise.all(writers);
+  assert.equal(output.listenerCount('drain'), 0);
+  assert.equal(output.listenerCount('close'), 0);
+  await server.notification({method: 'notifications/after'});
+  await server.close();
+});
+
 test('lines split across chunks, CRLF endings and multibyte text are framed correctly', async t => {
   const server = start();
   stop(t, server);
@@ -343,10 +403,9 @@ test('elicitation round trip uses ids from 0, matches responses and reports erro
   }));
   assert.equal(accepted.outgoing.id, 0);
   assert.deepEqual(accepted.value, {answer: {action: 'accept', content: {ok: true}}});
-  // A string id equal to the number still matches, as in the SDK.
   const declined = await ask('b', id => ({
     jsonrpc: '2.0',
-    id: String(id),
+    id,
     result: {action: 'decline', content: null},
   }));
   assert.equal(declined.outgoing.id, 1);
@@ -363,6 +422,24 @@ test('elicitation round trip uses ids from 0, matches responses and reports erro
   assert.equal(invalid.reply.result.isError, true);
   assert.equal(invalid.value.code, null);
   assert.match(invalid.value.message, /Invalid elicitation result/);
+});
+
+test('an elicitation reply must carry the exact request id', async t => {
+  const server = start();
+  stop(t, server);
+  await server.initialize({elicitation: {form: {}}});
+  server.send({jsonrpc: '2.0', id: 'a', method: 'tools/call', params: {name: 'ask', arguments: {}}});
+  const outgoing = await server.next(m => m.method === 'elicitation/create', 'elicitation');
+  assert.equal(outgoing.id, 0);
+  const answer = {action: 'accept', content: {ok: true}};
+  for (const id of ['0', '00', ' 0', 0.5, true])
+    server.send({jsonrpc: '2.0', id, result: answer});
+  // None of them settles the request; the call stays unanswered.
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(server.lines.length, 0);
+  server.send({jsonrpc: '2.0', id: 0, result: answer});
+  const reply = await server.reply('a');
+  assert.deepEqual(JSON.parse(reply.result.content[0].text), {answer});
 });
 
 test('an unanswered elicitation times out with -32001 and a cancellation notice', async t => {
