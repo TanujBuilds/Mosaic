@@ -26,7 +26,6 @@ import {
   fileBytes,
   hash,
   jsonFile,
-  label,
   privateDirectories,
   readMaintenanceDatabase,
   withLock,
@@ -37,7 +36,12 @@ import {assertIdle} from './maintenance-idle.mjs';
 const exec = promisify(execFile);
 const launchctl = (...args) => exec('/bin/launchctl', args, {timeout: 5000, maxBuffer: 65536});
 const domain = () => `gui/${process.getuid()}`;
-const serviceId = () => domain() + '/' + label;
+const serviceId = paths => domain() + '/' + paths.label;
+// A real install always uses launchd. An isolated install uses it only after
+// `./install --home DIR --service` saved the opt-in marker.
+export async function usesLaunchd(paths) {
+  return !paths.isolated || !!(await entry(paths.serviceOptIn));
+}
 const xml = value =>
   value
     .replaceAll('&', '&amp;')
@@ -51,7 +55,7 @@ export function launchAgent(paths) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>Label</key><string>${label}</string>
+<key>Label</key><string>${paths.label}</string>
 <key>ProgramArguments</key><array>${args}</array>
 <key>WorkingDirectory</key><string>${xml(paths.state)}</string>
 <key>RunAtLoad</key><true/>
@@ -73,9 +77,9 @@ export async function assertMaintenanceIdle(paths, options = {}) {
 }
 
 async function loaded(paths) {
-  if (paths.isolated) return false;
+  if (!(await usesLaunchd(paths))) return false;
   try {
-    await launchctl('print', serviceId());
+    await launchctl('print', serviceId(paths));
     return true;
   } catch {
     return false;
@@ -92,7 +96,7 @@ async function online(paths) {
 }
 
 export async function verifyLaunchAgent(paths, {allowUnrecorded = false} = {}) {
-  if (paths.isolated) return false;
+  if (!(await usesLaunchd(paths))) return false;
   const old = await fileBytes(paths.plist, {max: 32768});
   const receipt =
     old && !allowUnrecorded ? await jsonFile(paths.ownership, {privateFile: true, max: 8192}) : null;
@@ -113,8 +117,7 @@ export async function stopForMaintenance(
   const owned = await verifyLaunchAgent(paths, {allowUnrecorded});
   const registered = owned && (await loaded(paths));
   if (await online(paths)) {
-    if (paths.isolated || !registered)
-      throw Error('Stop the foreground Mosaic Beta coordinator before maintenance.');
+    if (!registered) throw Error('Stop the foreground Mosaic Beta coordinator before maintenance.');
     if (beforeRegisteredStop) {
       await assertMaintenanceIdle(paths);
       await beforeRegisteredStop();
@@ -135,12 +138,12 @@ export async function stopForMaintenance(
     await assertMaintenanceIdle(paths, {offline: true});
     if (registered) await beforeRegisteredStop?.();
   }
-  if (registered) await launchctl('bootout', serviceId());
+  if (registered) await launchctl('bootout', serviceId(paths));
   return registered;
 }
 
 export async function startLaunchAgent(paths, {allowUnrecorded = false} = {}) {
-  if (paths.isolated) return false;
+  if (!(await usesLaunchd(paths))) return false;
   const owned = await verifyLaunchAgent(paths, {allowUnrecorded});
   if (!owned) {
     await mkdir(path.dirname(paths.plist), {recursive: true, mode: 0o700});
@@ -154,7 +157,7 @@ export async function startLaunchAgent(paths, {allowUnrecorded = false} = {}) {
     }
   } else if (!(await online(paths))) {
     try {
-      await launchctl('kickstart', serviceId());
+      await launchctl('kickstart', serviceId(paths));
     } catch {
       throw Error('Could not start the registered Mosaic Beta LaunchAgent');
     }
@@ -167,9 +170,9 @@ export async function startLaunchAgent(paths, {allowUnrecorded = false} = {}) {
 }
 
 export async function rollbackLaunchAgent(paths, {existed, registered}) {
-  if (paths.isolated) return;
+  if (!(await usesLaunchd(paths))) return;
   if (existed && registered) return startLaunchAgent(paths);
-  if (await loaded(paths)) await launchctl('bootout', serviceId());
+  if (await loaded(paths)) await launchctl('bootout', serviceId(paths));
   if (!existed && (await verifyLaunchAgent(paths, {allowUnrecorded: true}))) await rm(paths.plist);
   if (registered) await startLaunchAgent(paths);
 }

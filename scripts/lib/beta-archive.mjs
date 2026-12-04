@@ -54,8 +54,6 @@ export async function sourceClosure(repo, entries) {
   }
   for (const entry of entries) await walk(entry);
   // Explicit non-module closure. No arbitrary checkout traversal or local data.
-  for (const name of await listFiles(path.join(repo, 'src/harness/workflow-recipes/definitions')))
-    found.add('src/harness/workflow-recipes/definitions/' + name);
   const c = 'src/project/check-backends/native-supervisor.c',
     cFile = path.join(repo, c);
   if (!(await lstat(cFile)).isFile() || (await realpath(cFile)) !== cFile)

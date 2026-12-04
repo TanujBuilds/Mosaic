@@ -9,7 +9,6 @@ import {Coordinator} from '../../../src/harness/coordinator.mjs';
 import {Dispatcher} from '../../../src/harness/tools.mjs';
 import {Worker} from '../../../src/harness/worker.mjs';
 import {ProviderRegistry} from '../../../src/harness/providers/registry.mjs';
-import {WorkflowRecipes} from '../../../src/harness/workflow-recipes/service.mjs';
 import {Journal} from '../../../src/project/journal.mjs';
 import {git} from '../../../src/project/process.mjs';
 import {assertNoGitRepositoryOverride} from '../../../scripts/lib/git-environment.mjs';
@@ -26,10 +25,10 @@ const dummy={a:'dummy-native-a',b:'dummy-native-b'};
 const checkText=await readFile(new URL('checks/download.mjs',validation),'utf8');
 const protectedCheckHash='c4d9bac20d9fe9653505d4c60d3d5e417a2ab38950a56a21497e2dfce814fd72';
 const routing={backend:{version:1,category:'backend'},frontend:{version:1,category:'frontend'}};
-const definition={schemaVersion:1,id:'offline-two-parts',version:1,title:'Two checked fixture parts',mode:'collaborative',parameters:{},tasks:[
- {key:'backend',kind:'coding',objective:'Repair CSV selected-row export',acceptance:['Only selected rows are downloaded as exact CSV bytes'],dependsOn:[],permissions:{readPaths:['package.json','src/','checks/'],writePaths:[backend],checks:['unit','download']}},
- {key:'frontend',kind:'coding',objective:'Extract CSV field encoding while preserving exact bytes',acceptance:['Encoder refactor passes unchanged unit and Chromium checks'],dependsOn:['backend'],permissions:{readPaths:['package.json','src/','checks/'],writePaths:[frontend],checks:['unit','download']}},
-],provenance:{source:'Offline developer fixture',description:'Trusted fixture recipe; never installed into the shipping catalog'}};
+const items=[
+ {key:'backend',dependsOnKeys:[],task:{kind:'coding',actor:'deepseek',objective:'Repair CSV selected-row export',acceptance:['Only selected rows are downloaded as exact CSV bytes'],permissions:{readPaths:['package.json','src/','checks/'],writePaths:[backend],checks:['unit','download']},routing:routing.backend}},
+ {key:'frontend',dependsOnKeys:['backend'],task:{kind:'coding',actor:'deepseek',objective:'Extract CSV field encoding while preserving exact bytes',acceptance:['Encoder refactor passes unchanged unit and Chromium checks'],permissions:{readPaths:['package.json','src/','checks/'],writePaths:[frontend],checks:['unit','download']},routing:routing.frontend}},
+];
 
 // Only inference and assessment are scripted. Workspace edits, sandbox denial
 // probes, protected candidate/combined checks, recovery and integration are real.
@@ -43,7 +42,7 @@ export async function runComposition({root,review='host',beta=false}) {
  await mkdir(root,{mode:0o700}); // Refuse existing roots; never overwrite state or reset spend.
  const artifact=await buildFixtureArtifact(root),nativeCheckRuntime=artifact.config,executionPolicy=artifact.policy;
  const repo=path.join(root,'repo'),state=path.join(root,'state'),servers=[],calls=[],errors=[];
- let c,d,worker,recipes,owner,generation=0,sequence=0,active=0,maxActive=0,now=Date.now();
+ let c,d,worker,owner,generation=0,sequence=0,active=0,maxActive=0,now=Date.now();
  try {
   const endpoints=[];
   for(const id of ['a','b']){
@@ -78,7 +77,6 @@ export async function runComposition({root,review='host',beta=false}) {
    const providers=ProviderRegistry({profiles:[...endpoints,reviewer],credentialResolver:ref=>dummy[ref.replace('fixture-key-','')]});
    c=new Coordinator({root:state,beta,selectedHost:'cursor',providerRegistry:providers,now:()=>now,nativeCheckRuntime,executionPolicy});owner='composition-'+(++generation);c.acquireWorker(owner);
    worker=new Worker({c,owner,config:{environment:'fixture',beta,nativeCheckRuntime}});d=new Dispatcher({c,worker,config:{environment:'fixture',beta,nativeCheckRuntime}});
-   recipes=new WorkflowRecipes({c});recipes.register(definition);
   };
   const restart=async()=>{await d.whenIdle();c.releaseWorker(owner);c.close();now+=1000;connect();};
   const invoke=(name,input={})=>d.invoke(name,input),mutate=(name,input,key='fixture-'+(++sequence))=>invoke(name,{...input,idempotencyKey:key});
@@ -93,11 +91,11 @@ export async function runComposition({root,review='host',beta=false}) {
   const raw={submissionId:'offline-composition',objective:'Repair selected-row CSV download and retain exact encoding through a second routed change',acceptance:['Both checked changes are integrated'],environment:'fixture',mode:'collaborative',executionPolicy,limits:{hours:1,maxTasks:2,reviewAgentRuns:4},project:{repo,baseCommit,readPaths:['package.json','src/','checks/'],writePaths:['src/'],checks:[{id:'unit',argv:[path.join(artifact.root,'node'),'checks/unit.mjs'],timeoutMs:10000},{id:'download',argv:[path.join(artifact.root,'node'),'checks/download.mjs'],timeoutMs:25000}],behavioralChecks:[{criterionId:'csv',description:'Exact selected CSV bytes remain protected',checkIds:['unit','download']}]},providerPolicy:{version:1,workers,plannerWorkerId:'worker-a',defaultWorkerId:'worker-a',maxConcurrentTasks:1,capacityGroups:endpoints.map(p=>({id:p.capacityGroup,limit:1}))},routingPolicy:{version:1,rules:[{id:'backend-rule',category:'backend',providerId:'worker-a'},{id:'frontend-rule',category:'frontend',providerId:'worker-b'}],defaultWorkerId:'worker-a'},reviewPolicy:review==='api'?{version:1,source:'api',reviewer:c.providerRegistry.get(reviewer.id,reviewer.revision),fallback:'wait'}:{version:1,source:'host',hostId:'cursor',fallback:'wait'}};
   const draft=await mutate('assignment_prepare',{manifest:raw},'prepare');assert.equal(draft.status,'prepared',JSON.stringify(draft));
   const goal=await mutate('goal_activate',{goalId:draft.goalId,hash:draft.hash},'activate');
-  const previewInput={goalId:goal.id,recipeId:definition.id,version:1,parameters:{},taskRouting:routing};
-  const preview=recipes.preview(previewInput);assert.equal(preview.launchable,true,JSON.stringify(preview.diagnostics));assert.deepEqual(preview.requirements.tasks.map(task=>task.route.binding.providerId),['worker-a','worker-b']);assert.equal(calls.length,0);
-  const submission={...previewInput,expectedGoalHash:goal.hash,definitionDigest:preview.definitionDigest,parameterDigest:preview.parameterDigest,previewDigest:preview.previewDigest,submissionId:'two-parts'};
-  const run=recipes.submit(submission,'recipe'),initial=run.tasks.map(id=>c.getTask(id));assert.equal(initial.length,2);assert.ok(initial.every(task=>!task.providerBinding));
-  await restart();assert.deepEqual(run.tasks.map(id=>c.getTask(id)),initial);assert.deepEqual(recipes.submit(submission,'recipe'),run);assert.deepEqual(recipes.submit(submission,'recipe-replay'),run);
+  const groupInput={goalId:goal.id,expectedGoalHash:goal.hash,expectedGoalVersion:goal.version,submissionId:'two-parts',items};
+  const preview=await invoke('backlog_preview',groupInput);assert.equal(preview.valid,true,JSON.stringify(preview));assert.equal(calls.length,0);
+  const submission=groupInput,submit=key=>mutate('backlog_submit',submission,key);
+  const group=await submit('group'),run={...group,tasks:group.items.map(item=>item.taskId)},initial=run.tasks.map(id=>c.getTask(id));assert.equal(initial.length,2);assert.ok(initial.every(task=>!task.providerBinding));
+  await restart();assert.deepEqual(run.tasks.map(id=>c.getTask(id)),initial);assert.deepEqual(await submit('group'),group);assert.deepEqual(await submit('group-replay'),group);
   const [first,second]=run.tasks;
   const retain=(before,after)=>{for(const field of ['providerBinding','route','routeHash','checkpoint','spent','deadline','hash','goalVersion','attempts'])assert.deepEqual(after[field],before[field],field);};
   for(const phase of ['apply','checks']){
@@ -140,7 +138,7 @@ export async function runComposition({root,review='host',beta=false}) {
    assert.equal((await invoke('outcomes_report',{goalId:goal.id})).counts.usefulAccepted,index+1);accepted.push({input,result});
   }
   const requestsBefore=c.store.db.prepare('SELECT * FROM requests ORDER BY id').all(),eventsBefore=c.store.events(0,1000),postsBefore=calls.filter(call=>call.method==='POST').length;
-  await restart();assert.deepEqual(recipes.submit(submission,'recipe'),run);
+  await restart();assert.deepEqual(await submit('group'),group);
   for(let n=0;n<2;n++){await replayAssessments[n]();assert.deepEqual((await operation('task_integrate',accepted[n].input,'integrate-'+n)).result,accepted[n].result);}
   await worker.tick();assert.equal(calls.filter(call=>call.method==='POST').length,postsBefore);assert.deepEqual(c.store.db.prepare('SELECT * FROM requests ORDER BY id').all(),requestsBefore);
   const events=c.store.events(0,1000);for(const id of run.tasks){assert.equal(events.filter(e=>e.task_id===id&&e.type==='task.routed').length,1);assert.equal(events.filter(e=>e.task_id===id&&e.type==='task.reviewed').length,1);assert.equal(events.filter(e=>e.task_id===id&&e.type==='task.integrated').length,1);}

@@ -36,6 +36,13 @@ const unfinishedTask =
   terminalTaskStatuses.map(status => "'" + status + "'").join(',') +
   '),1) ELSE 1 END';
 
+// A finished task whose native writer is still marked active keeps its write
+// scope. Its truthiness matches JavaScript's: JSON false, 0, "" and null are off.
+const finishedWriterTask =
+  "kind='task' AND json_valid(data) AND json_extract(data,'$.status') IN (" +
+  terminalTaskStatuses.map(status => "'" + status + "'").join(',') +
+  ") AND COALESCE(json_extract(data,'$.native.writerActive'),0) NOT IN (0,'')";
+
 export class Store {
   constructor(root) {
     this.root = path.resolve(root);
@@ -57,6 +64,7 @@ export class Store {
    -- key orders by id and requires a temporary sort of full record payloads.
    CREATE INDEX IF NOT EXISTS records_kind ON records(kind);
    CREATE INDEX IF NOT EXISTS records_unfinished_tasks ON records(kind) WHERE ${unfinishedTask};
+   CREATE INDEX IF NOT EXISTS records_finished_writer_tasks ON records(kind) WHERE ${finishedWriterTask};
    CREATE INDEX IF NOT EXISTS records_task_goal ON records(${taskGoalId}) WHERE kind='task';
    CREATE INDEX IF NOT EXISTS records_operation_task ON records(${operationTaskId}) WHERE kind='operation';
    CREATE INDEX IF NOT EXISTS records_escaped_nul ON records(kind) WHERE ${escapedNul};
@@ -75,6 +83,16 @@ export class Store {
     this.readDataVersion = this.db.prepare('PRAGMA data_version');
     this.readHasTasksForGoal = this.db.prepare(
       `SELECT 1 FROM records WHERE kind='task' AND (${taskGoalId})=? LIMIT 1`,
+    );
+    // Candidates only: the write-scope check decides. Rows SQLite may read
+    // differently from JSON.parse are always included (see escapedNul).
+    this.readFinishedWriterTasks = this.db.prepare(
+      `SELECT data FROM records WHERE rowid IN (` +
+        `SELECT rowid FROM records INDEXED BY records_finished_writer_tasks WHERE ${finishedWriterTask} ` +
+        `UNION SELECT rowid FROM records WHERE kind='task' AND ${unreadableJson} ` +
+        // Any escaped NUL, top-level or nested (native.writerActive is nested).
+        `UNION SELECT rowid FROM records WHERE kind='task' AND ${escapedNul}` +
+        `) ORDER BY rowid`,
     );
     this.readUnfinishedTasks = this.db.prepare(
       `SELECT data FROM records INDEXED BY records_unfinished_tasks WHERE ${unfinishedTask} ORDER BY rowid`,
@@ -171,6 +189,37 @@ export class Store {
   }
   unfinishedTasks() {
     return this.readUnfinishedTasks.all().map(row => JSON.parse(row.data));
+  }
+  // Finished tasks that may still hold a native writer (see finishedWriterTask),
+  // plus every task row with unreadable JSON or an escaped NUL. A superset.
+  finishedWriterTaskCandidates() {
+    return this.readFinishedWriterTasks.all().map(row => JSON.parse(row.data));
+  }
+  // Store.put writes canonical JSON keyed by the value's own id, and SQLite's
+  // JSON paths read such rows as JSON.parse does, except for escaped NUL keys
+  // (always kept as candidates). A row written any other way (a hand edit,
+  // another tool) can carry duplicate keys that the two read differently.
+  // Check every task row once, and again after another connection writes;
+  // while any row fails, indexed task reads are not trusted for scheduling.
+  taskRowsTrusted() {
+    const version = this.readDataVersion.get().data_version;
+    if (this.taskRowsVersion !== version) {
+      this.taskRowsVersion = version;
+      this.taskRowsOk = this.verifyTaskRows();
+    }
+    return this.taskRowsOk;
+  }
+  verifyTaskRows() {
+    for (const row of this.db.prepare("SELECT id,data FROM records WHERE kind='task'").iterate()) {
+      try {
+        const value = JSON.parse(row.data);
+        if (!value || typeof value !== 'object' || Array.isArray(value) || value.id !== row.id) return false;
+        if (canonical(value) !== row.data) return false;
+      } catch {
+        return false;
+      }
+    }
+    return true;
   }
   put(kind, value) {
     this.db

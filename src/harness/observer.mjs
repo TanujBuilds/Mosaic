@@ -6,6 +6,7 @@ import {storedWorkerAttribution} from './outcomes/attribution.mjs';
 import {normalizeReviewPolicy, assertReviewMode, reviewerIdentity} from './review/contracts.mjs';
 import {savedCandidateIdentity, reviewRubric} from './review/evidence.mjs';
 import {taskEventLookupId, taskGoalId} from './store.mjs';
+import {holdsPlanningSlot, holdsTaskSlot, serviceCapacity} from './scheduling/capacity.mjs';
 
 export const OBSERVER_TOOLS = new Set([
   'tools_list',
@@ -343,6 +344,89 @@ function connections(c) {
     ? {kind: 'worker_response', at: previous.at}
     : null;
   return {host, worker: {displayName: selected.displayName, lastConnection}};
+}
+const teamStatuses = ['running', 'uncertain', 'taking_over', 'codex_active'];
+// Who holds which slot right now. Reads only the few active rows and the goals
+// this snapshot already loaded; no endpoints or paths are projected.
+function teamView(c, goalRecords, q) {
+  const db = c.store.db,
+    active = db
+      .prepare(
+        `SELECT data FROM records WHERE kind='task' AND json_extract(data,'$.status') IN (${teamStatuses.map(() => '?').join(',')}) ORDER BY rowid`,
+      )
+      .all(...teamStatuses)
+      .map(r => JSON.parse(r.data));
+  const planning = db
+    .prepare("SELECT data FROM records WHERE kind='planning' AND json_extract(data,'$.status') IN (?,?)")
+    .all('running', 'uncertain')
+    .map(r => JSON.parse(r.data))
+    .filter(holdsPlanningSlot);
+  const slotTasks = active.filter(holdsTaskSlot);
+  const profiles = new Map(),
+    groupLimits = new Map();
+  for (const goal of goalRecords) {
+    if (!q.goalId && goal.status !== 'active') continue;
+    const policy = goal.manifest.providerPolicy;
+    for (const group of policy?.capacityGroups ?? []) groupLimits.set(group.id, group.limit);
+    for (const worker of policy?.workers ?? [])
+      if (!profiles.has(worker.id))
+        profiles.set(worker.id, {
+          name: trim(worker.displayName ?? worker.id),
+          limit: worker.concurrency,
+          group: worker.capacityGroup,
+        });
+  }
+  const defaultId = goalRecords.map(g => g.manifest.providerPolicy?.defaultWorkerId).find(Boolean);
+  const entry = task => ({
+    taskId: task.id,
+    title: trim(task.spec.objective).slice(0, 80),
+    phase: task.checkpoint?.phase ?? null,
+    status: task.status,
+  });
+  const byWorker = new Map();
+  for (const task of slotTasks) {
+    const id = task.providerBinding?.providerId ?? defaultId ?? 'deepseek';
+    if (!profiles.has(id)) profiles.set(id, {name: trim(id), limit: null, group: null});
+    byWorker.set(id, [...(byWorker.get(id) ?? []), task]);
+  }
+  const groupUsed = new Map();
+  for (const [id, tasks] of byWorker) {
+    const group = profiles.get(id).group;
+    if (group) groupUsed.set(group, (groupUsed.get(group) ?? 0) + tasks.length);
+  }
+  const workers = [...profiles].map(([id, profile]) => {
+    const tasks = byWorker.get(id) ?? [];
+    return {
+      id,
+      name: profile.name,
+      active: tasks.map(entry),
+      activeCount: tasks.length,
+      limit: profile.limit,
+      group: profile.group
+        ? {
+            id: profile.group,
+            used: groupUsed.get(profile.group) ?? 0,
+            limit: groupLimits.get(profile.group) ?? null,
+          }
+        : null,
+    };
+  });
+  const app = active.filter(
+    t => (t.executionActor ?? t.spec.actor) === 'codex' && !holdsTaskSlot(t) && t.status !== 'uncertain',
+  );
+  if (app.length)
+    workers.push({
+      id: 'codex',
+      name: c.selectedHost ? (hostNames[c.selectedHost] ?? 'Your coding app') : 'Your coding app',
+      active: app.map(entry),
+      activeCount: app.length,
+      limit: null,
+      group: null,
+    });
+  return {
+    slots: {service: {used: slotTasks.length + planning.length, limit: serviceCapacity(c)}},
+    workers,
+  };
 }
 function outcome(t, common) {
   const result = t.result ?? {},
@@ -793,6 +877,7 @@ export class Observer {
         counts.set(goal_id, (counts.get(goal_id) ?? 0) + 1);
       }
     }
+    const goalRecords = [];
     const goals = Array.from(
       db
         .prepare(
@@ -801,6 +886,7 @@ export class Observer {
         .iterate(q.goalId, q.goalId),
       row => {
         const g = JSON.parse(readRecord.get(row.rowid).data);
+        goalRecords.push(g);
         const selection = reviewSelection(g);
         return {
           id: g.id,
@@ -854,7 +940,13 @@ export class Observer {
     return {
       version: 1,
       ...(this.c.beta
-        ? {reviewers, planning, connections: connections(this.c), needsYou: ownerInbox(this.c, q)}
+        ? {
+            reviewers,
+            planning,
+            connections: connections(this.c),
+            needsYou: ownerInbox(this.c, q),
+            team: teamView(this.c, goalRecords, q),
+          }
         : {}),
       cursor,
       goals,

@@ -14,7 +14,17 @@ const compatibilityMode = "export default 'compatibility';\n";
 const originalFormat = "export default 'plain';\n";
 const compactFormat = "export default 'compact';\n";
 
-async function fixture(t, {integrationFault, attributes, requireLf = false, requireExecutable = false} = {}) {
+async function fixture(
+  t,
+  {
+    integrationFault,
+    attributes,
+    files = {},
+    gitConfig = [],
+    requireLf = false,
+    requireExecutable = false,
+  } = {},
+) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'mosaic-validation-integration-'));
   const repo = path.join(root, 'repo');
   await mkdir(path.join(repo, 'src'), {recursive: true});
@@ -22,6 +32,7 @@ async function fixture(t, {integrationFault, attributes, requireLf = false, requ
   await writeFile(path.join(repo, 'src/mode.mjs'), originalMode);
   await writeFile(path.join(repo, 'src/format.mjs'), originalFormat);
   if (attributes) await writeFile(path.join(repo, '.gitattributes'), attributes);
+  for (const [file, content] of Object.entries(files)) await writeFile(path.join(repo, file), content);
   await writeFile(
     path.join(repo, 'checks/export.mjs'),
     `
@@ -48,6 +59,9 @@ async function fixture(t, {integrationFault, attributes, requireLf = false, requ
     ['commit', '-qm', 'base'],
   ])
     await git(repo, ...args);
+  // Raw Git, so settings Mosaic itself refuses to write can be fixtures.
+  for (const [key, value] of gitConfig)
+    await command(['/usr/bin/git', 'config', '--local', key, value], {cwd: repo, raw: true});
 
   const c = new Coordinator({root: path.join(root, 'state')});
   t.after(async () => {
@@ -325,6 +339,74 @@ test('the byte-parity precommit probe declines an unconfigured Git filter attrib
   );
   assert.equal(await git(task.native.worktree, 'rev-parse', 'HEAD'), f.g.manifest.project.baseCommit);
   assert.equal(f.c.getTask(task.id).integration, undefined);
+});
+
+const lfsPointer = 'version https://git-lfs.github.com/spec/v1\noid sha256:' + '1'.repeat(64) + '\nsize 9\n';
+async function lfsFixture(t) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'mosaic-fake-lfs-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const marker = path.join(root, 'ran'),
+    script = path.join(root, 'fake-git-lfs');
+  await writeFile(script, `#!/bin/sh\nprintf ran >> '${marker}'\ncat\n`, {mode: 0o700});
+  const f = await fixture(t, {
+    attributes: 'src/logo.bin filter=lfs diff=lfs merge=lfs -text\n',
+    files: {'src/logo.bin': lfsPointer},
+    gitConfig: [
+      ['filter.lfs.clean', script],
+      ['filter.lfs.smudge', script],
+      ['filter.lfs.process', script],
+      ['filter.lfs.required', 'true'],
+    ],
+  });
+  // The fake git-lfs really is configured, so a missing marker proves it never ran.
+  // Mosaic's own Git sees the emptied override, so read the file with raw Git.
+  const configured = await command(['/usr/bin/git', 'config', '--local', '--get', 'filter.lfs.smudge'], {
+    cwd: f.g.manifest.project.repo,
+    raw: true,
+  });
+  assert.equal(configured.stdout.toString().trim(), script);
+  assert.equal(await git(f.g.manifest.project.repo, 'config', '--get', 'filter.lfs.smudge'), '');
+  return {...f, marker};
+}
+
+test('read-only LFS: an ordinary change lands and the LFS pointer stays as approved', async t => {
+  const f = await lfsFixture(t);
+  const task = await startCandidate(f, 'lfs-ordinary', 'src/mode.mjs', compatibilityMode);
+  assert.equal(await readFile(path.join(task.native.worktree, 'src/logo.bin'), 'utf8'), lfsPointer);
+  const accepted = await f.integration.finishNative(
+    {taskId: task.id, summary: 'Changed one setting'},
+    'finish-lfs-ordinary',
+  );
+  assert.equal(accepted.status, 'accepted');
+  assert.equal(
+    await git(task.native.worktree, 'rev-parse', accepted.integration.commit + ':src/logo.bin'),
+    await git(task.native.worktree, 'rev-parse', f.g.manifest.project.baseCommit + ':src/logo.bin'),
+  );
+  await assert.rejects(readFile(f.marker), {code: 'ENOENT'});
+});
+
+test('read-only LFS: a changed LFS file never lands', async t => {
+  const f = await lfsFixture(t);
+  const task = await startCandidate(f, 'lfs-edit', 'src/logo.bin', lfsPointer.replace('size 9', 'size 10'));
+  await assert.rejects(
+    f.integration.finishNative({taskId: task.id, summary: 'Edited the logo'}, 'finish-lfs-edit'),
+    /Git LFS file src\/logo\.bin changed/,
+  );
+  assert.equal(await git(task.native.worktree, 'rev-parse', 'HEAD'), f.g.manifest.project.baseCommit);
+  assert.equal(f.c.getTask(task.id).integration, undefined);
+  await assert.rejects(readFile(f.marker), {code: 'ENOENT'});
+});
+
+test('read-only LFS: a deleted LFS file never lands', async t => {
+  const f = await lfsFixture(t);
+  const task = await startCandidate(f, 'lfs-delete', 'src/logo.bin', lfsPointer);
+  await rm(path.join(task.native.worktree, 'src/logo.bin'));
+  await assert.rejects(
+    f.integration.finishNative({taskId: task.id, summary: 'Removed the logo'}, 'finish-lfs-delete'),
+    /Git LFS file src\/logo\.bin was deleted/,
+  );
+  assert.equal(await git(task.native.worktree, 'rev-parse', 'HEAD'), f.g.manifest.project.baseCommit);
+  await assert.rejects(readFile(f.marker), {code: 'ENOENT'});
 });
 
 test('checkout transforms cannot turn a checked LF file into CRLF after direct native finish', async t => {

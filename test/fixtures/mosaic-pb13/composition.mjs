@@ -6,7 +6,6 @@ import {Coordinator} from '../../../src/harness/coordinator.mjs';
 import {Dispatcher} from '../../../src/harness/tools.mjs';
 import {Worker} from '../../../src/harness/worker.mjs';
 import {ProviderRegistry} from '../../../src/harness/providers/registry.mjs';
-import {WorkflowRecipes} from '../../../src/harness/workflow-recipes/service.mjs';
 import {Journal} from '../../../src/project/journal.mjs';
 import {git} from '../../../src/project/process.mjs';
 import {assertNoGitRepositoryOverride} from '../../../scripts/lib/git-environment.mjs';
@@ -20,10 +19,10 @@ const sharedFrontend="import {parse} from './backend.mjs';\nexport const title =
 const dummy={a:'dummy-routing-a',b:'dummy-routing-b'};
 const checkText="import assert from 'node:assert/strict';\nimport {parse} from '../src/backend.mjs';\nimport {title} from '../src/frontend.mjs';\nassert.equal(parse(' backend '),'backend');\nassert.equal(parse('   '),'');\nassert.equal(title(' frontend '),'frontend');\nassert.equal(title('   '),'');\nconsole.log('protected composition behavior passed');\n";
 const routing={backend:{version:1,category:'backend'},frontend:{version:1,category:'frontend'}};
-const definition={schemaVersion:1,id:'offline-two-parts',version:1,title:'Two checked fixture parts',mode:'collaborative',parameters:{},tasks:[
- {key:'backend',kind:'coding',objective:'Repair backend whitespace parsing',acceptance:['Parser trims input under protected checks'],dependsOn:[],permissions:{readPaths:['src/','checks/'],writePaths:[backend],checks:['composition']}},
- {key:'frontend',kind:'coding',objective:'Use the checked backend parser for frontend formatting',acceptance:['Frontend imports the checked parser and preserves formatting behavior'],dependsOn:['backend'],permissions:{readPaths:['src/','checks/'],writePaths:[frontend],checks:['composition']}},
-],provenance:{source:'Offline developer fixture',description:'Trusted fixture recipe; never installed into the shipping catalog'}};
+const items=[
+ {key:'backend',dependsOnKeys:[],task:{kind:'coding',actor:'deepseek',objective:'Repair backend whitespace parsing',acceptance:['Parser trims input under protected checks'],permissions:{readPaths:['src/','checks/'],writePaths:[backend],checks:['composition']},routing:routing.backend}},
+ {key:'frontend',dependsOnKeys:['backend'],task:{kind:'coding',actor:'deepseek',objective:'Use the checked backend parser for frontend formatting',acceptance:['Frontend imports the checked parser and preserves formatting behavior'],permissions:{readPaths:['src/','checks/'],writePaths:[frontend],checks:['composition']},routing:routing.frontend}},
+];
 
 // Only inference and assessment are scripted. Workspace edits, sandbox denial
 // probes, protected candidate/combined checks, recovery and integration are real.
@@ -34,7 +33,7 @@ export async function runComposition({root,review='host',beta=false}) {
  await assertNoGitRepositoryOverride('demo');
  await mkdir(root); // Refuse existing roots; never overwrite state or reset spend.
  const repo=path.join(root,'repo'),state=path.join(root,'state'),servers=[],calls=[],errors=[];
- let c,d,worker,recipes,owner,generation=0,sequence=0,active=0,maxActive=0,now=Date.now();
+ let c,d,worker,owner,generation=0,sequence=0,active=0,maxActive=0,now=Date.now();
  try {
   const endpoints=[];
   for(const id of ['a','b']){
@@ -69,7 +68,6 @@ export async function runComposition({root,review='host',beta=false}) {
    const providers=ProviderRegistry({profiles:[...endpoints,reviewer],credentialResolver:ref=>dummy[ref.replace('fixture-key-','')]});
    c=new Coordinator({root:state,beta,selectedHost:'cursor',providerRegistry:providers,now:()=>now});owner='composition-'+(++generation);c.acquireWorker(owner);
    worker=new Worker({c,owner,config:{environment:'fixture',beta}});d=new Dispatcher({c,worker,config:{environment:'fixture',beta}});
-   recipes=new WorkflowRecipes({c});recipes.register(definition);
   };
   const restart=async()=>{await d.whenIdle();c.releaseWorker(owner);c.close();now+=1000;connect();};
   const invoke=(name,input={})=>d.invoke(name,input),mutate=(name,input,key='fixture-'+(++sequence))=>invoke(name,{...input,idempotencyKey:key});
@@ -82,11 +80,11 @@ export async function runComposition({root,review='host',beta=false}) {
   const raw={submissionId:'offline-composition',objective:'Repair backend parsing and share it with frontend formatting',acceptance:['Both checked changes are integrated'],environment:'fixture',mode:'collaborative',limits:{hours:1,maxTasks:2,reviewAgentRuns:4},project:{repo,baseCommit,readPaths:['src/','checks/'],writePaths:['src/'],checks:[{id:'composition',argv:[process.execPath,'checks/composition.mjs'],timeoutMs:10000}],behavioralChecks:[{criterionId:'whitespace',description:'Backend and frontend preserve checked formatting',checkIds:['composition']}]},providerPolicy:{version:1,workers,plannerWorkerId:'worker-a',defaultWorkerId:'worker-a',maxConcurrentTasks:1,capacityGroups:endpoints.map(p=>({id:p.capacityGroup,limit:1}))},routingPolicy:{version:1,rules:[{id:'backend-rule',category:'backend',providerId:'worker-a'},{id:'frontend-rule',category:'frontend',providerId:'worker-b'}],defaultWorkerId:'worker-a'},reviewPolicy:review==='api'?{version:1,source:'api',reviewer:c.providerRegistry.get(reviewer.id,reviewer.revision),fallback:'wait'}:{version:1,source:'host',hostId:'cursor',fallback:'wait'}};
   const draft=await mutate('assignment_prepare',{manifest:raw},'prepare');assert.equal(draft.status,'prepared',JSON.stringify(draft));
   const goal=await mutate('goal_activate',{goalId:draft.goalId,hash:draft.hash},'activate');
-  const previewInput={goalId:goal.id,recipeId:definition.id,version:1,parameters:{},taskRouting:routing};
-  const preview=recipes.preview(previewInput);assert.equal(preview.launchable,true,JSON.stringify(preview.diagnostics));assert.deepEqual(preview.requirements.tasks.map(task=>task.route.binding.providerId),['worker-a','worker-b']);assert.equal(calls.length,0);
-  const submission={...previewInput,expectedGoalHash:goal.hash,definitionDigest:preview.definitionDigest,parameterDigest:preview.parameterDigest,previewDigest:preview.previewDigest,submissionId:'two-parts'};
-  const run=recipes.submit(submission,'recipe'),initial=run.tasks.map(id=>c.getTask(id));assert.equal(initial.length,2);assert.ok(initial.every(task=>!task.providerBinding));
-  await restart();assert.deepEqual(run.tasks.map(id=>c.getTask(id)),initial);assert.deepEqual(recipes.submit(submission,'recipe'),run);assert.deepEqual(recipes.submit(submission,'recipe-replay'),run);
+  const groupInput={goalId:goal.id,expectedGoalHash:goal.hash,expectedGoalVersion:goal.version,submissionId:'two-parts',items};
+  const preview=await invoke('backlog_preview',groupInput);assert.equal(preview.valid,true,JSON.stringify(preview));assert.equal(calls.length,0);
+  const submission=groupInput,submit=key=>mutate('backlog_submit',submission,key);
+  const group=await submit('group'),run={...group,tasks:group.items.map(item=>item.taskId)},initial=run.tasks.map(id=>c.getTask(id));assert.equal(initial.length,2);assert.ok(initial.every(task=>!task.providerBinding));
+  await restart();assert.deepEqual(run.tasks.map(id=>c.getTask(id)),initial);assert.deepEqual(await submit('group'),group);assert.deepEqual(await submit('group-replay'),group);
   const [first,second]=run.tasks;
   const failed=await advance(first,task=>task.checkpoint.phase==='attempt'&&task.checkpoint.failedGate);assert.equal(failed.attempts,1);assert.equal(failed.spent.model,1);assert.equal(failed.providerBinding.providerId,'worker-a');assert.equal(failed.route.decision.reasonCode,'selected_by_rule');assert.equal(calls.filter(call=>call.id==='b').length,0);
   const journal=await new Journal(path.join(state,'coding'),first).load(),failedReceipt=journal.completed('harness-attempt-1/checks');assert.equal(failedReceipt.value[0].passed,false);assert.match(failedReceipt.value[0].stderr,/AssertionError/);
@@ -113,7 +111,7 @@ export async function runComposition({root,review='host',beta=false}) {
    assert.equal((await invoke('outcomes_report',{goalId:goal.id})).counts.usefulAccepted,index+1);accepted.push({input,result});
   }
   const requestsBefore=c.store.db.prepare('SELECT * FROM requests ORDER BY id').all(),eventsBefore=c.store.events(0,1000),postsBefore=calls.filter(call=>call.method==='POST').length;
-  await restart();assert.deepEqual(recipes.submit(submission,'recipe'),run);
+  await restart();assert.deepEqual(await submit('group'),group);
   for(let n=0;n<2;n++){await replayAssessments[n]();assert.deepEqual((await operation('task_integrate',accepted[n].input,'integrate-'+n)).result,accepted[n].result);}
   await worker.tick();assert.equal(calls.filter(call=>call.method==='POST').length,postsBefore);assert.deepEqual(c.store.db.prepare('SELECT * FROM requests ORDER BY id').all(),requestsBefore);
   const events=c.store.events(0,1000);for(const id of run.tasks){assert.equal(events.filter(e=>e.task_id===id&&e.type==='task.routed').length,1);assert.equal(events.filter(e=>e.task_id===id&&e.type==='task.reviewed').length,1);assert.equal(events.filter(e=>e.task_id===id&&e.type==='task.integrated').length,1);}

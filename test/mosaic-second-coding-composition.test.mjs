@@ -123,56 +123,54 @@ const query = 'Update parser in src/parser.mjs';
 const itemFor = (view, id) => view.groups.flatMap(group => group.items).find(item => item.taskId === id);
 
 for (const beta of [false, true])
-  test(`recipes, backlog, outcomes and learned checks compose through restart (${beta ? 'beta' : 'core'})`, async t => {
+  test(`backlog, outcomes and learned checks compose through restart (${beta ? 'beta' : 'core'})`, async t => {
     const f = await fixture(t, beta),
       g = await f.goal('source');
-    const parameters = {
-      issue: query,
-      context: 'Correct parser whitespace in src/parser.mjs',
+    const permissions = {
       readPaths: ['src/parser.mjs', 'checks/'],
       writePaths: ['src/parser.mjs'],
       checks: f.project.checks.map(check => check.id),
     };
-    const preview = await f.read('workflow_recipe_preview', {
-      goalId: g.id,
-      recipeId: 'bugfix',
-      version: 1,
-      parameters,
-    });
-    assert.equal(preview.launchable, true, JSON.stringify(preview.diagnostics));
-    const input = {
-      goalId: g.id,
-      expectedGoalHash: preview.goalHash,
-      recipeId: 'bugfix',
-      version: 1,
-      parameters,
-      definitionDigest: preview.definitionDigest,
-      parameterDigest: preview.parameterDigest,
-      previewDigest: preview.previewDigest,
+    const groupFor = goal => ({
+      goalId: goal.id,
+      expectedGoalHash: goal.hash,
+      expectedGoalVersion: goal.version,
       submissionId: 'parser-fix',
-    };
-    const recipe = await f.mutate('workflow_recipe_submit', input, 'recipe');
-    const sourceId = recipe.tasks[0];
-    assert.equal(recipe.tasks.length, 1);
-    const task = await f.read('task_get', {taskId: sourceId});
-    assert.deepEqual(task.spec.permissions, {
-      readPaths: parameters.readPaths,
-      writePaths: parameters.writePaths,
-      checks: parameters.checks,
+      items: [
+        {
+          key: 'fix',
+          dependsOnKeys: [],
+          task: {
+            kind: 'coding',
+            actor: 'codex',
+            objective: query,
+            acceptance: ['Correct parser whitespace in src/parser.mjs'],
+            permissions,
+          },
+        },
+      ],
     });
+    const input = groupFor(g);
+    const preview = await f.read('backlog_preview', input);
+    assert.equal(preview.valid, true, JSON.stringify(preview));
+    const sourceGroup = await f.mutate('backlog_submit', input, 'group');
+    const sourceId = sourceGroup.items[0].taskId;
+    assert.equal(sourceGroup.items.length, 1);
+    const task = await f.read('task_get', {taskId: sourceId});
+    assert.deepEqual(task.spec.permissions, permissions);
     const before = f.current().store.all('task');
     const queued = await f.read('backlog_inspect', {goalId: g.id});
-    assert.ok(itemFor(queued, sourceId), 'Recipe tasks must be visible in the existing backlog');
+    assert.ok(itemFor(queued, sourceId), 'Group tasks must be visible in the existing backlog');
     assert.equal(itemFor(queued, sourceId).status, 'waiting_host');
     assert.deepEqual(f.current().store.all('task'), before, 'Inspection must not create or mutate tasks');
     assert.equal(
       f.current().store.all('backlog_group').length,
-      0,
-      'Recipe visibility must not manufacture authoritative backlog records',
+      1,
+      'Inspection must not manufacture additional backlog records',
     );
 
     await f.restart();
-    assert.deepEqual(await f.mutate('workflow_recipe_submit', input, 'recipe'), recipe);
+    assert.deepEqual(await f.mutate('backlog_submit', input, 'group'), sourceGroup);
     assert.equal(f.current().store.all('task').length, 1);
     assert.equal((await f.read('goal_get', {goalId: g.id})).deadline, g.deadline);
     assert.equal(itemFor(await f.read('backlog_inspect', {goalId: g.id}), sourceId).status, 'waiting_host');
@@ -238,9 +236,9 @@ for (const beta of [false, true])
         family: 'project_check_guidance',
         scope: 'project',
         evidence: [source.id],
-        rationale: 'Checks passed in this actual recipe integration',
+        rationale: 'Checks passed in this actual backlog integration',
         parameters: {
-          checkIds: parameters.checks,
+          checkIds: permissions.checks,
           checkDefinitionHashes: Object.fromEntries(f.project.checks.map(check => [check.id, digest(check)])),
           relatedPaths: ['src/parser.mjs'],
           whenTerms: ['parser'],
@@ -274,7 +272,7 @@ for (const beta of [false, true])
             actor: 'codex',
             kind: 'coding',
             objective: query,
-            context: parameters.context,
+            context: 'Correct parser whitespace in src/parser.mjs',
             acceptance: ['Parser checks remain valid'],
             permissions: task.spec.permissions,
           },
@@ -292,7 +290,7 @@ for (const beta of [false, true])
     assert.deepEqual(
       follow.spec.permissions,
       task.spec.permissions,
-      'Learning cannot widen recipe/backlog authority',
+      'Learning cannot widen backlog authority',
     );
     const pin = JSON.stringify(follow.memory);
     const changed = await f.goal('stale-check', {
@@ -310,13 +308,7 @@ for (const beta of [false, true])
     f.expire();
     assert.equal((await f.read('goal_get', {goalId: next.id})).deadline, next.deadline);
     assert.notEqual(itemFor(await f.read('backlog_inspect', {goalId: next.id}), followId).status, 'ready');
-    const expiredPreview = await f.read('workflow_recipe_preview', {
-      goalId: next.id,
-      recipeId: 'bugfix',
-      version: 1,
-      parameters,
-    });
-    assert.equal(expiredPreview.launchable, false);
-    assert.ok(expiredPreview.diagnostics.some(row => row.code === 'goal_expired'));
+    const expiredPreview = await f.read('backlog_preview', groupFor(next));
+    assert.equal(expiredPreview.valid, false);
     assert.equal(JSON.stringify((await f.read('task_get', {taskId: followId})).memory), pin);
   });

@@ -27,7 +27,6 @@ import {assignmentManifestSchema, prepareAssignment} from './assignment-intake.m
 import {registerRoutingTools} from './routing/tools.mjs';
 import {registerOutcomeTools} from './outcomes/tools.mjs';
 import {registerBacklogTools} from './backlog/tools.mjs';
-import {registerWorkflowRecipeTools} from './workflow-recipes/tools.mjs';
 import {registerResearchMissionTools} from './research-missions/tools.mjs';
 
 const str = {type: 'string'},
@@ -69,6 +68,9 @@ function validate(schema, value, label = 'input') {
   else if (schema.type === 'boolean' && typeof value !== 'boolean') throw Error(`Invalid ${label}`);
   if (schema.enum && !schema.enum.includes(value)) throw Error(`Invalid ${label}`);
 }
+// Operation names whose tools no longer exist. Old saved records may still carry them.
+const retiredOperationNames = new Set(['workflow_recipe_submit']);
+
 export class Dispatcher {
   constructor({c, worker = new Worker({c}), config = {}}) {
     this.c = c;
@@ -183,7 +185,6 @@ export class Dispatcher {
       true,
       (i, k) => c.submitWorkflow(i, k),
     );
-    registerWorkflowRecipeTools({add, c});
     const {researchPolicy: parkedGoalPolicy, ...codingGoal} = goalDispatchInputSchema.properties;
     const {researchPolicy: parkedTaskPolicy, ...codingTask} = taskDispatchInputSchema.properties;
     const goalSchema = config.beta
@@ -1076,6 +1077,18 @@ export class Dispatcher {
     for (const operation of this.c.store
       .all('operation')
       .filter(o => ['pending', 'retryable'].includes(o.status))) {
+      if (retiredOperationNames.has(operation.name)) {
+        // The tool was removed. Never run it; leave a clear failed record instead of crashing startup.
+        this.c.store.tx(() =>
+          this.c.store.put('operation', {
+            ...operation,
+            status: 'failed',
+            error: `Operation tool ${operation.name} was removed from Mosaic; it was not run. Submit the work again with backlog_submit.`,
+            finishedAt: this.c.now(),
+          }),
+        );
+        continue;
+      }
       const command = this.c.store.db
         .prepare('SELECT hash,result FROM commands WHERE key=?')
         .get(operation.key);
