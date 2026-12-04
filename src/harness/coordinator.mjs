@@ -959,10 +959,7 @@ export class Coordinator {
         ),
         1000,
       ),
-      operations: this.store
-        .all('operation')
-        .slice(-30)
-        .map(({result, ...r}) => r),
+      operations: this.store.allWithoutResults('operation').slice(-30),
       registry: this.registry.snapshot(),
     };
   }

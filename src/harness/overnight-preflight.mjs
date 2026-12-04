@@ -225,7 +225,7 @@ export class OvernightPreflight {
           goalId,
           expectedDependencyHash: inputs.dependenciesHash,
           operationKey: key,
-          operationId: c.store.all('operation').find(row => row.key === key)?.id,
+          operationId: c.store.allWithoutResults('operation').find(row => row.key === key)?.id,
           ...(revision ? {revisionId: revision.id} : {}),
         },
       });

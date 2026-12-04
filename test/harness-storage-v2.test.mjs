@@ -546,3 +546,25 @@ test('a newer database version is refused without changes', t => {
   check.close();
   assert.equal(lstatSync(backupFile(dir), {throwIfNoEntry: false}), undefined);
 });
+
+test('scans that never need a saved reply skip it and never touch blobs', t => {
+  const dir = stateRoot(t),
+    store = new Store(dir);
+  t.after(() => store.close());
+  const task = savedTask('light-task');
+  store.put('operation', {id: 'op-big', name: 'task_integrate', status: 'completed', result: task});
+  store.put('operation', {id: 'op-small', name: 'task_get', status: 'pending', result: {ok: true}});
+  store.put('effect', {id: 'effect-1', status: 'completed', result: task});
+  const light = store.allWithoutResults('operation');
+  assert.deepEqual(
+    light,
+    store.all('operation').map(({result, ...rest}) => rest),
+  );
+  assert.ok(light.every(row => !Object.hasOwn(row, 'result') && !Object.hasOwn(row, 'resultBlob')));
+  assert.deepEqual(store.allWithoutResults('effect'), [{id: 'effect-1', status: 'completed'}]);
+  // A damaged blob breaks full reads but not the light scan used on scheduling paths.
+  store.db.prepare('DELETE FROM blobs').run();
+  assert.throws(() => store.all('operation'), /missing from the harness database/);
+  assert.equal(store.allWithoutResults('operation').length, 2);
+  assert.throws(() => store.allWithoutResults('task'), /reads only/);
+});

@@ -367,6 +367,21 @@ export class Store {
       .all(kind)
       .map(r => this.#expand(kind, JSON.parse(r.data), cache));
   }
+  // Like all(), but saved replies are left out: no `result`, no `resultBlob`.
+  // For read-only scans of operation and effect records that never need the
+  // reply. Never put a record read this way back; its result would be lost.
+  allWithoutResults(kind) {
+    if (!blobKindSet.has(kind))
+      throw Error(`allWithoutResults reads only ${blobKinds.join(' and ')} records`);
+    return this.db
+      .prepare('SELECT data FROM records WHERE kind=? ORDER BY rowid')
+      .all(kind)
+      .map(r => {
+        const {result, resultBlob, ...rest} = JSON.parse(r.data);
+        return rest;
+      });
+  }
+
   // Same rows and order as all('task').filter(t => t.goalId === goalId).
   tasksForGoal(goalId) {
     return this.readTasksForGoal
