@@ -4,6 +4,7 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- Mosaic's two MCP servers (`frontier-harness` and `mosaic-beta`) now run on a small in-house stdio layer, not `@modelcontextprotocol/sdk`. New packages ship no `node_modules` and no dependency notices, and their manifest says `dependenciesInstalled: false`; an older installer or verifier that expects the SDK will refuse them, so update through the new installer. The SDK stays as a development dependency for tests. The layer never replies to a message with no id, matches elicitation replies by exact id, closes the connection on a line over 10 MiB, and shares one `drain` wait between concurrent writers. See [architecture](docs/ARCHITECTURE.md).
 - The plan you approve now says how many times your coding app may take over a stuck worker (`limits.takeovers`; new drafts propose 1). Mosaic refuses a takeover past that number, the owner inbox stops offering one, and `mosaic scorecard` shows takeovers against the limit. Plans approved before this change have no limit.
 - Type checking: `npm run typecheck` checks the source files that opt in with `// @ts-check` (51 so far), and CI runs it. See `docs/TESTING.md`.
 - Projects that use Git LFS now work, with LFS files read-only: Mosaic never runs git-lfs, workers and checks see pointer files, and a change that edits or deletes an LFS file does not land.
