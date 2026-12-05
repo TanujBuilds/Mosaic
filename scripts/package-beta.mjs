@@ -295,7 +295,13 @@ async function build(opts) {
       dependenciesInstalled: true,
       nodeVersion: release.version,
       fixture: !!opts.fixture,
-      stateCompatibility: {settings: [1, 2], database: [0, 1], providerTransport: 'https-or-http-loopback'},
+      // Database 1 is migrated to 2 on open. Older builds list [0, 1] and so
+      // refuse a version 2 database on rollback.
+      stateCompatibility: {
+        settings: [1, 2],
+        database: [0, 1, 2],
+        providerTransport: 'https-or-http-loopback',
+      },
       ...(nativeProof
         ? {
             nativeCheckArtifact: {

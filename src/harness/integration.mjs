@@ -424,7 +424,7 @@ export class Integration {
       );
     const run = (async () => {
       const operation = this.c.store
-        .all('operation')
+        .allWithoutResults('operation')
         .find(row => row.key === key || 'effect-' + row.key === key);
       const result = await this.executionContext.run(
         {operationKey: key, ...(operation ? {operationId: operation.id} : {})},
@@ -1465,7 +1465,6 @@ export class Integration {
         goal.integrationOwner = t.id;
         this.c.store.put('goal', goal);
         this.c.store.put('task', current);
-        this.c.learning.pin(t.id);
         this.c.emit('task.native_started', g.id, t.id, {worktree: target.workspace.root});
       });
     } finally {

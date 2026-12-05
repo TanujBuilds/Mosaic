@@ -11,7 +11,7 @@ export function registerBacklogTools({add, c, worker, beta = c.beta}) {
   const {submissionId, dependsOn, ...taskProperties} = taskDispatchInputSchema.properties;
   if (beta) {
     delete taskProperties.researchPolicy;
-    taskProperties.kind = {...taskProperties.kind, enum: ['coding', 'consult', 'learning']};
+    taskProperties.kind = {...taskProperties.kind, enum: ['coding', 'consult']};
   }
   const task = {
     ...taskDispatchInputSchema,

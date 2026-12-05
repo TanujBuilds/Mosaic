@@ -124,7 +124,7 @@ and deadlines; other eligible approved work can then run sequentially. An active
 or uncertain in-flight request still holds its slot and prevents another task
 from dispatching. Catalog changes never release that held inference or select
 another pool member for it.
-Portable autonomous research and learning are unsupported because the worker
+Portable autonomous research is unsupported because the worker
 profile task kinds currently cover only coding and consult. Beta research stays
 parked.
 

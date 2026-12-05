@@ -30,6 +30,8 @@ function hasDuplicateMembers(source, value) {
 
 // Store.get uses JSON.parse. Read each payload once, and use its actual field values for
 // membership. JSON paths in SQLite can resolve differently for historical property names.
+// These are stored rows: an operation or effect with a large result carries
+// `resultBlob` instead of `result` (storage version 2). Use Store.get for a result.
 function deliveryRecords(db) {
   const byId = db.prepare('SELECT id,data,rowid AS position FROM records WHERE kind=? AND id=?');
 

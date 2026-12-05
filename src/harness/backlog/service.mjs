@@ -1,4 +1,4 @@
-import {digest, identifier, keys, normalizeTask} from '../contracts.mjs';
+import {digest, identifier, keys, normalizeTask, LEARNING_REMOVED} from '../contracts.mjs';
 import {isOvernightV2} from '../overnight.mjs';
 import {validateBacklogIdentity, validateBacklogInput} from './contract.mjs';
 import {inspectBacklog} from './view.mjs';
@@ -64,7 +64,6 @@ function checkGroup(c, input, ordered, goal, hash) {
   if (existing.length + ordered.length > goal.manifest.limits.maxTasks) {
     errors.push(diagnostic('goal_task_cap', 'Goal task cap reached'));
   }
-  let learning = existing.some(task => task.spec.kind === 'learning');
   for (const item of ordered) {
     const raw = taskInput(input, item, item.dependsOnKeys);
     if (c.beta && (raw.kind === 'research' || Object.hasOwn(raw, 'researchPolicy'))) {
@@ -76,12 +75,9 @@ function checkGroup(c, input, ordered, goal, hash) {
       continue;
     }
     try {
+      if (raw.kind === 'learning') throw Error(LEARNING_REMOVED);
       const spec = normalizeTask(raw, goal.manifest, c.registry);
       if (spec.kind === 'coding') checkDirectoryScope(spec, goal.manifest.project);
-      if (spec.kind === 'learning') {
-        if (learning) throw Error('Learning assignment limit reached');
-        learning = true;
-      }
     } catch (error) {
       errors.push(diagnostic('invalid_task', error.message, item.key));
       continue;

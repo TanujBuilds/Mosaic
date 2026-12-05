@@ -31,7 +31,6 @@ group('Actual Darwin sandbox backend, including indirect fixture constructors', 
   'harness-overnight-v2',
   'mosaic-flexibility-overnight',
   'mosaic-pb15-backends',
-  'harness-project-guidance-lifecycle',
   'mosaic-pb11-composition',
   'mosaic-pb12-integration',
   'mosaic-pb13-composition',
@@ -147,6 +146,7 @@ export async function requiredProblems({env, platform, arch, root = process.cwd(
     'MOSAIC_THREE_WORKER_NATIVE_MANIFEST',
     'MOSAIC_INSTALLED_ARCHIVE',
     'MOSAIC_INSTALLED_UPDATE_ARCHIVE',
+    'MOSAIC_INSTALLED_SECOND_UPDATE_ARCHIVE',
     'MOSAIC_INSTALLED_DEMO_ARCHIVE',
   ])
     await input(key, env[key]);

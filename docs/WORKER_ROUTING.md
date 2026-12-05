@@ -252,8 +252,7 @@ Unverified binding identity stays null. Recorded worker request usage exposes
 binding provenance; API reviewer identity remains separate. Known token totals
 include only recorded valid values, with known/eligible request coverage. Host
 token totals remain unknown. Acceptance still requires exact protected-check,
-review and integration evidence; routing adds no quality score or learning
-family.
+review and integration evidence; routing adds no quality score.
 
 Task `worker.requestedModel` comes from the approved profile;
 `worker.resolvedModel` is the saved pre-dispatch identity. A task-level

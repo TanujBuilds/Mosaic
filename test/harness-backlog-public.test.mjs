@@ -136,7 +136,6 @@ test('MCP advertises the beta-safe schemas and existing task controls preserve t
   assert.deepEqual(submit.inputSchema.properties.items.items.properties.task.properties.kind.enum, [
     'coding',
     'consult',
-    'learning',
   ]);
 
   const invoke = async (name, args) => {

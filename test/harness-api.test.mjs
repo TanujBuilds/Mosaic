@@ -54,6 +54,49 @@ test('a pending operation for a removed tool is failed on recovery instead of cr
   await f.dispatcher.recoverOperations('recovered');
 });
 
+test('pending and retryable operations for removed learning tools are failed on recovery', async t => {
+  const f = await fixture(t);
+  f.c.acquireWorker('recovered');
+  const names = ['memory_retrieve', 'learning_propose', 'learning_promote'];
+  names.forEach((name, index) =>
+    f.c.store.command(`old-${name}`, {op: 'operation.launch', name, input: {}}, () =>
+      f.c.store.put('operation', {
+        id: `pending-${name}`,
+        name,
+        input: {},
+        key: `old-${name}`,
+        status: index === 2 ? 'retryable' : 'pending',
+        taskId: null,
+        createdAt: f.c.now(),
+      }),
+    ),
+  );
+  await f.dispatcher.recoverOperations('recovered');
+  for (const name of names) {
+    const saved = f.c.store.get('operation', `pending-${name}`);
+    assert.equal(saved.status, 'failed');
+    assert.match(saved.error, /removed.*not run/);
+    await assert.rejects(f.dispatcher.invoke(name, {}), /Unknown harness tool/);
+  }
+});
+test('a new learning assignment is refused with a clear error', async t => {
+  const f = await fixture(t);
+  assert.throws(
+    () =>
+      f.c.submitTask(
+        {
+          goalId: 'any-goal',
+          submissionId: 'new-learning',
+          kind: 'learning',
+          objective: 'x',
+          acceptance: ['x'],
+        },
+        'new-learning',
+      ),
+    /Learning assignments were removed/,
+  );
+});
+
 test('saved long operations recover under the verified current lease and reuse their original mutation key', async t => {
   const f = await fixture(t);
   f.c.acquireWorker('recovered');
@@ -184,7 +227,7 @@ test('tools expose bounded event waits and long operations return promptly', asy
   const f = await fixture(t),
     tools = await (await f.call('tools_list')).json();
   assert.ok(tools.some(t => t.name === 'task_takeover'));
-  assert.ok(tools.some(t => t.name === 'memory_retrieve'));
+  assert.ok(!tools.some(t => t.name === 'memory_retrieve' || t.name.startsWith('learning_')));
   const prepare = tools.find(t => t.name === 'goal_prepare');
   assert.ok(prepare.inputSchema.properties.manifest.properties.acceptance);
   assert.ok(prepare.inputSchema.properties.manifest.properties.project);

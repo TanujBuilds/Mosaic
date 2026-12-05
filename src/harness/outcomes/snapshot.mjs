@@ -58,9 +58,12 @@ function parseScope(filters) {
   return {scope: {...scope, limit, cursor: cursor ?? null}, start, end, cursorScope, after};
 }
 
+// Version 2 moved only large operation and effect results into blobs. The
+// report reads goals, tasks, planning, history, reviewers, events and requests,
+// which are the same in both versions.
 function ensureSchema(db) {
-  if (db.prepare('PRAGMA user_version').get().user_version !== 1) {
-    throw Error('Unsupported outcome state schema: expected harness version 1');
+  if (![1, 2].includes(db.prepare('PRAGMA user_version').get().user_version)) {
+    throw Error('Unsupported outcome state schema: expected harness version 1 or 2');
   }
   const tables = db
     .prepare(

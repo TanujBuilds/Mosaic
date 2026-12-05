@@ -6,6 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {mkdtemp, mkdir, writeFile, readdir, rm} from 'node:fs/promises';
 import {locations, privateDirectories} from '../src/beta/files.mjs';
 import {compareVersions, formatPrunePlan, planVersionPrune, runPrune} from '../src/beta/prune.mjs';
+import {Store, blobMinBytes} from '../src/harness/store.mjs';
 
 async function fixture(t, versions, current) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'Mosaic prune '));
@@ -83,6 +84,35 @@ test('a version named by saved settings or the coordinator database stays', asyn
     plan.remove.map(row => row.version),
     ['0.1.0-beta.3'],
   );
+});
+
+test('a version named only inside a saved result stored as a blob stays', async t => {
+  const paths = await fixture(t, ['0.1.0-beta.1', '0.1.0-beta.2', '0.1.0-beta.3'], '0.1.0-beta.3');
+  const runtime = path.join(paths.versions, '0.1.0-beta.1', 'runtime', 'check-artifact', 'node');
+  const store = new Store(paths.state);
+  try {
+    // A large operation result: storage version 2 keeps it compressed in `blobs`.
+    store.put('operation', {
+      id: 'op-1',
+      status: 'completed',
+      result: {nativeRuntime: runtime, log: 'x'.repeat(blobMinBytes)},
+    });
+    assert.equal(store.db.prepare("SELECT instr(data, 'beta.1') AS n FROM records").get().n, 0);
+  } finally {
+    store.close();
+  }
+  const plan = await planVersionPrune(paths);
+  assert.deepEqual(plan.keep, [
+    {version: '0.1.0-beta.1', reason: 'named by saved settings or work'},
+    {version: '0.1.0-beta.2', reason: 'kept for mosaic rollback'},
+    {version: '0.1.0-beta.3', reason: 'in use'},
+  ]);
+  assert.deepEqual(plan.remove, []);
+  const db = new DatabaseSync(path.join(paths.state, 'harness.sqlite3'));
+  db.exec("UPDATE blobs SET data=x'00ff'");
+  db.close();
+  await assert.rejects(planVersionPrune(paths), /saved result .* is damaged\. Nothing was removed/);
+  assert.deepEqual(await names(paths), ['0.1.0-beta.1', '0.1.0-beta.2', '0.1.0-beta.3']);
 });
 
 test('runPrune asks first and removes only after yes', async t => {

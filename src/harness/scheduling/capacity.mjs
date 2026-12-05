@@ -103,7 +103,7 @@ export function inertUnstartedGoal(c, goal, {allowDraft = false} = {}) {
     return false;
   const ownerOf = input => input?.goalId ?? taskGoal(input?.taskId);
   for (const kind of ['operation', 'effect'])
-    for (const record of c.store.all(kind)) {
+    for (const record of c.store.allWithoutResults(kind)) {
       const owner = record.goalId ?? ownerOf(record.input) ?? taskGoal(record.taskId),
         unknown = !owner || !goals.some(g => g.id === owner);
       if (

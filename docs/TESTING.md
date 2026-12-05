@@ -79,6 +79,7 @@ The required profile adds no Git identity fallback. Required qualification inclu
 | `MOSAIC_THREE_WORKER_TEST_PARENT` | Existing owned neutral directory for W1 proofs |
 | `MOSAIC_INSTALLED_ARCHIVE` | Independently inventoried primary Darwin arm64 archive |
 | `MOSAIC_INSTALLED_UPDATE_ARCHIVE` | Independently inventoried compatible update archive with a distinct version |
+| `MOSAIC_INSTALLED_SECOND_UPDATE_ARCHIVE` | A newer build with the same database version, used when the first installed release cannot open the current database |
 | `MOSAIC_INSTALLED_DEMO_ARCHIVE` | Separately inventoried offline project/dependency archive |
 | `MOSAIC_INSTALLED_ROOT_PARENT` | Existing owned durable neutral directory outside the source checkout for extracted proofs |
 

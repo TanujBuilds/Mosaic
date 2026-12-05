@@ -72,7 +72,7 @@ async function guidedBatch(goal, {input = process.stdin, output, ask}) {
     throw Error('This goal uses its approved planner graph. Open the saved queue to see its stages.');
   }
   const kinds = goal.manifest.mode.capabilities.filter(
-    kind => ['coding', 'consult', 'learning'].includes(kind) && (kind !== 'coding' || goal.manifest.project),
+    kind => ['coding', 'consult'].includes(kind) && (kind !== 'coding' || goal.manifest.project),
   );
   if (!kinds.length) throw Error('This goal has no supported assignment types.');
   const reader = ask ? null : createInterface({input, output});

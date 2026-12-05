@@ -1,6 +1,7 @@
 // @ts-check
 import path from 'node:path';
 import {lstat, readdir, readFile, realpath, rm} from 'node:fs/promises';
+import {inflateRawSync} from 'node:zlib';
 import {entry, jsonFile, readMaintenanceDatabase, withLock} from './files.mjs';
 
 // `mosaic prune` (roadmap R29): remove installed versions nothing uses any
@@ -80,6 +81,9 @@ export async function planVersionPrune(paths) {
   const texts = await configTexts(paths);
   const database = path.join(paths.state, 'harness.sqlite3');
   const hasDatabase = Boolean(await entry(database));
+  // Storage version 2 keeps large saved replies compressed in `blobs`, out of
+  // reach of instr(). Read them once per plan and search their text too.
+  let blobTexts = null;
   const databaseHits = needle =>
     hasDatabase &&
     readMaintenanceDatabase(database, db => {
@@ -89,11 +93,26 @@ export async function planVersionPrune(paths) {
           .all()
           .map(row => row.name),
       );
-      return ['records', 'requests', 'events'].some(
-        table =>
-          tables.has(table) &&
-          db.prepare(`SELECT 1 FROM ${table} WHERE instr(data, ?) > 0 LIMIT 1`).get(needle),
-      );
+      if (
+        ['records', 'requests', 'events'].some(
+          table =>
+            tables.has(table) &&
+            db.prepare(`SELECT 1 FROM ${table} WHERE instr(data, ?) > 0 LIMIT 1`).get(needle),
+        )
+      )
+        return true;
+      if (!tables.has('blobs')) return false;
+      blobTexts ??= db
+        .prepare('SELECT data FROM blobs')
+        .all()
+        .map(row => {
+          try {
+            return inflateRawSync(row.data).toString('utf8');
+          } catch {
+            throw Error('A saved result in the Mosaic Beta state database is damaged. Nothing was removed.');
+          }
+        });
+      return blobTexts.some(text => text.includes(needle));
     });
   const rollback = versions.filter(v => v !== current).at(-1) ?? null;
   const keep = [],

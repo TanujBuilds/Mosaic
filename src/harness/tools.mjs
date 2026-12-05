@@ -69,7 +69,18 @@ function validate(schema, value, label = 'input') {
   if (schema.enum && !schema.enum.includes(value)) throw Error(`Invalid ${label}`);
 }
 // Operation names whose tools no longer exist. Old saved records may still carry them.
-const retiredOperationNames = new Set(['workflow_recipe_submit']);
+const retiredOperationNames = new Set([
+  'workflow_recipe_submit',
+  'memory_retrieve',
+  'learning_get',
+  'learning_propose',
+  'learning_correct',
+  'learning_archive',
+  'learning_evaluate',
+  'learning_promote',
+  'learning_quarantine',
+  'learning_rollback',
+]);
 
 export class Dispatcher {
   constructor({c, worker = new Worker({c}), config = {}}) {
@@ -193,7 +204,7 @@ export class Dispatcher {
     const taskSchema = config.beta
       ? {
           ...taskDispatchInputSchema,
-          properties: {...codingTask, kind: {...codingTask.kind, enum: ['coding', 'consult', 'learning']}},
+          properties: {...codingTask, kind: {...codingTask.kind, enum: ['coding', 'consult']}},
         }
       : taskDispatchInputSchema;
     registerRoutingTools({add, c, taskSchema});
@@ -798,7 +809,7 @@ export class Dispatcher {
     }
     add(
       'native_text_start',
-      'Start native Codex consult or maintenance. A DeepSeek handoff requires a reason and verified quiescence.',
+      'Start a native Codex consult. A DeepSeek handoff requires a reason and verified quiescence.',
       {taskId: str, reason: str},
       ['taskId'],
       true,
@@ -806,7 +817,7 @@ export class Dispatcher {
     );
     add(
       'native_text_finish',
-      'Record a native Codex consult or finalized protected learning result under its original task.',
+      'Record a native Codex consult result under its original task.',
       {taskId: str, content: str},
       ['taskId', 'content'],
       true,
@@ -945,95 +956,6 @@ export class Dispatcher {
       (i, k) => c.finishReviewer(i, k),
     );
     add(
-      'memory_retrieve',
-      'Retrieve at most four applicable lessons and 8 KiB.',
-      {goalId: str, query: str, capability: str},
-      ['goalId', 'query'],
-      false,
-      i => c.learning.retrieve(i),
-    );
-    add(
-      'learning_get',
-      'Inspect recent project outcomes, managed versions and protected evaluations. General lessons contain sanitized procedures.',
-      {goalId: str},
-      [],
-      false,
-      i => {
-        const project = i.goalId ? c.learning.projectKey(i.goalId) : null,
-          lesson = c.store
-            .all('lesson')
-            .filter(l => !i.goalId || l.scope === 'general' || l.projectKey === project)
-            .slice(-100),
-          ids = new Set(lesson.map(l => l.id));
-        return {
-          outcome: c.store
-            .all('outcome')
-            .filter(o => !i.goalId || o.projectKey === project)
-            .slice(-100),
-          lesson,
-          evaluation: c.store
-            .all('evaluation')
-            .filter(e => ids.has(e.lessonId))
-            .slice(-100),
-        };
-      },
-    );
-    const nativeLearning = id => {
-      const t = c.getTask(id);
-      if (t.executionActor !== 'codex' || t.status !== 'codex_active' || t.spec.kind !== 'learning')
-        throw Error(
-          'An active native learning assignment is required; DeepSeek proposals run through the bounded worker',
-        );
-      return t;
-    };
-    add(
-      'learning_propose',
-      'Propose a data-only recipe under a budgeted native learning assignment. Invalid proposals also spend an attempt.',
-      {taskId: str, proposal: obj},
-      ['taskId', 'proposal'],
-      true,
-      (i, k) => {
-        nativeLearning(i.taskId);
-        return c.learning.propose(i.taskId, i.proposal, k);
-      },
-    );
-    add(
-      'learning_correct',
-      'Create a new correction candidate; preserve the prior version and require protected evaluation.',
-      {lessonId: str, taskId: str, parameters: obj, rationale: str},
-      ['lessonId', 'taskId', 'parameters', 'rationale'],
-      true,
-      (i, k) => {
-        nativeLearning(i.taskId);
-        return c.learning.correct(i.lessonId, i.taskId, i.parameters, i.rationale, k);
-      },
-    );
-    add(
-      'learning_archive',
-      'Archive a managed lesson while preserving its evidence and history.',
-      {lessonId: str, reason: str},
-      ['lessonId', 'reason'],
-      true,
-      (i, k) => c.learning.archive(i.lessonId, i.reason, k),
-    );
-    for (const [name, method, extra] of [
-      ['learning_evaluate', 'evaluate', {}],
-      ['learning_promote', 'promote', {}],
-      ['learning_quarantine', 'quarantine', {reason: str}],
-      ['learning_rollback', 'rollback', {}],
-    ])
-      add(
-        name,
-        'Manage a versioned lesson without changing executable authority.',
-        {lessonId: str, ...extra},
-        ['lessonId', ...Object.keys(extra)],
-        true,
-        (i, k) =>
-          method === 'quarantine'
-            ? c.learning[method](i.lessonId, i.reason, k)
-            : c.learning[method](i.lessonId, k),
-      );
-    add(
       'events_wait',
       'Wait at most30 seconds for durable events.',
       {after: number, timeoutMs: {...number, maximum: 30000}},
@@ -1083,20 +1005,20 @@ export class Dispatcher {
           this.c.store.put('operation', {
             ...operation,
             status: 'failed',
-            error: `Operation tool ${operation.name} was removed from Mosaic; it was not run. Submit the work again with backlog_submit.`,
+            error: `Operation tool ${operation.name} was removed from Mosaic; it was not run.${
+              operation.name === 'workflow_recipe_submit' ? ' Submit the work again with backlog_submit.' : ''
+            }`,
             finishedAt: this.c.now(),
           }),
         );
         continue;
       }
-      const command = this.c.store.db
-        .prepare('SELECT hash,result FROM commands WHERE key=?')
-        .get(operation.key);
+      const command = this.c.store.savedCommand(operation.key);
       if (
         !allowed.has(operation.name) ||
         !command ||
         command.hash !== digest({op: 'operation.launch', name: operation.name, input: operation.input}) ||
-        JSON.parse(command.result).id !== operation.id
+        command.result.id !== operation.id
       )
         throw Error('Saved operation authority could not be verified');
       if (operation.name === 'overnight_preflight') {

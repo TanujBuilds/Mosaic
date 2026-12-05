@@ -280,6 +280,33 @@ Recovery preserves modified pointers, modified receipts and private state for
 inspection. Use `mosaic rollback VERSION` to select a compatible retained
 version. Incompatible live schemas block rollback.
 
+### Storage version 2
+
+Added in source on December 3, 2026 (roadmap R28). The coordinator database
+`harness.sqlite3` moves from SQLite `user_version` 1 to 2:
+
+- **What changed.** Large saved replies are stored once and compressed. The
+  `result` of an operation or effect record, and of a command receipt, moves to
+  a new `blobs` table when its JSON is 2,048 bytes or more. Identical replies
+  share one copy. Reads return exactly the original data, and a damaged or
+  missing stored reply stops the read with an error instead of returning
+  partial data. Task rows and every other record are unchanged.
+- **Automatic migration and backup.** The first start of a newer version
+  migrates a version 1 database. Before changing anything it writes a complete
+  copy to `harness.sqlite3.v1-backup` in the same folder. If that file already
+  exists from an earlier interrupted attempt, it is kept as it is. The
+  migration runs in one transaction: if it fails or is interrupted, the
+  database stays at version 1 and the next start tries again. The backup stays
+  until you remove it.
+- **Older versions refuse it.** An installed version from before this change
+  lists database versions 0 and 1 only. Rolling back to it is blocked with
+  "Incompatible database schema 2. Keep the newer version". Keep the newer
+  version. Restoring the backup instead would discard everything recorded
+  since the migration.
+- **Disk space comes back later.** The migration does not run `VACUUM`, so the
+  file does not shrink; SQLite reuses the freed pages for new data. Reclaiming
+  the space is left to pruning (roadmap R29).
+
 `mosaic uninstall` removes only unchanged owned host/launcher/PATH bindings.
 It preserves custom/unrelated entries, private settings, credentials, installed
 versions and retained evidence. Disable/off must stop new dispatch and retain

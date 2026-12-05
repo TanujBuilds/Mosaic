@@ -1,6 +1,6 @@
 import {assertInferenceCapacity, CapacityWaitError, inferenceWait} from './scheduling/capacity.mjs';
 import {randomUUID} from 'node:crypto';
-import {keys, identifier, normalizeTask, digest} from './contracts.mjs';
+import {keys, identifier, normalizeTask, digest, LEARNING_REMOVED} from './contracts.mjs';
 import {isOvernightV2, validateOvernightGraph} from './overnight.mjs';
 
 function plannerGoal(manifest) {
@@ -62,7 +62,7 @@ function validatePlan(raw, g, registry) {
     if (isOvernightV2(g.manifest) && !Array.isArray(item.dependsOn))
       throw Error('Overnight v2 requires explicit dependencies');
     if (seen.has(item.key)) throw Error('Duplicate plan stage');
-    if (item.kind === 'learning') throw Error('Maintenance requires observed outcomes after requested work');
+    if (item.kind === 'learning') throw Error(LEARNING_REMOVED);
     if ((item.dependsOn ?? []).some(key => !seen.has(key)))
       throw Error('Plan dependency must precede its dependent; cycles are forbidden');
     const {key, ...rest} = item,

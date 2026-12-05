@@ -67,7 +67,6 @@ test('CLI report reads a closed fixture and the Dispatcher agrees over its live 
   assert.match(run(...args, '--format', 'markdown'), /outcomes/i);
   const c = new Coordinator({root: stateRoot});
   t.after(() => c.close());
-  assert.ok(c.store.all('outcome').filter(record => record.reportedUsage.length > 0).length > 1);
   const dispatcher = new Dispatcher({c});
   const toolReport = await dispatcher.invoke('outcomes_report', {goalId});
   assert.deepEqual(toolReport.counts, report.counts);
