@@ -1,7 +1,7 @@
 // @ts-check
-import {identifier, keys, taskDispatchInputSchema} from '../contracts.mjs';
+import {MAX_BACKLOG_ITEMS, identifier, keys, taskDispatchInputSchema} from '../contracts.mjs';
 
-export const MAX_BACKLOG_ITEMS = 20;
+export {MAX_BACKLOG_ITEMS};
 const taskFields = Object.keys(taskDispatchInputSchema.properties).filter(
   field => field !== 'submissionId' && field !== 'dependsOn',
 );

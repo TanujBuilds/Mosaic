@@ -9,6 +9,7 @@ import {normalizeProviderPolicy, profileIdentity} from './providers/contracts.mj
 import {normalizeReviewPolicy, assertReviewMode} from './review/contracts.mjs';
 import {normalizeRoutingPolicy, normalizeTaskRouting} from './routing/contracts.mjs';
 import {selectRoute} from './routing/router.mjs';
+import {normalizePlan, pieceTask} from './approved-split.mjs';
 
 export function canonical(value) {
   if (value === null || typeof value !== 'object') {
@@ -49,6 +50,8 @@ function strings(v, label, {empty = false, max = 100} = {}) {
   return [...v];
 }
 const clone = x => structuredClone(x);
+/** Most tasks one approval may create at once: a backlog group or an approved split. */
+export const MAX_BACKLOG_ITEMS = 20;
 const stringSchema = {type: 'string'},
   stringsSchema = {type: 'array', items: stringSchema};
 const objectSchema = (properties, required = []) => ({
@@ -376,6 +379,43 @@ export const goalDispatchInputSchema = {
       },
     },
     project: projectDispatchInputSchema,
+    plan: {
+      ...objectSchema(
+        {
+          version: {type: 'integer', enum: [1]},
+          pieces: {
+            type: 'array',
+            minItems: 1,
+            maxItems: MAX_BACKLOG_ITEMS,
+            items: objectSchema(
+              {
+                key: {...stringSchema, description: 'Short unique piece key, such as api.'},
+                objective: stringSchema,
+                acceptance: {...stringsSchema, description: 'Omit to use the piece objective.'},
+                readPaths: stringsSchema,
+                writePaths: {
+                  ...stringsSchema,
+                  description: 'Within the project writePaths and not overlapping any other piece.',
+                },
+                checkIds: {
+                  ...stringsSchema,
+                  description: 'Approved project check IDs for this piece. Omit to run every approved check.',
+                },
+                dependsOnKeys: {...stringsSchema, description: 'Keys of pieces that must finish first.'},
+                worker: {
+                  ...stringSchema,
+                  description: '"coding_app" for your coding app, or the id of an approved pool worker.',
+                },
+              },
+              ['key', 'objective', 'readPaths', 'writePaths', 'dependsOnKeys', 'worker'],
+            ),
+          },
+        },
+        ['version', 'pieces'],
+      ),
+      description:
+        'Optional split the owner approves with the goal. Activation creates one coding task per piece.',
+    },
     executionPolicy: executionPolicyInputSchema,
     researchPolicy: researchPolicyInputSchema,
     providerPolicy: providerPolicyInputSchema,
@@ -690,6 +730,7 @@ export function normalizeGoal(raw, registry = new Registry(), providerRegistry, 
       'reviewPolicy',
       'routingPolicy',
       'executionPolicy',
+      'plan',
     ],
     'goal',
   );
@@ -817,6 +858,23 @@ export function normalizeGoal(raw, registry = new Registry(), providerRegistry, 
   if (routingPolicy) {
     manifest.routingPolicy = routingPolicy;
     manifest.routingPolicyHash = digest(routingPolicy);
+  }
+  // Optional approved split (R33). Absent stays absent, so earlier hashes hold.
+  if (Object.hasOwn(raw, 'plan')) {
+    manifest.plan = normalizePlan(raw.plan, manifest);
+    // Each piece must pass the same task contract activation will apply.
+    for (const [index, piece] of manifest.plan.pieces.entries()) {
+      try {
+        normalizeTask(pieceTask(manifest, piece, 'plan-piece'), manifest, registry);
+      } catch (error) {
+        const field = `plan.pieces.${index}`;
+        throw Object.assign(Error(`${field}: ${error.message}`), {
+          code: 'invalid_plan',
+          field,
+          hint: error.message,
+        });
+      }
+    }
   }
   return manifest;
 }

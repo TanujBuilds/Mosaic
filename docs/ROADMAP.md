@@ -143,7 +143,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 
 | ID | Item | Status |
 | --- | --- | --- |
-| R33 | The manager proposes a split: which pieces, and which worker takes each one. You approve once | Later |
+| R33 | The manager proposes a split: which pieces, and which worker takes each one. You approve once. *Done: a draft may carry a hashed `plan` of pieces, each with its own files, checks, dependencies and worker (your coding app or an approved pool worker). The goal contract and `assignment_prepare` refuse overlapping files, paths outside the approved scope, cycles, a worker the mode or pool does not allow, and more pieces than the goal's assignments or reviews. `mosaic act` and the owner inbox show the split before approval, and activating the goal creates every piece's task in the same step. Each piece still lands as its own reviewed commit until R34.* | Done |
 | R34 | Two or three workers run at the same time, each in its own copy of the repo, combined into one reviewed commit | Later |
 | R35 | Ready-made worker profiles: local DeepSeek, Kimi, GLM, OpenRouter, Ollama. Set up through R12. *`mosaic worker add` knows kimi, glm, openrouter, openai, deepseek (hosted), ollama and lmstudio. A local DeepSeek uses `custom --url`. Each hosted type now suggests a model (checked against the provider's docs on 2026-12-03) and sets concurrency and token limits, so `mosaic worker add kimi` needs no `--model`. GLM has no suggestion because its newest models were on the Coding Plan endpoint only.* | Done |
 | R36 | Prove three real, separate workers live (the old M063 gate) | Later |

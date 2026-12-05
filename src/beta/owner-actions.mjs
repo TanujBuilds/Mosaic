@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {client} from './client.mjs';
 import {terminalText} from '../harness/owner-inbox.mjs';
 import {digest} from '../harness/contracts.mjs';
+import {planSummary, splitLines} from '../harness/assignment-summary.mjs';
 
 const controlStates = {pause: ['active'], stop: ['active', 'paused'], resume: ['paused', 'stopped']};
 const controls = new Set(Object.keys(controlStates));
@@ -107,6 +108,7 @@ export async function runOwnerAction(paths, args = [], options = {}) {
       if (goal.status !== 'draft' || goal.hash !== item.binding || digest(goal.manifest) !== goal.hash)
         throw changed();
       write(display({...scope, manifest: goal.manifest}));
+      for (const line of splitLines(planSummary(goal.manifest))) write(terminalText(line));
       name = 'goal_activate';
       body = {goalId: goal.id, hash: item.binding};
     } else if (item.action === 'answer') {

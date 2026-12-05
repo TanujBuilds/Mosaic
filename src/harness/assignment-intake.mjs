@@ -8,12 +8,13 @@ import {isOvernightV2} from './overnight.mjs';
 import {matches, protectedPath, relativePath, secretPath} from '../project/contracts.mjs';
 import {MAX_PLANNING_CONTEXT_BYTES} from '../project/planning-limits.mjs';
 import {assignmentSummary} from './assignment-summary.mjs';
+import {planIssues} from './approved-split.mjs';
 import {checkoutGit, repositoryGitMetadata} from '../project/git.mjs';
 
 export const assignmentManifestSchema = {
   type: 'object',
   description:
-    'Full or partial coding goal manifest. Provide submissionId, objective, acceptance, the selected mode, project repo/readPaths/writePaths/checks, and limits hours/maxTasks/reviewAgentRuns. Per-task attempts and reviews belong in limits.taskLimits.coding alongside seconds, modelCalls and questions. Each check takes a lowercase id and literal argv, e.g. {"id":"tests","argv":["node","--test"]}. Use the project’s actual command. Use src/ for an approved directory and src/file.mjs for one file. When the owner selects a commit, pass its exact 40-character SHA as project.baseCommit, including on a clean linked worktree. For a Codex-only task moved into a separate linked worktree at the owner’s choice, also pass the original checkout root as project.originRepo and show both roots in the draft. Omit the field only when the current checkout HEAD is the intended starting point and no specific commit was chosen. Check environment overrides are unsupported.',
+    'Full or partial coding goal manifest. Provide submissionId, objective, acceptance, the selected mode, project repo/readPaths/writePaths/checks, and limits hours/maxTasks/reviewAgentRuns. Per-task attempts and reviews belong in limits.taskLimits.coding alongside seconds, modelCalls and questions. Each check takes a lowercase id and literal argv, e.g. {"id":"tests","argv":["node","--test"]}. Use the project’s actual command. Use src/ for an approved directory and src/file.mjs for one file. When the owner selects a commit, pass its exact 40-character SHA as project.baseCommit, including on a clean linked worktree. For a Codex-only task moved into a separate linked worktree at the owner’s choice, also pass the original checkout root as project.originRepo and show both roots in the draft. Omit the field only when the current checkout HEAD is the intended starting point and no specific commit was chosen. Check environment overrides are unsupported. Optional plan: {version:1,pieces:[{key,objective,readPaths,writePaths,dependsOnKeys,worker}]}.',
 };
 
 const versionsByMode = new Map([
@@ -577,8 +578,28 @@ async function planningScopeProblem({repo, tracked}, readPaths) {
   }
 }
 
+// An optional approved split (R33), checked against the same worker pool that
+// preparation will pin, so the draft lists every plan problem at once.
+function inspectPlan(raw, mode, c, legacy) {
+  if (raw.plan === undefined || !mode) return [];
+  let policies = raw;
+  if (!legacy)
+    try {
+      policies = c.configuredPreparation(raw);
+    } catch {}
+  return planIssues(raw.plan, {
+    mode,
+    project: object(raw.project) ? raw.project : null,
+    limits: object(raw.limits) ? raw.limits : {},
+    providerPolicy: policies.providerPolicy,
+    routingPolicy: policies.routingPolicy,
+    reviewPolicy: policies.reviewPolicy,
+  }).map(({code, field, message}) => issue(code, field, message));
+}
+
 async function resolveAssignment(raw, c, {legacy = false, literalPaths} = {}) {
   const {issues, mode} = inspectInput(raw, c.registry, c);
+  issues.push(...inspectPlan(raw, mode, c, legacy));
   const codexIntake = !legacy && raw.mode === 'codex_only';
   if (legacy && raw.project?.originRepo !== undefined)
     issues.push(
@@ -684,6 +705,8 @@ async function resolveAssignment(raw, c, {legacy = false, literalPaths} = {}) {
   } catch (error) {
     if (error.code === 'invalid_project_origin')
       return {issues: [issue(error.code, 'project.originRepo', originIssue)]};
+    if (typeof error.field === 'string' && error.field.startsWith('plan'))
+      return {issues: [issue(error.code, error.field, error.hint ?? error.message)]};
     return {
       issues: [
         issue(
