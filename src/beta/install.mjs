@@ -146,7 +146,7 @@ export async function verifyVersion(directory, version) {
   if (
     !['terminal-beta-v1', 'terminal-beta-v2'].includes(manifest.layout) ||
     manifest.version !== version ||
-    !manifest.dependenciesInstalled
+    typeof manifest.dependenciesInstalled !== 'boolean'
   )
     throw Error('Invalid Mosaic Beta version manifest');
   if (manifest.layout === 'terminal-beta-v2') {

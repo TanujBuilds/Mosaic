@@ -166,7 +166,10 @@ export async function packageHarness({sourceRoot, destination, dependencies = fa
     sourceCommit: await git(sourceRoot, 'rev-parse', 'HEAD'),
     sourceDirty: !!(await git(sourceRoot, 'status', '--porcelain')),
     nodeMajor: 24,
-    dependenciesInstalled: dependencies,
+    // Nothing is installed: since R46 no node_modules ship, so this says false.
+    // A verifier from before R46 reads true as a promise to find the SDK's
+    // package.json and would reject the package; false skips that check.
+    dependenciesInstalled: false,
     files: inventory.sort((a, b) => a.path.localeCompare(b.path)),
   };
   manifest.contentHash = digest(manifest.files);

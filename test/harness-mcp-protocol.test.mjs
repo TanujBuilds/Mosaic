@@ -432,8 +432,7 @@ test('an elicitation reply must carry the exact request id', async t => {
   const outgoing = await server.next(m => m.method === 'elicitation/create', 'elicitation');
   assert.equal(outgoing.id, 0);
   const answer = {action: 'accept', content: {ok: true}};
-  for (const id of ['0', '00', ' 0', 0.5, true])
-    server.send({jsonrpc: '2.0', id, result: answer});
+  for (const id of ['0', '00', ' 0', 0.5, true]) server.send({jsonrpc: '2.0', id, result: answer});
   // None of them settles the request; the call stays unanswered.
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(server.lines.length, 0);

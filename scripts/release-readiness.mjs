@@ -492,7 +492,7 @@ export async function checkReadiness(options) {
       m.layout === 'shared-runtime-v1' &&
       m.sourceDirty === false &&
       m.nodeMajor === 24 &&
-      m.dependenciesInstalled === true,
+      typeof m.dependenciesInstalled === 'boolean',
     'unsupported_candidate',
   );
   need(

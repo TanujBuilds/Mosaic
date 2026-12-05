@@ -273,7 +273,8 @@ async function build(opts) {
       schema: 1,
       layout: opts['check-artifact'] ? 'terminal-beta-v2' : 'terminal-beta-v1',
       version: opts.version,
-      dependenciesInstalled: true,
+      // False, as in src/harness/package.mjs: no node_modules ship since R46.
+      dependenciesInstalled: false,
       nodeVersion: release.version,
       fixture: !!opts.fixture,
       stateCompatibility: {settings: [1, 2], database: [0, 1], providerTransport: 'https-or-http-loopback'},

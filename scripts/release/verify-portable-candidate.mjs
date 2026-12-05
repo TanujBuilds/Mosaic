@@ -635,7 +635,7 @@ async function archiveInventory(file, c) {
       ['terminal-beta-v1', 'terminal-beta-v2'].includes(m.layout) &&
       m.version === c.version &&
       m.fixture === c.fixture &&
-      m.dependenciesInstalled === true &&
+      typeof m.dependenciesInstalled === 'boolean' &&
       m.nodeVersion === c.versions.coordinatorNode,
     'inventory_candidate_mismatch',
   );

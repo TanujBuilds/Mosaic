@@ -186,7 +186,8 @@ test('verification checks the SDK that pre-R46 packages ship and does not follow
   t.after(() => rm(root, {recursive: true, force: true}));
   const destination = path.join(root, 'version'),
     manifest = await packageHarness({sourceRoot, destination, dependencies: true});
-  assert.equal(manifest.dependenciesInstalled, true);
+  // False so that verifiers from before R46, which look for the SDK when this is true, accept it.
+  assert.equal(manifest.dependenciesInstalled, false);
   assert.ok(!manifest.files.some(f => f.path.startsWith('runtime/node_modules/')));
   assert.equal(await verifyPackage(destination), true);
   // A package built before R46 pinned the SDK as its runtime dependency.
@@ -205,7 +206,7 @@ test('verification checks the SDK that pre-R46 packages ship and does not follow
   const legacy = [...manifest.files.filter(f => f.path !== lockFile), entry(lockFile, lockBytes)];
   await writeFile(
     path.join(destination, 'package-manifest.json'),
-    JSON.stringify({...manifest, files: legacy, contentHash: digest(legacy)}),
+    JSON.stringify({...manifest, dependenciesInstalled: true, files: legacy, contentHash: digest(legacy)}),
   );
   await assert.rejects(verifyPackage(destination), /ENOENT/);
   const sdk = path.join(destination, 'runtime/node_modules/@modelcontextprotocol/sdk');

@@ -42,7 +42,7 @@ export async function readinessFixture(t) {
     sourceCommit: 'a'.repeat(40),
     sourceDirty: false,
     nodeMajor: 24,
-    dependenciesInstalled: true,
+    dependenciesInstalled: false,
     files,
     contentHash: digest(files),
   };
