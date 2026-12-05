@@ -76,7 +76,7 @@ export async function assertMaintenanceIdle(paths, options = {}) {
   readMaintenanceDatabase(file, db => assertIdle(db, options));
 }
 
-async function loaded(paths) {
+export async function loaded(paths) {
   if (!(await usesLaunchd(paths))) return false;
   try {
     await launchctl('print', serviceId(paths));
@@ -86,7 +86,7 @@ async function loaded(paths) {
   }
 }
 
-async function online(paths) {
+export async function online(paths) {
   try {
     await client(paths, {viewer: true, timeoutMs: 800})('tools_list');
     return true;

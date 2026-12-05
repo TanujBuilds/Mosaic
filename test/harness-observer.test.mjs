@@ -9,6 +9,7 @@ import {Coordinator} from '../src/harness/coordinator.mjs';
 import {Dispatcher} from '../src/harness/tools.mjs';
 import {Artifacts} from '../src/harness/artifacts.mjs';
 import {Observer} from '../src/harness/observer.mjs';
+import {prunedResult} from '../src/beta/prune-finished.mjs';
 import {Store} from '../src/harness/store.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {startApi} from '../src/harness/api.mjs';
@@ -172,6 +173,14 @@ for (const schema of ['legacy', 'portable'])
       worker: {displayName: 'Selected Worker', lastConnection: {kind: 'worker_response', at: 2000}},
     });
     assert.doesNotMatch(JSON.stringify(result), /private-/);
+    // `mosaic prune` replaces an old reply with a stub; the last answer stays dated.
+    for (const row of c.store.db.prepare('SELECT id,data FROM requests').all()) {
+      const data = JSON.parse(row.data);
+      c.store.db
+        .prepare('UPDATE requests SET data=? WHERE id=?')
+        .run(JSON.stringify({...data, result: prunedResult(data.result)}), row.id);
+    }
+    assert.deepEqual(observer.snapshot({goalId: live.id}).connections, result);
   });
 test('beta snapshot team block lists every worker, active tasks and service slots', t => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'harness-observer-team-'));
