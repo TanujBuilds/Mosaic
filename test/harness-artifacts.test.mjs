@@ -15,7 +15,7 @@ test('artifact references allow only saved reports, reject tampering and never e
   const g = c.prepareGoal({submissionId: 'g', objective: 'Report', acceptance: ['Evidence']}, 'g');
   c.activateGoal({goalId: g.id, hash: g.hash}, 'a');
   const task = c.submitTask(
-      {goalId: g.id, submissionId: 'r', kind: 'research', objective: 'Research', acceptance: ['Report']},
+      {goalId: g.id, submissionId: 'r', kind: 'consult', objective: 'Research', acceptance: ['Report']},
       'r',
     ),
     directory = path.join(root, 'research-results', task.id);
@@ -23,7 +23,9 @@ test('artifact references allow only saved reports, reject tampering and never e
   await writeFile(path.join(directory, 'report.md'), '# Saved report\n<script>hostile()</script>');
   await writeFile(path.join(directory, 'private.json'), 'hidden');
   c.store.tx(() => {
+    // Research was removed: simulate a saved research task from an older version.
     const record = c.store.get('task', task.id);
+    record.spec.kind = 'research';
     record.result = {directory, checksumsVerified: true};
     c.store.put('task', record);
   });

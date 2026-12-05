@@ -1,5 +1,4 @@
 368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b  chromium/a8d5beb257203758bb904316344d220f19a20266/LICENSE
-e262838b8d605902a5e01749b4a8f75dc0c50efa7757198e23de04cb2c7b1a89  hono/v4.13.14/dist/types/utils/types.d.ts.notice.txt
 e7115e18444dae09d17f361ddc365fb1d342640fe500796209c63f7c80dfae10  node-v24.22.3/deps/v8/LICENSE.fdlibm
 6a585a9f466654abc8fc0829d56b1bc987e3a073d31faa03bba37d33640a23cd  node-v24.22.3/deps/v8/LICENSE.strongtalk
 cba7dae1bea31d0082087150918ee58fe4c16a417fa41bd325188d788782713b  node-v24.22.3/deps/v8/src/base/ieee754.cc.notice.txt
@@ -22,5 +21,3 @@ e1cfcc55c325b3f78cf55df9664abaa066e2271dffe8213347d9fccdfbac8f2c  node-v24.22.3/
 d51f126516cde31fe791840d7bab7732342c2edfb72bfbfb8e77608876b406dc  node-v24.22.3/deps/v8/third_party/zlib/chromeconf.h.notice.txt
 80993de1c51e67d59bd12c63aa8f5b891f4b5e5534d8343295473f2809c0f82a  node-v24.22.3/deps/v8/third_party/zlib/google/compression_utils_portable.cc.notice.txt
 df694330c5856149838d49b822ec23986329fd8413bde5e816874f0ee04d1c56  node-v24.22.3/deps/v8/third_party/zlib/zlib.h.notice.txt
-a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499  type-fest/v4.18.0/license-cc0
-5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3  type-fest/v4.18.0/license-mit

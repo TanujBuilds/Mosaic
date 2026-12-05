@@ -30,6 +30,58 @@ function display(value, limit) {
 
 const list = values => values.slice(0, 8).map(value => display(value, 140));
 
+/** The approved split (R33) in owner terms: which pieces, and who takes each one. */
+export function planSummary(manifest) {
+  if (!manifest.plan) return null;
+  const pool = manifest.providerPolicy?.workers ?? [];
+  const checks = manifest.project.checks.map(check => check.id),
+    reads = manifest.project.readPaths;
+  return {
+    pieces: manifest.plan.pieces.map(piece => {
+      const profile = pool.find(worker => worker.id === piece.worker);
+      const skips = piece.checkIds ? checks.filter(id => !piece.checkIds.includes(id)) : [];
+      const sameReads =
+        piece.readPaths.length === reads.length && piece.readPaths.every(scope => reads.includes(scope));
+      return {
+        key: piece.key,
+        objective: display(piece.objective, 200),
+        worker:
+          piece.worker === 'coding_app'
+            ? 'your coding app'
+            : display(profile?.displayName ?? piece.worker, 120),
+        ...(piece.worker === 'coding_app' ? {} : {workerId: piece.worker}),
+        writePaths: list(piece.writePaths),
+        writePathCount: piece.writePaths.length,
+        // Say when a piece reads less than the project or skips approved checks.
+        ...(sameReads ? {} : {readPaths: list(piece.readPaths), readPathCount: piece.readPaths.length}),
+        ...(skips.length ? {checks: list(piece.checkIds), skippedChecks: list(skips)} : {}),
+        ...(piece.dependsOnKeys.length ? {after: piece.dependsOnKeys} : {}),
+      };
+    }),
+  };
+}
+
+const paths = (shown, total) =>
+  shown.join(', ') + (total > shown.length ? ` and ${total - shown.length} more` : '');
+
+/** One line per piece: the piece, then its worker, then its files. Empty without a plan. */
+export function splitLines(plan) {
+  if (!plan?.pieces?.length) return [];
+  return [
+    `Split you approve with this goal (${plan.pieces.length} piece${plan.pieces.length === 1 ? '' : 's'}):`,
+    ...plan.pieces.map(
+      (piece, index) =>
+        `  ${index + 1}. ${piece.key}: ${piece.objective} · worker: ${piece.worker} · files: ` +
+        paths(piece.writePaths, piece.writePathCount) +
+        (piece.readPaths ? ` · reads: ${paths(piece.readPaths, piece.readPathCount)}` : '') +
+        (piece.checks
+          ? ` · checks: ${piece.checks.join(', ')} (skips ${piece.skippedChecks.join(', ')})`
+          : '') +
+        (piece.after ? ` · after ${piece.after.join(', ')}` : ''),
+    ),
+  ];
+}
+
 function reviewRoles({mode, reviewPolicy}) {
   if (!reviewPolicy || mode.review === 'checks') {
     return {
@@ -67,7 +119,9 @@ export function assignmentSummary(manifest) {
   const codingDefaults = manifest.capabilities.find(capability => capability.id === 'coding').limits;
   const next = overnight
     ? 'Review the exact draft. With explicit authorization, run overnight_preflight before activating the same approval hash.'
-    : 'Review the exact draft. Activate the saved approval hash only with explicit authorization.';
+    : manifest.plan
+      ? 'Review the exact draft, including its split. Activate the saved approval hash only with explicit authorization. Activation creates one task per piece.'
+      : 'Review the exact draft. Activate the saved approval hash only with explicit authorization.';
   return {
     objective: display(manifest.objective, 400),
     project: {
@@ -103,6 +157,7 @@ export function assignmentSummary(manifest) {
           }
         : {}),
     },
+    ...(manifest.plan ? {plan: planSummary(manifest)} : {}),
     providerVerification: 'unverified',
     next,
   };

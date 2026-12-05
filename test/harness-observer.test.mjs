@@ -9,6 +9,7 @@ import {Coordinator} from '../src/harness/coordinator.mjs';
 import {Dispatcher} from '../src/harness/tools.mjs';
 import {Artifacts} from '../src/harness/artifacts.mjs';
 import {Observer} from '../src/harness/observer.mjs';
+import {prunedResult} from '../src/beta/prune-finished.mjs';
 import {Store} from '../src/harness/store.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {startApi} from '../src/harness/api.mjs';
@@ -172,6 +173,14 @@ for (const schema of ['legacy', 'portable'])
       worker: {displayName: 'Selected Worker', lastConnection: {kind: 'worker_response', at: 2000}},
     });
     assert.doesNotMatch(JSON.stringify(result), /private-/);
+    // `mosaic prune` replaces an old reply with a stub; the last answer stays dated.
+    for (const row of c.store.db.prepare('SELECT id,data FROM requests').all()) {
+      const data = JSON.parse(row.data);
+      c.store.db
+        .prepare('UPDATE requests SET data=? WHERE id=?')
+        .run(JSON.stringify({...data, result: prunedResult(data.result)}), row.id);
+    }
+    assert.deepEqual(observer.snapshot({goalId: live.id}).connections, result);
   });
 test('beta snapshot team block lists every worker, active tasks and service slots', t => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'harness-observer-team-'));
@@ -649,21 +658,20 @@ test('worker overview never relabels supervisor activity as captured worker acti
   assert.equal(row.lastActivity, 'Read approved files');
 });
 
-test('the product home opens the read-only observer; legacy controls require operator authority', async t => {
+test('the product home opens the read-only observer; the legacy console is retired', async t => {
   const f = await apiFixture(t);
   for (const token of [f.viewerToken, f.token]) {
     const r = await fetch(f.api.url + '/', {headers: {authorization: 'Bearer ' + token}, redirect: 'manual'});
     assert.equal(r.status, 303);
     assert.equal(r.headers.get('location'), '/observer');
   }
-  assert.equal(
-    (await fetch(f.api.url + '/legacy-console', {headers: {authorization: 'Bearer ' + f.viewerToken}}))
-      .status,
-    403,
-  );
-  const legacy = await fetch(f.api.url + '/legacy-console', {headers: {authorization: 'Bearer ' + f.token}});
-  assert.equal(legacy.status, 200);
-  assert.match(await legacy.text(), /new-goal/);
+  for (const token of [f.viewerToken, f.token])
+    for (const route of ['/legacy-console', '/app.js'])
+      assert.equal(
+        (await fetch(f.api.url + route, {headers: {authorization: 'Bearer ' + token}})).status,
+        404,
+        route + ' is retired',
+      );
 });
 
 test('outcome summary uses authoritative integration and checks without copying source or private paths', t => {

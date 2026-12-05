@@ -73,6 +73,11 @@ export class Goals {
       if (manifest.submissionId !== g.manifest.submissionId)
         throw Error('Goal submission identity cannot change');
       assertWorkerUnchanged(g, manifest);
+      // Planned tasks are created only at first activation (R33).
+      if (manifest.plan && digest(manifest.plan) !== digest(g.manifest.plan ?? null))
+        throw Error(
+          'A goal revision cannot add or change the approved split. Keep the same plan or leave it out.',
+        );
       assertCapacityConfiguration(this.c, manifest);
       if (manifest.environment !== g.manifest.environment)
         throw Error('Execution environment cannot change after approval');

@@ -25,7 +25,7 @@ The facade pins Collaborative, DeepSeek-only and Codex-only to v1. Overnight rev
 Optional `project.behavioralChecks` mappings pass through the same canonical
 manifest validation as `goal_prepare` and are bound to the approval hash. The
 facade uses the coordinator's canonical manifest in both core and beta, including
-beta's pinned worker profile and parked research capabilities. See
+beta's pinned worker profile and the research capabilities kept only so old approvals still hash. See
 [behavioral validation](MOSAIC_BEHAVIORAL_VALIDATION.md) for the mapping contract.
 
 The summary identifies the roles selected by the pinned mode. Collaborative uses main Codex planning, scoped Codex and DeepSeek implementation, and main Codex review. DeepSeek-only uses DeepSeek planning and implementation with protected checks governing acceptance. Codex-only uses native Codex planning, implementation and review. Overnight v2 uses DeepSeek planning and implementation, with bounded Codex review after protected checks pass. Provider and model readiness remain unverified during preparation.

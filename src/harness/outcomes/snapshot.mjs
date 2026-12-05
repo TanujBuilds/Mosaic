@@ -248,14 +248,6 @@ function readSnapshot(db, {scope, start, end, cursorScope, after}) {
           : null,
       );
     }
-    if (task.spec?.kind === 'research') {
-      if (version > 1) addEvidence('goal_history', `${task.goalId}-${version - 1}`);
-      addEvidence('reviewer', task.researchReviewAcceptance?.nativeReservationId);
-      if (Array.isArray(task.researchReviewTickets)) {
-        for (const ticket of task.researchReviewTickets.slice(0, 2))
-          addEvidence('reviewer', ticket?.nativeReservationId);
-      }
-    }
   }
 
   // Read the newest evidence first so a capped history cannot expose a stale

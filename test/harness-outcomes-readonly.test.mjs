@@ -126,12 +126,10 @@ test('standalone report reads a checkpointed WAL database without changing files
     report.events.map(event => event.type),
     ['goal.activated', 'task.claimed', 'task.result'],
   );
+  // Old research review records are no longer read: research was removed.
   assert.deepEqual(
     report.evidence.map(item => [item.kind, item.id]),
-    [
-      ['goal_history', 'goal-a-1'],
-      ['reviewer', 'review-a'],
-    ],
+    [['goal_history', 'goal-a-1']],
   );
   assert.equal(report.requests.length, 2);
   const request = report.requests.find(row => row.id === 'request-a');

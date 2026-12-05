@@ -229,9 +229,7 @@ export async function serve({
       });
       const until = Date.now() + 25000;
       while (active && Date.now() < until) {
-        if (active.spec.kind === 'research')
-          await worker.adapters.research.step(c.getTask(active.id), active.owner);
-        else c.boundary(active.id, active.checkpoint, active.owner);
+        c.boundary(active.id, active.checkpoint, active.owner);
         active = c.store.all('task').find(t => owned(t) && t.status === 'running');
         if (active) await delay(250);
       }

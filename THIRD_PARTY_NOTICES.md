@@ -8,6 +8,10 @@ Mosaic's own source remains under its existing [MIT license](LICENSE), copyright
 
 Archives built with Node 24.22.3 carry the supplemental runtime notices and their index under `payload/runtime/notices/`. Both Node runtimes retain the complete upstream top-level `LICENSE`. The remainder of this document records the dated beta184/185 audit and its evidence.
 
+## No runtime npm packages since R46 (December 3, 2026)
+
+Archives built from source after R46 contain no npm packages. Mosaic's MCP server is now its own source, [src/harness/mcp-protocol.mjs](src/harness/mcp-protocol.mjs). `@modelcontextprotocol/sdk` 1.32.2 and its dependency tree are development dependencies used only by tests, and the packager refuses a lock that lists any production package. Such archives have no `payload/runtime/node_modules/`, no `DEPENDENCY-LICENSES.txt` and no Hono or type-fest supplemental notices. The production-package sections below describe Beta .184 through the last archive built before R46, and remain accurate for those archives.
+
 ## Production lock as of Beta .220
 
 Compared with the lock audited below, the 95 production installation locations are the same. Hono is now **4.13.19** and `@hono/node-server` is **2.1.11**. The Beta .220 payload carries both MIT licenses at the same locations shown below. Hono still carries the credited `Simplify` declaration, and the supplemental notices preserve that credit and the available type-fest terms. See the [current lockfile](package-lock.json) for exact dependency integrity pins and the [supplemental notice index](distribution/notices/INDEX.md) for attribution provenance.
@@ -21,7 +25,7 @@ Paths beginning with `payload/` below describe the extracted candidate archive; 
 | Mosaic source and C supervisor | `payload/LICENSE` |
 | Ordinary coordinator Node | `payload/runtime/NODE-LICENSE` |
 | Separate patched check Node | `payload/runtime/check-artifact/NODE-LICENSE` |
-| Production npm packages | Complete package notices listed below, plus retained source headers; `payload/runtime/DEPENDENCY-LICENSES.txt` indexes license filenames |
+| Production npm packages (archives built before R46 only) | Complete package notices listed below, plus retained source headers; `payload/runtime/DEPENDENCY-LICENSES.txt` indexes license filenames |
 | Nunito font in the source dashboard | [src/harness/dashboard/nunito-OFL.txt](src/harness/dashboard/nunito-OFL.txt); font and notice are absent from these terminal archives |
 
 Both Node notice copies are the complete 157,609-byte upstream top-level `LICENSE`, SHA-256 `5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace`. They include Node's MIT notice, copyright Node.js contributors/Joyent, and the upstream third-party sections. Preserve the entire files, including disclaimers and any referenced terms. Additional source-level notice applicability remains an open finding below.

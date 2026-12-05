@@ -18,7 +18,6 @@ export async function candidateManifest({
 }) {
   const git = async (...args) =>
     (await exec('/usr/bin/git', args, {cwd: repo, encoding: 'utf8'})).stdout.trim();
-  const lock = JSON.parse(await readFile(path.join(repo, 'package-lock.json')));
   let verification = [];
   if (verificationRef) {
     if (
@@ -63,7 +62,6 @@ export async function candidateManifest({
     versions: {
       coordinatorNode: manifest.nodeVersion,
       checkNode: nativeProof?.nodeVersion ?? null,
-      sdk: lock.packages['node_modules/@modelcontextprotocol/sdk'].version,
       settingsSchemas: manifest.stateCompatibility.settings,
       databaseSchemas: manifest.stateCompatibility.database,
     },

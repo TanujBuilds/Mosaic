@@ -27,10 +27,19 @@ function fixture(t, extra = {}) {
   c.activateGoal({goalId: g.id, hash: g.hash}, 'activate');
   return {c, root, g, advance: n => (clock += n)};
 }
+// Clarifying questions need a task kind that allows them. Coding does; consult does not.
+const project = {
+  repo: '/fixture/state',
+  baseCommit: 'a'.repeat(40),
+  readPaths: ['src/'],
+  writePaths: ['src/'],
+  checks: [{id: 'verify', argv: ['node', 'checks/verify.mjs']}],
+};
+const asking = {kind: 'coding'};
 const task = (id, extra = {}) => ({
   submissionId: id,
-  kind: 'research',
-  objective: 'Research ' + id,
+  kind: 'consult',
+  objective: 'Answer ' + id,
   acceptance: ['Saved report'],
   ...extra,
 });
@@ -76,7 +85,7 @@ test('workflow submission pins a validated template and atomically maps dependen
         acceptance: ['Comparison'],
         dependsOn: ['a'],
       },
-      {key: 'a', kind: 'research', objective: 'Gather public evidence', acceptance: ['Saved sources']},
+      {key: 'a', kind: 'consult', objective: 'Gather saved evidence', acceptance: ['Saved sources']},
     ],
   });
   const input = {goalId: g.id, workflowId: 'pair', version: 1, submissionId: 'run-one'},
@@ -89,8 +98,8 @@ test('workflow submission pins a validated template and atomically maps dependen
   assert.ok(run.definitionHash);
 });
 test('manual pause and stop preserve a question or review inbox instead of reexecuting it', t => {
-  const {c, g} = fixture(t),
-    a = c.submitTask({goalId: g.id, ...task('a')}, 'a');
+  const {c, g} = fixture(t, {project}),
+    a = c.submitTask({goalId: g.id, ...task('a', asking)}, 'a');
   c.claimNext('o');
   c.ask(a.id, 'Reliability or latency?', {}, 'o');
   c.control({taskId: a.id, action: 'pause'}, 'pause');
@@ -115,8 +124,8 @@ test('manual pause and stop preserve a question or review inbox instead of reexe
   assert.equal(c.claimNext('other'), null);
 });
 test('useful transitions create durable notifications once and answered questions stop requesting a decision', t => {
-  const {c, g} = fixture(t),
-    a = c.submitTask({goalId: g.id, ...task('a')}, 'a');
+  const {c, g} = fixture(t, {project}),
+    a = c.submitTask({goalId: g.id, ...task('a', asking)}, 'a');
   c.claimNext('o');
   c.ask(a.id, 'Which focus?', {}, 'o');
   const notices = c.notifications();
@@ -159,8 +168,8 @@ test('dependency urgency inherits, FIFO ties, single global DeepSeek slot', t =>
   assert.equal(c.getTask(b.id).status, 'queued');
 });
 test('question frees slot, answer resumes same task and deadlines/counters', t => {
-  const {c, g} = fixture(t);
-  const a = c.submitTask({goalId: g.id, ...task('a')}, 'a');
+  const {c, g} = fixture(t, {project});
+  const a = c.submitTask({goalId: g.id, ...task('a', asking)}, 'a');
   const b = c.submitTask({goalId: g.id, ...task('b')}, 'b');
   const running = c.claimNext('owner');
   const r = c.reserve(a.id, {key: 'model-1', kind: 'model'}, 'owner');
@@ -174,8 +183,8 @@ test('question frees slot, answer resumes same task and deadlines/counters', t =
   assert.deepEqual(c.getTask(a.id).checkpoint, {phase: 'read'});
 });
 test('DeepSeek-only questions require the user and never Codex fallback', t => {
-  const {c, g} = fixture(t, {mode: 'deepseek_only'});
-  const a = c.submitTask({goalId: g.id, ...task('a')}, 'a');
+  const {c, g} = fixture(t, {mode: 'deepseek_only', project});
+  const a = c.submitTask({goalId: g.id, ...task('a', asking)}, 'a');
   c.claimNext('o');
   c.ask(a.id, 'Choose format', {}, 'o');
   assert.equal(c.getTask(a.id).status, 'awaiting_user');
@@ -253,6 +262,14 @@ test('a new learning task is refused and does not use a task slot', t => {
   );
   c.submitTask({goalId: g.id, ...task('b')}, 'b');
   assert.throws(() => c.submitTask({goalId: g.id, ...task('c')}, 'c'), /limit|cap/);
+});
+test('a new research task is refused and does not use a task slot', t => {
+  const {c, g} = fixture(t, {limits: {maxTasks: 1}});
+  assert.throws(
+    () => c.submitTask({goalId: g.id, ...task('research', {kind: 'research'})}, 'r'),
+    /Research assignments were removed/,
+  );
+  c.submitTask({goalId: g.id, ...task('a')}, 'a');
 });
 test('review-agent reservations count failed/unknown runs and enforce exclusivity', t => {
   const {c, g} = fixture(t);

@@ -174,10 +174,8 @@
         "name": {
           "enum": [
             "implementation",
-            "live_research_quality",
             "personal_activation",
             "installed_host_discovery",
-            "persistent_research_worker",
             "physical_phone",
             "installed_restart",
             "active_policy_rollback"
@@ -263,86 +261,6 @@
         "candidate",
         "policy",
         "gates"
-      ],
-      "additionalProperties": false
-    },
-    "assessment": {
-      "type": "object",
-      "properties": {
-        "schema": {
-          "const": 1
-        },
-        "kind": {
-          "const": "independent-semantic-assessment"
-        },
-        "candidate": {
-          "$ref": "#/$defs/candidate"
-        },
-        "policy": {
-          "$ref": "#/$defs/policy"
-        },
-        "status": {
-          "enum": [
-            "passed",
-            "failed",
-            "pending"
-          ]
-        },
-        "reportSha256": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        },
-        "sourceSha256s": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[a-f0-9]{64}$"
-          },
-          "maxItems": 64,
-          "minItems": 1,
-          "uniqueItems": true
-        },
-        "reviewSha256": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        },
-        "criteria": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "pattern": "^[a-zA-Z0-9_-]{1,100}$"
-              },
-              "status": {
-                "enum": [
-                  "passed",
-                  "failed",
-                  "pending"
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "status"
-            ],
-            "additionalProperties": false
-          },
-          "maxItems": 32,
-          "minItems": 1
-        }
-      },
-      "required": [
-        "schema",
-        "kind",
-        "candidate",
-        "policy",
-        "status",
-        "reportSha256",
-        "sourceSha256s",
-        "reviewSha256",
-        "criteria"
       ],
       "additionalProperties": false
     },

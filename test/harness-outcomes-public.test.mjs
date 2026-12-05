@@ -1,20 +1,15 @@
-import {execFileSync, spawnSync} from 'node:child_process';
-import {mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
+import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Coordinator} from '../src/harness/coordinator.mjs';
 import {Dispatcher} from '../src/harness/tools.mjs';
 import {createOutcomeDemo} from '../src/harness/outcomes/demo.mjs';
+import {readOutcomeSnapshot} from '../src/harness/outcomes/snapshot.mjs';
+import {summarizeOutcomes} from '../src/harness/outcomes/aggregate.mjs';
 
-const script = fileURLToPath(new URL('../scripts/mosaic-outcomes.mjs', import.meta.url));
-const run = (...args) =>
-  execFileSync(process.execPath, [script, ...args], {
-    encoding: 'utf8',
-    env: {...process.env, NODE_NO_WARNINGS: '1'},
-  });
+const report = (stateRoot, goalId) => summarizeOutcomes(readOutcomeSnapshot({stateRoot, goalId}));
 
 function temp(t) {
   const root = mkdtempSync(path.join(tmpdir(), 'mosaic-outcomes-public-'));
@@ -22,55 +17,20 @@ function temp(t) {
   return root;
 }
 
-test('CLI requires explicit state and leaves a missing state root absent', t => {
-  const root = temp(t);
-  const missing = spawnSync(process.execPath, [script, 'report', '--state-root', path.join(root, 'absent')], {
-    encoding: 'utf8',
-  });
-  assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /state|database/i);
-  assert.deepEqual(readdirSync(root), []);
-  const implicit = spawnSync(process.execPath, [script, 'report'], {encoding: 'utf8'});
-  assert.equal(implicit.status, 1);
-  assert.match(implicit.stderr, /--state-root/);
-});
-
-test('CLI demo exports mixed outcomes and deduplicated coverage and refuses overwrite', t => {
-  const output = temp(t);
-  const result = JSON.parse(run('demo', '--output', output));
-  const report = JSON.parse(readFileSync(path.join(output, 'outcomes.json'), 'utf8'));
-  const markdown = readFileSync(path.join(output, 'outcomes.md'), 'utf8');
-  assert.equal(result.fixture, true);
-  assert.equal(report.counts.attempted, 2);
-  assert.equal(report.counts.queued, 1);
-  assert.equal(report.counts.acceptedCoding, 1);
-  assert.equal(report.counts.byDisposition.blocked, 1);
-  assert.equal(report.usage.eligibleCompletedRequests, 2);
-  assert.equal(report.usage.knownUsageRequests, 1);
-  assert.equal(report.usage.input.knownTokens, 10);
-  assert.equal(report.usage.output.knownTokens, 5);
-  assert.match(markdown, /unknown|unavailable/i);
-  assert.deepEqual(readdirSync(output).sort(), ['outcomes.json', 'outcomes.md']);
-  const repeated = spawnSync(process.execPath, [script, 'demo', '--output', output], {encoding: 'utf8'});
-  assert.equal(repeated.status, 1);
-  assert.match(repeated.stderr, /exists|overwrite/i);
-  assert.equal(readFileSync(path.join(output, 'outcomes.md'), 'utf8'), markdown);
-});
-
-test('CLI report reads a closed fixture and the Dispatcher agrees over its live SQLite connection', async t => {
+test('a closed fixture snapshot and the Dispatcher agree over its live SQLite connection', async t => {
   const fixture = await createOutcomeDemo(temp(t));
   const {stateRoot, goalId} = fixture;
-  const args = ['report', '--state-root', stateRoot, '--goal', goalId];
-  const report = JSON.parse(run(...args));
-  assert.equal(report.counts.acceptedCoding, 1);
-  assert.equal(report.counts.attempted, 2);
-  assert.match(run(...args, '--format', 'markdown'), /outcomes/i);
+  const closed = report(stateRoot, goalId);
+  assert.equal(closed.counts.acceptedCoding, 1);
+  assert.equal(closed.counts.attempted, 2);
+  assert.equal(closed.counts.queued, 1);
+  assert.equal(closed.usage.input.knownTokens, 10);
   const c = new Coordinator({root: stateRoot});
   t.after(() => c.close());
   const dispatcher = new Dispatcher({c});
   const toolReport = await dispatcher.invoke('outcomes_report', {goalId});
-  assert.deepEqual(toolReport.counts, report.counts);
-  assert.deepEqual(toolReport.usage, report.usage);
+  assert.deepEqual(toolReport.counts, closed.counts);
+  assert.deepEqual(toolReport.usage, closed.usage);
   const page = await dispatcher.invoke('outcomes_report', {goalId, limit: 1});
   assert.equal(page.counts.tasks, 1);
   assert.equal(page.coverage.complete, false);
@@ -96,10 +56,10 @@ test('a later unreadable integration event prevents acceptance by an older recei
   } finally {
     c.close();
   }
-  const report = JSON.parse(run('report', '--state-root', stateRoot, '--goal', goalId));
-  assert.equal(report.coverage.complete, false);
-  assert.equal(report.counts.acceptedCoding, 0);
-  const unverified = report.tasks.find(task => task.sourceStatus === 'accepted');
+  const saved = report(stateRoot, goalId);
+  assert.equal(saved.coverage.complete, false);
+  assert.equal(saved.counts.acceptedCoding, 0);
+  const unverified = saved.tasks.find(task => task.sourceStatus === 'accepted');
   assert.equal(unverified.usefulAccepted, null);
   assert.equal(unverified.reason, 'integration_event_missing_or_mismatched');
 });
@@ -156,8 +116,12 @@ for (const beta of [false, true]) {
     assert.equal(result.counts.tasks, 0);
     assert.equal(result.counts.acceptanceRate.value, null);
     assert.equal(c.store.revision(), before);
-    const markdown = await dispatcher.invoke('outcomes_report', {format: 'markdown'});
-    assert.match(markdown.markdown, /outcomes/i);
+    await assert.rejects(
+      dispatcher.invoke('outcomes_report', {format: 'markdown'}),
+      /Markdown outcome report was removed/,
+    );
+    await assert.rejects(dispatcher.invoke('outcomes_report', {format: 'html'}), /json or scorecard/);
+    assert.equal(c.store.revision(), before);
     await assert.rejects(dispatcher.invoke('outcomes_report', {stateRoot: root}), /stateRoot/i);
     await assert.rejects(dispatcher.invoke('outcomes_report', {idempotencyKey: 'test'}), /idempotencyKey/i);
   });

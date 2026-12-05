@@ -1,6 +1,6 @@
 ---
 name: frontier-codex-only
-description: Use when a Frontier Harness goal explicitly requires native Codex implementation or deterministic public-source research with no DeepSeek planning, inference, or fallback dispatch.
+description: Use when a Frontier Harness goal explicitly requires native Codex implementation with no DeepSeek planning, inference, or fallback dispatch.
 ---
 
 # Codex only
@@ -18,15 +18,10 @@ host capacity within approved limits; optional reviewer runs do not cap native
 implementers. Read [native roles](../frontier-harness/references/native-roles.md)
 before selecting role defaults or explicit supported model overrides.
 
-Native consult/learning uses `native_text_start`/`native_text_finish`. For
-public-source research use `research_start` and bounded `research_action`
-search/read/finish with saved source IDs, exact passages and checksummed
-collection. The deterministic path sends no DeepSeek request and performs no
-DeepSeek self-check; label that honestly. Technical claims need primary sources.
-Research collection/provenance is not independent factual certification.
+Native consult uses `native_text_start`/`native_text_finish`. Research and
+learning were removed from Mosaic; new research or learning tasks are refused.
 
-This mode forbids DeepSeek planner calls, task dispatch, model-assisted research,
-learning inference or fallback. Do not forge actor/role/model fields, call the
+This mode forbids DeepSeek planner calls, task dispatch, inference or fallback. Do not forge actor/role/model fields, call the
 provider directly, use historical DeepSeek CLIs, or switch modes to bypass it.
 If native capability/model/tools are unavailable, preserve state and report the
 blocker. A registration reports model identity; it does not configure a provider.
