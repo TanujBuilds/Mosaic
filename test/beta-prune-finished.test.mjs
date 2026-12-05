@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile} from 'node:fs/promises';
 import {locations, privateDirectories} from '../src/beta/files.mjs';
 import {runPrune} from '../src/beta/prune.mjs';
-import {finishedAgeMs, prunedResult} from '../src/beta/prune-finished.mjs';
+import {applyBackups, finishedAgeMs, prunedResult} from '../src/beta/prune-finished.mjs';
 import {runFirstTask} from '../src/beta/first-task.mjs';
 import {Coordinator} from '../src/harness/coordinator.mjs';
 import {Goals} from '../src/harness/goals.mjs';
@@ -608,4 +608,28 @@ test('the version 1 backup goes only when no kept version needs it; temporary co
   assert.match(removed.text(), /remove {2}harness\.sqlite3\.v1-backup/);
   assert.match(removed.text(), /Removed harness\.sqlite3\.v1-backup/);
   assert.equal(await exists(backup), false);
+});
+
+test('the version 1 backup stays when the upgraded database fails its integrity check', async t => {
+  const {paths} = await home(t);
+  const store = new DatabaseSync(database(paths));
+  store.exec(
+    'PRAGMA page_size=4096; CREATE TABLE records(kind TEXT, id TEXT, data TEXT); CREATE TABLE requests(id TEXT, task_id TEXT, kind TEXT, status TEXT, data TEXT); CREATE TABLE events(seq INTEGER PRIMARY KEY, goal_id TEXT, task_id TEXT, type TEXT, data TEXT); CREATE INDEX records_id ON records(id); PRAGMA user_version=2;',
+  );
+  const insert = store.prepare("INSERT INTO records VALUES ('goal', ?, ?)");
+  for (let i = 0; i < 400; i++) insert.run('g' + i, 'x'.repeat(200));
+  store.close();
+  // Overwrite the last page, past the header and schema, so the file still
+  // opens but its pages no longer check out.
+  const bytes = await readFile(database(paths));
+  bytes.fill(0xa5, bytes.length - 4096 + 8, bytes.length);
+  await writeFile(database(paths), bytes);
+  const backup = path.join(paths.state, 'harness.sqlite3.v1-backup');
+  await writeFile(backup, 'x'.repeat(4096));
+  // No kept version needs version 1, so only the failed check keeps the backup.
+  assert.deepEqual(await applyBackups(paths, []), {
+    backup: {kept: 'the storage version 2 database did not pass its integrity check'},
+    partials: 0,
+  });
+  assert.ok(await exists(backup));
 });

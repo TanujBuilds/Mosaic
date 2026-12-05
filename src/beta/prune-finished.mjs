@@ -11,8 +11,10 @@ import {assertIdle} from './maintenance-idle.mjs';
 // stopped. Per goal it removes:
 //   - the saved reply of each completed model request of its tasks, keeping a
 //     small stub with the model name, usage and a `pruned` marker;
-//   - the live `model.output` events of its tasks, except each task's newest
-//     event (the observer reads it as the task's last update);
+//   - the live `model.output` events of its tasks, except one that is still
+//     the task's newest event of any type (the observer reads the newest
+//     event as the task's last update; in practice a later result event
+//     always follows, so every `model.output` goes);
 //   - the coding job journal of each accepted task whose delivery is recorded
 //     on the task itself.
 // Records, commands, submissions, worktrees and integration journals are never
@@ -220,10 +222,25 @@ async function backups(paths, keptVersions, databaseVersion) {
         ? 'needed to roll back to ' + needed
         : databaseVersion !== 2
           ? 'the database is not at storage version 2 yet'
-          : null,
+          : !databaseChecksOut(paths)
+            ? 'the storage version 2 database did not pass its integrity check'
+            : null,
     };
   }
   return {backup, partials};
+}
+
+// The version 1 backup is the only copy to recover from if the upgrade went
+// wrong, so it goes only while the upgraded database passes SQLite's check.
+function databaseChecksOut(paths) {
+  try {
+    return readMaintenanceDatabase(databaseFile(paths), db => {
+      const rows = db.prepare('PRAGMA quick_check').all();
+      return rows.length === 1 && Object.values(rows[0])[0] === 'ok';
+    });
+  } catch {
+    return false;
+  }
 }
 
 const fileBytes = async file => (await entry(file))?.size ?? 0;
