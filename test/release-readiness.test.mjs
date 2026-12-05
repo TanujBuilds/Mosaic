@@ -27,10 +27,10 @@ async function fixture(t) {
         'FIXTURE',
       ]),
     ),
+    // Since R46 the MCP SDK is development-only and no node_modules ship.
     'runtime/package-lock.json': JSON.stringify({
-      packages: {'node_modules/@modelcontextprotocol/sdk': {version: '1.32.2'}},
+      packages: {'node_modules/@modelcontextprotocol/sdk': {version: '1.32.2', dev: true}},
     }),
-    'runtime/node_modules/@modelcontextprotocol/sdk/package.json': JSON.stringify({version: '1.32.2'}),
   })) {
     await fs.mkdir(path.dirname(path.join(candidate, name)), {recursive: true});
     await fs.writeFile(path.join(candidate, name), body);
@@ -43,7 +43,6 @@ async function fixture(t) {
     sourceCommit: 'a'.repeat(40),
     sourceDirty: false,
     nodeMajor: 24,
-    sdkVersion: '1.32.2',
     dependenciesInstalled: true,
     files,
     contentHash: digest(files),
@@ -510,7 +509,7 @@ test('nonregular FIFO manifest and receipt reject promptly without waiting for a
   assert.equal(r.killed, false);
   assert.equal(r.code, 2);
 });
-test('candidate cannot prepare nonexistent four-sibling skills or pretend an unsupported installed SDK is supported', async t => {
+test('candidate cannot prepare nonexistent four-sibling skills or ship runtime npm dependencies', async t => {
   const f = await fixture(t),
     {checkReadiness} = await api();
   const missing = structuredClone(f.manifest);
@@ -536,16 +535,29 @@ test('candidate cannot prepare nonexistent four-sibling skills or pretend an uns
   await assert.rejects(checkReadiness(options));
   for (const n of f.manifest.files.filter(x => x.path.startsWith('skills/')))
     await fs.writeFile(path.join(f.candidate, n.path), 'FIXTURE');
-  const sdk = structuredClone(f.manifest);
-  for (const n of sdk.files.filter(x => /package(?:-lock)?\.json$/.test(x.path))) {
-    const text = n.path.endsWith('package-lock.json')
-      ? JSON.stringify({packages: {'node_modules/@modelcontextprotocol/sdk': {version: '0.0.0'}}})
-      : JSON.stringify({version: '0.0.0'});
-    await fs.writeFile(path.join(f.candidate, n.path), text);
-    Object.assign(n, {sha256: sha(text), bytes: Buffer.byteLength(text)});
-  }
-  options = await save(sdk);
-  await assert.rejects(checkReadiness(options));
+  // A runtime npm dependency, declared in the lock or shipped in node_modules, is refused.
+  const declared = structuredClone(f.manifest);
+  const lock = declared.files.find(x => x.path === 'runtime/package-lock.json'),
+    text = JSON.stringify({packages: {'node_modules/@modelcontextprotocol/sdk': {version: '1.32.2'}}});
+  await fs.writeFile(path.join(f.candidate, lock.path), text);
+  Object.assign(lock, {sha256: sha(text), bytes: Buffer.byteLength(text)});
+  options = await save(declared);
+  await assert.rejects(checkReadiness(options), /unexpected_runtime_dependencies/);
+  const original = f.manifest.files.find(x => x.path === 'runtime/package-lock.json');
+  await fs.writeFile(path.join(f.candidate, original.path), JSON.stringify({packages: {}}));
+  const shipped = structuredClone(f.manifest),
+    module = 'runtime/node_modules/@modelcontextprotocol/sdk/package.json',
+    body = JSON.stringify({version: '1.32.2'});
+  await fs.mkdir(path.dirname(path.join(f.candidate, module)), {recursive: true});
+  await fs.writeFile(path.join(f.candidate, module), body);
+  const emptyLock = JSON.stringify({packages: {}});
+  Object.assign(
+    shipped.files.find(x => x.path === 'runtime/package-lock.json'),
+    {sha256: sha(emptyLock), bytes: Buffer.byteLength(emptyLock)},
+  );
+  shipped.files.push({path: module, sha256: sha(body), bytes: Buffer.byteLength(body)});
+  options = await save(shipped);
+  await assert.rejects(checkReadiness(options), /unexpected_runtime_dependencies/);
 });
 test('explicit malformed optional seal cannot be silently ignored', async t => {
   const f = await fixture(t),

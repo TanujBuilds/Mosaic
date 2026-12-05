@@ -51,7 +51,7 @@ export async function saveUncertainEvidence(h,ownerId,destination){
  const manifest={schema:1,fixtureOnly:true,retainedOriginalRoot:h.root,sourceDatabase:path.join(h.state,'harness.sqlite3'),heldOwnerId:ownerId,ownerStatus:'uncertain',files,receipts,testWroteProductState:false};
  await writeFile(path.join(destination,'inventory.json'),JSON.stringify(manifest,null,2)+'\n',{mode:0o600});return manifest;
 }
-export async function installedHarness({bundle,root,profiles,review='host',routing,credentials}){
+export async function installedHarness({bundle,root,profiles,review='host',routing,credentials,sdkClient}){
  await mkdir(root,{mode:0o700});const home=path.join(root,'Temporary User');await mkdir(home,{mode:0o700});
  const env={PATH:'/usr/bin:/bin',HOME:home,TMPDIR:process.env.TMPDIR??'/tmp',LANG:'en_US.UTF-8',CI:'1'};
  assert.equal(spawnSync('/usr/bin/which',['codex'],{env}).status,1);
@@ -69,8 +69,9 @@ export async function installedHarness({bundle,root,profiles,review='host',routi
  // Explicitly decline discovery and inference before approving the exact setup.
  const configured=await run(['setup','--config',input],'n\nn\ny\n');assert.equal(configured.code,0,configured.stderr+'\n'+configured.stdout);
  assert.equal((await lstat(path.join(configDir,'settings.json'))).mode&0o777,0o600);
- const {Client}=await import(pathToFileURL(path.join(runtime,'node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js')));
- const {StdioClientTransport}=await import(pathToFileURL(path.join(runtime,'node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js')));
+ // Since R46 the installed runtime ships no MCP SDK; the simulated host uses the checkout's development SDK client.
+ const {Client}=await import(pathToFileURL(path.join(sdkClient,'index.js')));
+ const {StdioClientTransport}=await import(pathToFileURL(path.join(sdkClient,'stdio.js')));
  function rows(kind){const db=new DatabaseSync(path.join(state,'harness.sqlite3'),{readOnly:true});try{return db.prepare('SELECT data FROM records WHERE kind=?').all(kind).map(row=>JSON.parse(row.data));}finally{db.close();}}
  const record=(kind,id)=>rows(kind).find(row=>row.id===id);
  const requests=()=>{const db=new DatabaseSync(path.join(state,'harness.sqlite3'),{readOnly:true});try{return db.prepare('SELECT * FROM requests ORDER BY id').all();}finally{db.close();}};

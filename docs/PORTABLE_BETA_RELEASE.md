@@ -7,8 +7,10 @@ publication or establish compatibility with a real host account or model.
 ## Candidate boundary
 
 The archive contains the ordinary pinned Node 24.22.0 coordinator/bootstrap
-runtime, the MCP SDK and its runtime dependencies, reviewed source, host
-instructions, schemas/catalogs and license notices. Protected native checks use
+runtime, reviewed source (including Mosaic's own MCP server), host
+instructions, schemas/catalogs and license notices. Since R46 (December 3, 2026)
+it ships no npm packages; archives built earlier also carry the MCP SDK and its
+runtime dependencies. Protected native checks use
 a separate `runtime/check-artifact/` directory containing exactly `node`,
 `mosaic-check-supervisor`, `NODE-LICENSE` and `artifact-manifest.json`. Its Node
 24.22.0 has the reviewed libuv fork-path patch; an ordinary same-version Node
@@ -85,7 +87,8 @@ supplies its own source/archive mapping and full-suite disposition.
 
 The test extracts a real local candidate outside the source checkout under a
 path containing spaces. Its bundled ordinary Node executes a copied test
-driver. The driver loads the SDK from the installed version, starts the
+driver. The driver loads the MCP SDK client from the checkout's development
+dependencies, because installed versions ship no SDK since R46. It starts the
 installed CLI/service/MCP bridge and uses public tools for task, control,
 review and integration mutations. It uses an empty disposable home, sanitized
 PATH, dummy credentials and owned loopback endpoints. It does not import the

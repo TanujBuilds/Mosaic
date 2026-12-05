@@ -283,6 +283,23 @@ test('dependency mismatch, missing metadata and malformed JSON remain rejected',
   await writeFile(path.join(root, sdk), '{');
   await assert.rejects(verifyPackage(root), SyntaxError);
 });
+test('since R46 a development-only SDK needs no installed metadata; older packages still check it', async t => {
+  const lock = 'runtime/package-lock.json';
+  const current = await fixture(t, [
+    [
+      lock,
+      JSON.stringify({packages: {'node_modules/@modelcontextprotocol/sdk': {version: '1.32.2', dev: true}}}),
+    ],
+  ]);
+  await save(current.root, current.files, {dependenciesInstalled: true});
+  assert.equal(await verifyPackage(current.root), true);
+  // A package built before R46 pins the SDK as a runtime package.
+  const legacy = await fixture(t, [
+    [lock, JSON.stringify({packages: {'node_modules/@modelcontextprotocol/sdk': {version: '1.32.2'}}})],
+  ]);
+  await save(legacy.root, legacy.files, {dependenciesInstalled: true});
+  await assert.rejects(verifyPackage(legacy.root), /ENOENT/);
+});
 test('oversized declared dependency metadata rejects before unrelated payload I/O', async t => {
   const {root} = await fixture(t),
     files = [

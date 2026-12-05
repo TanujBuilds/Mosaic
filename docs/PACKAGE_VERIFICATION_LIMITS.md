@@ -1,7 +1,8 @@
 # Package verification bounds
 
 `verifyPackage(destination)` retains schema 1, inventory/content hashes, optional
-`100644`, `100755`, and `100600` modes, installed SDK versus lock comparison, and
+`100644`, `100755`, and `100600` modes, installed SDK versus lock comparison
+for packages built before R46 (later ones ship no npm packages), and
 `true` on a valid package. Ordinary distributable files need no private ownership
 or permission requirement. The builder and manifest format are unchanged.
 

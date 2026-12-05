@@ -176,7 +176,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R43 | Type checking across the codebase, file by file (TypeScript-level safety without a rewrite). *`npm run typecheck` runs TypeScript over files that opt in with `// @ts-check`, and CI runs it. 51 source files are checked, using JSDoc only. Left: the larger files (coordinator, store, integration, tools) and `scripts/`.* | In progress |
 | R44 | Support repos that use Git LFS. *Owner decision 2026-12-03: read-only LFS. Mosaic's Git settings never run git-lfs, so workers and checks see pointer files, and a change that edits or deletes an LFS file does not land. Other filters are still refused.* | Done |
 | R45 | Support macOS 15. *A macOS 15 probe workflow runs the Mac suite there. First run (Dec 2026, macOS 15.8.2): the portable and Mac suites passed. The shipped check supervisor was built for macOS 26 only; the artifact build now targets macOS 15, and the release checklist has the steps to lower the floor. Left: a release with a rebuilt check artifact, on which the owner lowers the installer's macOS 26 floor.* | In progress |
-| R46 | Replace the MCP library with a small in-house layer (smaller, fewer dependencies) | Later |
+| R46 | Replace the MCP library with a small in-house layer (smaller, fewer dependencies) | Done |
 | R47 | Windows and Linux | Later |
 
 ## Housekeeping (owner's Mac, not product work)

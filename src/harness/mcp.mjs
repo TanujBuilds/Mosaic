@@ -1,9 +1,7 @@
-import {Server} from '@modelcontextprotocol/sdk/server/index.js';
-import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
-import {CallToolRequestSchema, ListToolsRequestSchema} from '@modelcontextprotocol/sdk/types.js';
 import {readFile} from 'node:fs/promises';
 import {isEntry} from './entry.mjs';
 import {Registry} from './contracts.mjs';
+import {McpStdioServer} from './mcp-protocol.mjs';
 
 export const registryTool = {
   name: 'registry_list',
@@ -17,9 +15,9 @@ export async function startMcp({
   name = 'frontier-harness',
   instructions,
 } = {}) {
-  const server = new Server({name, version: '0.1.0'}, {capabilities: {tools: {}}, instructions});
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({tools}));
-  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+  const server = new McpStdioServer({name, version: '0.1.0'}, {capabilities: {tools: {}}, instructions});
+  server.setRequestHandler('tools/list', async () => ({tools}));
+  server.setRequestHandler('tools/call', async (request, extra) => {
     try {
       if (!tools.some(t => t.name === request.params.name)) throw Error('Unknown harness tool');
       const value = invoke
@@ -54,7 +52,7 @@ export async function startMcp({
       return {isError: true, content: [{type: 'text', text: JSON.stringify({error: error.message})}]};
     }
   });
-  await server.connect(new StdioServerTransport());
+  await server.connect();
   return server;
 }
 async function main() {

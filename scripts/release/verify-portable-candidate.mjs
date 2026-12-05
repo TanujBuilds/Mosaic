@@ -284,10 +284,9 @@ function candidateContract(c) {
   need(c.inventory.file === 'payload/package-manifest.json', 'inventory_path_mismatch');
   sha(c.inventory.sha256);
   sha(c.inventory.contentHash);
-  fields(c.versions, ['coordinatorNode', 'checkNode', 'sdk', 'settingsSchemas', 'databaseSchemas']);
-  const {coordinatorNode, checkNode, sdk} = c.versions;
-  for (const v of [coordinatorNode, sdk])
-    need(typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v), 'invalid_version');
+  fields(c.versions, ['coordinatorNode', 'checkNode', 'settingsSchemas', 'databaseSchemas']);
+  const {coordinatorNode, checkNode} = c.versions;
+  need(typeof coordinatorNode === 'string' && /^\d+\.\d+\.\d+$/.test(coordinatorNode), 'invalid_version');
   need(Object.hasOwn(NATIVE_NODE_RELEASES, coordinatorNode), 'unsupported_coordinator_node');
   need(
     checkNode === null || (typeof checkNode === 'string' && Object.hasOwn(NATIVE_NODE_RELEASES, checkNode)),
@@ -516,7 +515,6 @@ async function archiveInventory(file, c) {
     stem + '/payload/package-manifest.json',
     stem + '/verify.sha256',
     stem + '/payload/runtime/package-lock.json',
-    stem + '/payload/runtime/node_modules/@modelcontextprotocol/sdk/package.json',
     nativeManifestPath,
   ]);
   try {
@@ -637,7 +635,7 @@ async function archiveInventory(file, c) {
       ['terminal-beta-v1', 'terminal-beta-v2'].includes(m.layout) &&
       m.version === c.version &&
       m.fixture === c.fixture &&
-      m.dependenciesInstalled === true &&
+      typeof m.dependenciesInstalled === 'boolean' &&
       m.nodeVersion === c.versions.coordinatorNode,
     'inventory_candidate_mismatch',
   );
@@ -752,13 +750,15 @@ async function archiveInventory(file, c) {
       !Object.hasOwn(m, 'nativeCheckArtifact') && nativeFiles.length === 0,
       'inventory_native_claim_mismatch',
     );
-  const lock = metadata.get(stem + '/payload/runtime/package-lock.json'),
-    sdk = metadata.get(stem + '/payload/runtime/node_modules/@modelcontextprotocol/sdk/package.json');
+  // Since R46 the runtime needs no npm packages (the MCP SDK is a development
+  // dependency), so the lock must list none for production and none may ship.
+  const lock = metadata.get(stem + '/payload/runtime/package-lock.json');
   need(
-    lock && json(lock).packages?.['node_modules/@modelcontextprotocol/sdk']?.version === c.versions.sdk,
-    'inventory_sdk_mismatch',
+    lock &&
+      Object.entries(json(lock).packages ?? {}).every(([key, entry]) => !key || entry?.dev === true) &&
+      !m.files.some(f => f.path.startsWith('runtime/node_modules/')),
+    'inventory_runtime_dependencies',
   );
-  need(sdk && json(sdk).version === c.versions.sdk, 'inventory_sdk_mismatch');
   return {manifest: m, runtime, entries: members.size, expanded: reader.total, archiveBytes: f.st.size};
 }
 function bindNativeArtifact(manifest, files, nativeFiles, release, fixture) {

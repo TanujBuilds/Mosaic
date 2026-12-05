@@ -24,10 +24,10 @@ async function fixture(t) {
     'scripts/harness.mjs': 'throw Error("NEVER EXECUTE CANDIDATE");',
     'runtime/src/harness/cli.mjs': 'throw Error("NEVER EXECUTE CANDIDATE");',
     ...Object.fromEntries(skills.map(n => ['skills/' + n + '/SKILL.md', 'FIXTURE'])),
+    // Since R46 the MCP SDK is development-only and no node_modules ship.
     'runtime/package-lock.json': JSON.stringify({
-      packages: {'node_modules/@modelcontextprotocol/sdk': {version: '1.32.2'}},
+      packages: {'node_modules/@modelcontextprotocol/sdk': {version: '1.32.2', dev: true}},
     }),
-    'runtime/node_modules/@modelcontextprotocol/sdk/package.json': JSON.stringify({version: '1.32.2'}),
   })) {
     await fs.mkdir(path.dirname(path.join(candidate, name)), {recursive: true});
     await fs.writeFile(path.join(candidate, name), body);
@@ -40,7 +40,6 @@ async function fixture(t) {
       sourceCommit: 'a'.repeat(40),
       sourceDirty: false,
       nodeMajor: 24,
-      sdkVersion: '1.32.2',
       dependenciesInstalled: true,
       files,
       contentHash: digest(files),

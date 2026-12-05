@@ -32,13 +32,13 @@ node scripts/package-beta.mjs --version 0.1.0-beta.204 \
 ```
 
 Omitting `--node` downloads only the immutable pinned official distribution and
-checks its archive/binary/license hashes. Dependency installation uses the exact
-lockfile with scripts and binary links disabled. `--offline` requires these
-explicit Node inputs and npm's already populated immutable cache. Installation
-itself performs no downloads. A build host needs Node, npm, Git, the native
+checks its archive/binary/license hashes. Since R46 (December 3, 2026) the
+builder installs no npm packages and refuses a lockfile that declares runtime
+ones; earlier builds installed the MCP SDK from the exact lockfile with scripts
+and binary links disabled. `--offline` requires these explicit Node inputs.
+Installation itself performs no downloads. A build host needs Node, npm, Git, the native
 Apple toolchain for the separately built artifact, and the actual Darwin native
-sandbox. Runtime packages contain their npm dependencies and require no global
-module cache. `--fixture` is developer-only and is marked in both manifests;
+sandbox. The runtime needs no npm packages or global module cache. `--fixture` is developer-only and is marked in both manifests;
 it permits a fixture coordinator binary/license and is not a real release.
 
 The package builder performs a real native kernel/spawn preflight from a fresh
