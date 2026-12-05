@@ -10,8 +10,8 @@
     "test:source": "node scripts/test-source.mjs portable",
     "test:darwin": "node scripts/test-source.mjs darwin-required",
     "roadmap:board": "node scripts/roadmap-board.mjs",
-    "format": "prettier --write --log-level warn 'src/**/*.{mjs,js}' 'scripts/**/*.mjs' 'test/**/*.mjs' '.github/scripts/*.mjs' 'distribution/**/*.mjs' 'checks/**/*.mjs' 'test-support/**/*.mjs'",
-    "format:check": "prettier --check --log-level warn 'src/**/*.{mjs,js}' 'scripts/**/*.mjs' 'test/**/*.mjs' '.github/scripts/*.mjs' 'distribution/**/*.mjs' 'checks/**/*.mjs' 'test-support/**/*.mjs'",
+    "format": "prettier --write --log-level warn 'src/**/*.{mjs,js}' 'scripts/**/*.mjs' 'test/**/*.mjs' '.github/scripts/*.mjs' 'distribution/**/*.mjs' 'checks/**/*.mjs'",
+    "format:check": "prettier --check --log-level warn 'src/**/*.{mjs,js}' 'scripts/**/*.mjs' 'test/**/*.mjs' '.github/scripts/*.mjs' 'distribution/**/*.mjs' 'checks/**/*.mjs'",
     "typecheck": "tsc -p tsconfig.json"
   },
   "engines": {

@@ -124,9 +124,8 @@ and deadlines; other eligible approved work can then run sequentially. An active
 or uncertain in-flight request still holds its slot and prevents another task
 from dispatching. Catalog changes never release that held inference or select
 another pool member for it.
-Portable autonomous research is unsupported because the worker
-profile task kinds currently cover only coding and consult. Beta research stays
-parked.
+Worker profile task kinds cover coding and consult. Research was removed from
+Mosaic, so a new research task is refused.
 
 An explicit goal revision can approve a changed policy. An unstarted task can
 then use the existing explicit rebind operation to adopt the new default pin.

@@ -1,8 +1,7 @@
 // Initialize the contracts module before its circular behavioral dependency.
-import {digest, normalizeResearchPolicy} from '../contracts.mjs';
+import {digest} from '../contracts.mjs';
 import {deriveBehavioralEvidence} from '../behavioral-validation.mjs';
 import {isOvernightV2} from '../overnight.mjs';
-import {verifyLocalAcceptance, verifyReviewVerdict, verifySubmitAck} from '../research-review.mjs';
 import {workerAttribution} from './attribution.mjs';
 
 // Match the coordinator's terminal set. Stopped and blocked tasks can resume.
@@ -40,8 +39,6 @@ const versions = new Map([
   ['consult', [1]],
   ['learning', [1]],
 ]);
-const approvedStatuses = new Set(['active', 'paused', 'stopped', 'completed', 'partial']);
-const researchTicketId = /^[a-zA-Z0-9_-]{1,100}$/;
 const hashPattern = /^[a-f0-9]{64}$/;
 const commitPattern = /^[a-f0-9]{40}$/;
 const nonnegative = value => Number.isSafeInteger(value) && value >= 0;
@@ -283,210 +280,6 @@ function codingAcceptance(task, goal, events) {
   return {reason: 'checked_candidate_integrated', evidenceRefs};
 }
 
-// Match the persisted part of release-authority.mjs. The report relies on the
-// coordinator's recorded artifact verification and has no filesystem authority.
-function researchDeadlineMatches(task, goal, evidence) {
-  const {activatedAt, deadline} = goal;
-  const hours = goal.manifest.limits?.hours;
-  const seconds = task.spec.limits?.seconds;
-  if (
-    !approvedStatuses.has(goal.status) ||
-    !positiveTime(activatedAt) ||
-    !positiveTime(deadline) ||
-    deadline <= activatedAt ||
-    !positiveTime(hours) ||
-    !positiveTime(seconds)
-  )
-    return false;
-
-  let approvedDeadline = activatedAt + hours * 3_600_000;
-  if (goal.version > 1) {
-    const previous = historicalGoal(evidence, task.goalId, goal.version - 1);
-    if (
-      previous?.activatedAt !== activatedAt ||
-      !positiveTime(previous.deadline) ||
-      previous.deadline <= activatedAt
-    )
-      return false;
-    approvedDeadline = Math.min(previous.deadline, approvedDeadline);
-  }
-  return (
-    deadline === approvedDeadline &&
-    positiveTime(task.createdAt) &&
-    task.createdAt >= activatedAt &&
-    positiveTime(task.startedAt) &&
-    task.startedAt >= task.createdAt &&
-    positiveTime(task.deadline) &&
-    task.deadline === Math.min(deadline, task.startedAt + seconds * 1000)
-  );
-}
-
-function timelyResearchReviewer(reviewer, task, intent) {
-  return (
-    positiveTime(reviewer?.at) &&
-    positiveTime(intent?.intentAt) &&
-    reviewer.at >= task.startedAt &&
-    reviewer.at <= intent.intentAt
-  );
-}
-
-function targetedReview(task, events, evidence, accepted, submitted) {
-  const descriptor = accepted.descriptor;
-  const baseHash = descriptor.assembly.baseCandidateHash;
-  const proof = task.checkpoint.targetedProof;
-  if (proof?.candidateHash !== descriptor.candidateHash || !hashPattern.test(proof.sha256)) return null;
-  const prior = task.researchReviewTickets.find(
-    ticket => ticket.candidateHash === baseHash && ticket.submissionIntent?.input?.decision === 'revise',
-  );
-  const intent = prior?.submissionIntent;
-  if (
-    intent?.state !== 'acknowledged' ||
-    intent.ticketId !== prior.id ||
-    intent.nativeReservationId !== prior.nativeReservationId ||
-    intent.taskId !== task.id ||
-    intent.goalId !== task.goalId ||
-    intent.jobId !== accepted.jobId ||
-    intent.manifestHash !== accepted.manifestHash ||
-    intent.input.ticketId !== prior.id ||
-    intent.input.taskId !== task.id ||
-    intent.input.candidateHash !== baseHash ||
-    intent.input.rubricHash !== descriptor.rubricSha256 ||
-    !same(intent.descriptor, prior.descriptor) ||
-    !same(intent.acknowledgment, prior.submissionResult) ||
-    prior.submissionHash !== intent.inputHash ||
-    intent.inputHash !== digest({input: intent.input, key: intent.submissionKey})
-  )
-    return null;
-  verifyReviewVerdict(intent.input, intent.descriptor);
-  verifySubmitAck(intent.acknowledgment, intent);
-  const previousReviewer = evidence.find(
-    row => row.kind === 'reviewer' && row.id === prior.nativeReservationId,
-  )?.data;
-  if (
-    previousReviewer?.id !== prior.nativeReservationId ||
-    previousReviewer.taskId !== task.id ||
-    previousReviewer.goalId !== task.goalId ||
-    previousReviewer.status !== 'completed' ||
-    !timelyResearchReviewer(previousReviewer, task, intent) ||
-    !positiveTime(intent.acknowledgedAt) ||
-    intent.acknowledgedAt < intent.intentAt ||
-    intent.acknowledgedAt > accepted.intentAt ||
-    !same(previousReviewer.result, {
-      ticketId: prior.id,
-      decision: 'revise',
-      candidateHash: baseHash,
-      submissionHash: intent.inputHash,
-    })
-  )
-    return null;
-  const revised = events.findLast(
-    event => event.type === 'research.review_submitted' && event.seq < submitted.seq,
-  );
-  if (
-    revised?.data?.decision !== 'revise' ||
-    revised.data.ticketId !== prior.id ||
-    revised.data.candidateHash !== baseHash
-  )
-    return null;
-  return [ref(revised), {kind: 'reviewer', id: previousReviewer.id}];
-}
-
-function researchAcceptance(task, goal, events, evidence, version) {
-  const policy = task.spec.researchPolicy;
-  if (version < 4 || policy?.version !== 3 || goal.manifest.mode.id !== 'collaborative') {
-    return {reason: 'research_without_full_review_contract'};
-  }
-  if (
-    !same(policy, goal.manifest.researchPolicy) ||
-    !same(policy, normalizeResearchPolicy(policy)) ||
-    version !==
-      (policy.correctionStrategy === 'targeted_v1' ? 6 : policy.repairContextVersion === 1 ? 5 : 4) ||
-    task.spec.actor !== 'deepseek' ||
-    !goal.manifest.mode.actors?.includes('codex')
-  ) {
-    return {reason: 'research_policy_or_approval_mismatch'};
-  }
-  if (!researchDeadlineMatches(task, goal, evidence)) return {reason: 'research_approval_deadline_mismatch'};
-  const environment = goal.manifest.environment;
-  if (
-    !['live', 'fixture'].includes(environment) ||
-    task.checkpoint?.manifest?.mode !== environment ||
-    task.checkpoint.manifest.not_after !== Math.floor(task.deadline / 1000)
-  ) {
-    return {reason: 'research_environment_or_remote_deadline_mismatch'};
-  }
-  if (
-    task.owner !== null ||
-    task.pauseRequested ||
-    task.stopRequested ||
-    task.yieldRequested ||
-    task.checkpoint.remotePaused ||
-    (task.executionActor && task.executionActor !== 'deepseek')
-  ) {
-    return {reason: 'research_acceptance_ownership_or_control_unverified'};
-  }
-  const {result} = task;
-  if (
-    result?.receiptStatus !== 'completed' ||
-    result.checksumsVerified !== true ||
-    result.independentReview !== 'accepted' ||
-    result.remoteJobId !== task.checkpoint?.remoteJobId
-  ) {
-    return {reason: 'research_verified_completion_missing'};
-  }
-  const accepted = task.researchReviewAcceptance;
-  if (typeof accepted?.ticketId !== 'string' || !researchTicketId.test(accepted.ticketId)) {
-    return {reason: 'research_local_review_binding_invalid'};
-  }
-  const reviewer = evidence.find(
-    row => row.kind === 'reviewer' && row.id === accepted.nativeReservationId,
-  )?.data;
-  if (!timelyResearchReviewer(reviewer, task, accepted))
-    return {reason: 'research_reviewer_timing_unverified'};
-  try {
-    verifyLocalAcceptance(task, id => (reviewer?.id === id ? reviewer : null));
-  } catch {
-    return {reason: 'research_local_review_binding_invalid'};
-  }
-  const descriptor = accepted.descriptor;
-  if (!same(descriptor, result.reviewBinding) || !same(descriptor, task.checkpoint.reviewCandidate)) {
-    return {reason: 'research_candidate_binding_mismatch'};
-  }
-  const completion = events.findLast(event => event.type === 'task.result');
-  const submitted = events.findLast(event => event.type === 'research.review_submitted');
-  if (
-    completion?.data?.status !== 'accepted' ||
-    !same(completion.data.result, result) ||
-    submitted?.data?.decision !== 'accept' ||
-    submitted.seq >= completion.seq ||
-    submitted.data.ticketId !== accepted.ticketId ||
-    submitted.data.candidateHash !== descriptor.candidateHash
-  )
-    return {reason: 'research_completion_event_unverified'};
-  const priorReview =
-    descriptor.version === 2 ? targetedReview(task, events, evidence, accepted, submitted) : [];
-  if (!priorReview) return {reason: 'research_targeted_prior_review_unverified'};
-  // ResearchAdapter verifies the collected remote receipt and exact report/source
-  // bytes before persisting this result. The report does not reopen artifact paths.
-  return {
-    reason: 'reviewed_research_completed',
-    evidenceRefs: [
-      ref(completion),
-      ref(submitted),
-      {kind: 'reviewer', id: reviewer.id},
-      ...priorReview,
-      {
-        kind: 'research_review',
-        id: accepted.ticketId,
-        candidateHash: descriptor.candidateHash,
-        remoteJobId: result.remoteJobId,
-        reportSha256: descriptor.reportSha256,
-        sourcesSha256: descriptor.sourcesSha256,
-      },
-    ],
-  };
-}
-
 export function classifyTaskOutcome({task, goal, events = [], requests = [], evidence = []}) {
   const history = events
     .filter(event => event?.task_id === task.id && event.goal_id === task.goalId && nonnegative(event.seq))
@@ -585,7 +378,8 @@ export function classifyTaskOutcome({task, goal, events = [], requests = [], evi
     } else if (capability === 'coding') {
       result = codingAcceptance(task, approval, history);
     } else if (capability === 'research') {
-      result = researchAcceptance(task, approval, history, evidence, capabilityVersion);
+      // Research was removed. Old accepted research stays visible but is not counted as verified.
+      result = {reason: 'research_removed_unverified'};
     } else {
       result = {reason: 'capability_outside_useful_result_contract'};
     }

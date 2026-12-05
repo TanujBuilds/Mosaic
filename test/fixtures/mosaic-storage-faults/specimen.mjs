@@ -61,7 +61,7 @@ function fixture(unknown) {
   const c=new Coordinator({root:path.join(root,'state'),now:()=>1700000000000});
   const g=c.prepareGoal({submissionId:'storage-goal',objective:'Owned storage qualification',acceptance:['Truth survives failed writes'],project:null},'prepare');
   c.activateGoal({goalId:g.id,hash:g.hash},'activate');
-  const task = key => c.submitTask({goalId:g.id,submissionId:key,kind:'research',objective:key,acceptance:['Retained state']},'submit-'+key);
+  const task = key => c.submitTask({goalId:g.id,submissionId:key,kind:'consult',objective:key,acceptance:['Retained state']},'submit-'+key);
   const a=task('saved');assert.equal(c.claimNext('fixture-owner').id,a.id);
   const saved=c.reserve(a.id,{key:'saved-request',kind:'model'},'fixture-owner');
   c.saveRequest(saved.id,{content:'Prior saved answer'});c.completeTask(a.id,{content:'Prior saved answer'},'fixture-owner');

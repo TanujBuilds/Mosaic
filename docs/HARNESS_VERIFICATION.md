@@ -3,6 +3,8 @@
 Earlier engineering status notes were removed from the tree and remain in Git history.
 The following 2026-10-28 results describe the earlier harness revision; they do
 not certify the current candidate or supersede later failed collaboration pilots.
+Research missions, the deep-research worker and their release gates were removed on
+December 3, 2026; the research results below are history only.
 
 ## Historical harness verification — 2026-10-28
 

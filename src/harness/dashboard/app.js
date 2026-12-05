@@ -112,8 +112,6 @@ function actionsFor(t) {
         mutate('work_control', {taskId: t.id, action: 'stop'}),
       ),
     );
-  if (t.status === 'uncertain' && t.spec.kind === 'research' && t.spec.actor === 'deepseek')
-    actions.append(button('Reconcile research', () => mutate('research_reconcile', {taskId: t.id})));
   if (t.status === 'stopped' && t.executionActor === 'codex' && t.spec.kind === 'coding') {
     const reason = element('input', {
       'aria-label': 'Partial release reason',
@@ -132,19 +130,12 @@ function actionsFor(t) {
       }),
     );
   }
-  if (nativeAllowed && t.status === 'codex_ready')
+  // Research was removed; old research tasks are shown without actions.
+  if (nativeAllowed && t.status === 'codex_ready' && t.spec.kind !== 'research')
     actions.append(
       button(
         'Start Codex',
-        () =>
-          mutate(
-            t.spec.kind === 'coding'
-              ? 'native_start'
-              : t.spec.kind === 'research'
-                ? 'research_start'
-                : 'native_text_start',
-            {taskId: t.id},
-          ),
+        () => mutate(t.spec.kind === 'coding' ? 'native_start' : 'native_text_start', {taskId: t.id}),
         true,
       ),
     );

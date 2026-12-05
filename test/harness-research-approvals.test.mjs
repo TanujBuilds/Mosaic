@@ -1,3 +1,4 @@
+// Research was removed, but old research approvals keep their exact capability pins and hashes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -20,7 +21,9 @@ const goal = () => ({
 });
 test('v3 pins research@4/catalog2 review policy and rubric without changing old capabilities', async () => {
   const pins = JSON.parse(
-    await fs.readFile(new URL('./research/fixtures/review-legacy-capabilities.json', import.meta.url)),
+    await fs.readFile(
+      new URL('./fixtures/research-approvals/review-legacy-capabilities.json', import.meta.url),
+    ),
   );
   for (const c of new Registry().snapshot().capabilities)
     if (pins[c.id + '@' + c.version]) assert.equal(digest(c), pins[c.id + '@' + c.version]);
@@ -84,33 +87,11 @@ test('repair context is explicitly pinned as research@5 without migrating resear
   assert.equal(v4.inputSchema.properties.researchPolicy.properties.repairContextVersion, undefined);
   assert.equal(v5.inputSchema.properties.researchPolicy.properties.repairContextVersion.const, 1);
 });
-test('research@5 still requires genuine local acceptance and exact capability binding', async t => {
-  const {fixture} = await import('../test-support/research-review-binding.mjs'),
-    {readResearchAuthority} = await import('../src/harness/release-authority.mjs');
-  const nextPolicy = {...policy, repairContextVersion: 1},
-    f = await fixture(t, {researchPolicy: nextPolicy, environment: 'fixture'});
-  await f.accept();
-  await f.collect();
-  const task = f.c.getTask(f.task.id),
-    receipt = JSON.parse(await fs.readFile(task.result.directory + '/receipt.json'));
-  const args = {
-    stateRoot: f.root,
-    taskId: task.id,
-    receipt,
-    policy: nextPolicy,
-    reportBytes: Buffer.from(f.packet.canonical.report),
-    sourceBytes: Buffer.from(f.packet.canonical.sources),
-  };
-  assert.equal((await readResearchAuthority(args)).status, 'verified');
-  const g = f.c.store.get('goal', f.g.id);
-  g.manifest.capabilities.find(c => c.id === 'research').version = 4;
-  g.hash = digest(g.manifest);
-  f.c.store.put('goal', g);
-  await assert.rejects(readResearchAuthority(args), /authority_goal_binding_mismatch/);
-});
 test('all old normalized research goal approvals keep their exact frozen hashes', async () => {
   const pins = JSON.parse(
-    await fs.readFile(new URL('./research/fixtures/repair-context-legacy-goal-hashes.json', import.meta.url)),
+    await fs.readFile(
+      new URL('./fixtures/research-approvals/repair-context-legacy-goal-hashes.json', import.meta.url),
+    ),
   );
   for (const version of [0, 1, 2, 3]) {
     const p = version
@@ -129,4 +110,44 @@ test('all old normalized research goal approvals keep their exact frozen hashes'
       pins[String(version)],
     );
   }
+});
+const targetedPolicy = {
+  version: 3,
+  finish: 'selectors_only',
+  discovery: 'search_required',
+  repairContextVersion: 1,
+  correctionStrategy: 'targeted_v1',
+  review: {
+    version: 1,
+    role: 'independent_operator',
+    maxRounds: 2,
+    maxRevisions: 1,
+    maxCorrectionModelCalls: 2,
+    rubricSha256: 'a'.repeat(64),
+  },
+};
+const targetedGoal = {
+  submissionId: 'targeted',
+  objective: 'Correct named units',
+  acceptance: ['Independent B'],
+  mode: 'collaborative',
+  researchPolicy: targetedPolicy,
+};
+test('targeted strategy pins research@6 and keeps old policies isolated', () => {
+  const g = normalizeGoal(targetedGoal);
+  assert.equal(g.capabilities.find(c => c.id === 'research').version, 6);
+  for (const mode of ['deepseek_only', 'codex_only', 'overnight_review'])
+    assert.throws(() => normalizeGoal({...targetedGoal, mode}));
+  for (const p of [
+    {...targetedPolicy, repairContextVersion: undefined},
+    {...targetedPolicy, version: 2},
+    {...targetedPolicy, correctionStrategy: 'auto'},
+  ])
+    assert.throws(() => normalizeGoal({...targetedGoal, researchPolicy: p}));
+  const r = new Registry();
+  assert.equal(
+    r.snapshot().capabilities.find(c => c.id === 'research' && c.version === 5).inputSchema.properties
+      .researchPolicy.properties.correctionStrategy,
+    undefined,
+  );
 });

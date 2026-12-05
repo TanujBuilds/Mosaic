@@ -67,7 +67,7 @@ Current real-host portable registration is manual/unprobed. The generic host ada
 
 The October text-handoff demo, the staged overnight runner (`src/project-cli.mjs`, its runner and task queue) and its dashboard were removed on November 30, 2026; git history before that date keeps them. [`src/project/`](../src/project) still provides the journal, workspace, Git and protected-check modules the coordinator uses.
 
-The opt-in four-mode core uses `frontier-harness`. Portable beta uses a separate `mosaic-beta` bridge, configuration and state. Its observer can read either service, but observing both does not merge goals, approvals or budgets. Research modules and historical packets remain in source; research is parked in this coding-core scope and reading them grants no dispatch authority.
+The opt-in four-mode core uses `frontier-harness`. Portable beta uses a separate `mosaic-beta` bridge, configuration and state. Its observer can read either service, but observing both does not merge goals, approvals or budgets. Research missions were removed on December 3, 2026; old research tasks stay readable and grant no dispatch authority.
 
 ## Package and qualification boundary
 

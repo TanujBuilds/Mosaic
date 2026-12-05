@@ -155,8 +155,7 @@ requires explicit separate handling.
 writers actually stopped before native release/takeover; unknown remote state
 holds ownership. Ambiguous inference remains spent. Inspect pending operations
 with `operation_get`; use original keys for retryable actions. Do not delete
-leases/databases or restore old state to reset spending. `research_reconcile` is
-specifically saved remote research identity/quiescence recovery, not coding repair.
+leases/databases or restore old state to reset spending.
 A failed combined import holds integration pending; do not edit/reset its target
 or start competing integration. Discover `task_integration_repair` with
 `{taskId,reason,idempotencyKey}` before use; inspect its asynchronous operation.

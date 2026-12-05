@@ -5,7 +5,7 @@ description: Use Mosaic for a substantial new coding task that needs one of four
 
 # Mosaic
 
-The personal coding-core release covers coding. Research remains parked; do not dispatch research or activate historical jobs. Keep the existing four mode IDs and one shared coordinator.
+The personal coding-core release covers coding. Research was removed; do not activate historical research jobs. Keep the existing four mode IDs and one shared coordinator.
 
 For a new substantial outcome, read [onboarding](references/onboarding.md) before
 preparation. Use the explicit current choice, then the active goal's pinned mode,

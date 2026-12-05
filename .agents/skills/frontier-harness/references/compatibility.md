@@ -9,13 +9,13 @@ resubmit them as new harness goals or run a competing scheduler for the same wor
 | --- | --- | --- |
 | overnight-build (removed 2026-11-30) | Saved JSONL jobs stay as history; their CLI is no longer shipped | Explicit `overnight_review` via installed MCP |
 | task-queue (removed 2026-11-30) | Saved queue entries stay as history; their CLI is no longer shipped | Harness `task_submit`/priorities/dependencies |
-| deep-research | Its configured research CLI/remote submission and collection | Harness research task through same MCP |
+| deep-research (removed 2026-12-03) | Saved research tasks stay readable; the skill and its worker are no longer shipped | None; new research tasks are refused |
 | deepseek-delegate | Existing personal configuration and documented record backend | `frontier-collaborate` |
 
 Personal deepseek-delegate sources/configs are not portable vendored inputs. Do
 not overwrite/install them from this package. Legacy entry docs remain in the
-reviewed checkout; the package carries this compatibility route and the Python
-research bridge, without private settings or silently copying personal skills.
+reviewed checkout; the package carries this compatibility route, without private
+settings or silently copying personal skills.
 If a historical entry is absent, inspect its actual installation before use.
 
 `overnight_review` retains DeepSeek planning/implementation and automatic

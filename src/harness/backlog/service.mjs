@@ -1,4 +1,4 @@
-import {digest, identifier, keys, normalizeTask, LEARNING_REMOVED} from '../contracts.mjs';
+import {digest, identifier, keys, normalizeTask, LEARNING_REMOVED, RESEARCH_REMOVED} from '../contracts.mjs';
 import {isOvernightV2} from '../overnight.mjs';
 import {validateBacklogIdentity, validateBacklogInput} from './contract.mjs';
 import {inspectBacklog} from './view.mjs';
@@ -76,6 +76,7 @@ function checkGroup(c, input, ordered, goal, hash) {
     }
     try {
       if (raw.kind === 'learning') throw Error(LEARNING_REMOVED);
+      if (raw.kind === 'research') throw Error(RESEARCH_REMOVED);
       const spec = normalizeTask(raw, goal.manifest, c.registry);
       if (spec.kind === 'coding') checkDirectoryScope(spec, goal.manifest.project);
     } catch (error) {

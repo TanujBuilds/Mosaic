@@ -60,6 +60,9 @@ const objectSchema = (properties, required = []) => ({
 // Learning assignments were removed. Old saved ones stay readable; new ones are refused.
 export const LEARNING_REMOVED =
   'Learning assignments were removed from Mosaic. Old learning assignments stay readable, but new ones cannot be submitted.';
+// Research missions were removed. Old saved research tasks stay readable; new ones are refused.
+export const RESEARCH_REMOVED =
+  'Research assignments were removed from Mosaic. Old research assignments stay readable, but new ones cannot be submitted.';
 
 const TASK_LIMITS = {
   coding: {seconds: 28800, attempts: 5, modelCalls: 50, reviews: 2, questions: 3},
