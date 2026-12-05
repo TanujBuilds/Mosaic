@@ -93,6 +93,19 @@ export function planIssues(raw, goal) {
     );
     return issues;
   }
+  // Every piece is reviewed separately, and the goal-wide review budget can only
+  // shrink in a revision, so it must cover one review per piece from the start.
+  const reviews = goal.limits?.reviewAgentRuns;
+  if (
+    (goal.reviewPolicy || goal.mode?.review === 'operator') &&
+    Number.isInteger(reviews) &&
+    reviews < pieces.length
+  )
+    add(
+      'review_budget',
+      'plan.pieces',
+      `This split has ${pieces.length} pieces but the plan allows ${reviews} review(s). Set reviewAgentRuns to at least ${pieces.length} or use fewer pieces.`,
+    );
 
   const approved = {readPaths: strings(goal.project.readPaths), writePaths: strings(goal.project.writePaths)};
   const checkIds = Array.isArray(goal.project.checks)
@@ -332,24 +345,22 @@ export function dependencyOrder(pieces) {
 
 /**
  * Create one task per approved piece, the way a backlog group does. Call only
- * inside the activation command: a failure rolls back the activation as well.
- * Submission ids come from the goal id, approved hash and piece key, so a replay
- * finds the same tasks.
+ * inside the activation command: a failure rolls back the activation as well,
+ * and that command's key gives replay. Pieces take no command key of their own,
+ * so a coding app cannot claim one before approval. Submission ids come from the
+ * goal id, approved hash and piece key, so a repeated submission finds the same task.
  */
 export function activatePlan(c, goal) {
   const ids = new Map();
   for (const piece of dependencyOrder(goal.manifest.plan.pieces)) {
     const name = digest({goalId: goal.id, goalHash: goal.hash, key: piece.key});
-    const task = c.submitTask(
-      {
-        goalId: goal.id,
-        expectedGoalHash: goal.hash,
-        expectedGoalVersion: goal.version,
-        ...pieceTask(goal.manifest, piece, `plan-${name}`),
-        dependsOn: piece.dependsOnKeys.map(dep => ids.get(dep)),
-      },
-      `plan-task-${name}`,
-    );
+    const task = c.submitTaskInCommand({
+      goalId: goal.id,
+      expectedGoalHash: goal.hash,
+      expectedGoalVersion: goal.version,
+      ...pieceTask(goal.manifest, piece, `plan-${name}`),
+      dependsOn: piece.dependsOnKeys.map(dep => ids.get(dep)),
+    });
     ids.set(piece.key, task.id);
   }
   const items = goal.manifest.plan.pieces.map(piece => ({key: piece.key, taskId: ids.get(piece.key)}));

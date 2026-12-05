@@ -11,6 +11,7 @@ import {Dispatcher} from '../src/harness/tools.mjs';
 import {Goals} from '../src/harness/goals.mjs';
 import {ProviderRegistry} from '../src/harness/providers/registry.mjs';
 import {MAX_BACKLOG_ITEMS, Registry, digest, normalizeGoal} from '../src/harness/contracts.mjs';
+import {scopesOverlap} from '../src/harness/scheduling/write-scope.mjs';
 import {prepareAssignment} from '../src/harness/assignment-intake.mjs';
 import {assignmentSummary, splitLines} from '../src/harness/assignment-summary.mjs';
 import {ownerInbox} from '../src/harness/owner-inbox.mjs';
@@ -88,6 +89,8 @@ const planned = (registry, change = plan => plan, extra = {}) =>
       ...plain,
       submissionId: 'split',
       ...pool(registry),
+      // Each piece is reviewed separately, so the budget covers one review per piece.
+      limits: {hours: 2, maxTasks: 3, reviewAgentRuns: 3},
       plan: change({version: 1, pieces: pieces()}),
       ...extra,
     }).filter(([, value]) => value !== undefined),
@@ -243,6 +246,22 @@ test('the goal contract rejects each invalid split with the field at fault', () 
     /overlap piece api/,
   );
   rejects(
+    planned(registry, plan => plan, {limits: {hours: 2, maxTasks: 3, reviewAgentRuns: 2}}),
+    'plan.pieces',
+    /This split has 3 pieces but the plan allows 2 review\(s\)\. Set reviewAgentRuns to at least 3/,
+  );
+  // A Mac disk usually ignores case, so these name the same files.
+  assert.equal(scopesOverlap(['src/API/x.mjs'], ['src/api/']), true);
+  assert.equal(scopesOverlap(['src/Api/'], ['src/ui/']), false);
+  rejects(
+    planned(
+      registry,
+      edit(2, piece => ({...piece, readPaths: ['src/'], writePaths: ['src/API/x.mjs']})),
+    ),
+    'plan.pieces.2.writePaths',
+    /overlap piece api/,
+  );
+  rejects(
     planned(
       registry,
       edit(0, piece => ({...piece, checkIds: ['e2e']})),
@@ -319,11 +338,16 @@ test('assignment_prepare lists every plan problem with its field, then saves a v
   bad[1].writePaths = ['src/api/view.mjs'];
   bad[2].dependsOnKeys = ['docs'];
   bad[2].checkIds = ['e2e'];
-  const needs = await prepareAssignment(c, manifest({version: 1, pieces: bad}), 'bad');
+  const needs = await prepareAssignment(
+    c,
+    {...manifest({version: 1, pieces: bad}), limits: {hours: 2, maxTasks: 3, reviewAgentRuns: 2}},
+    'bad',
+  );
   assert.equal(needs.status, 'needs_input');
   assert.deepEqual(
     needs.issues.map(({code, field}) => [code, field]),
     [
+      ['review_budget', 'plan.pieces'],
       ['worker_unavailable', 'plan.pieces.0.worker'],
       ['unknown_check', 'plan.pieces.2.checkIds'],
       ['unknown_dependency', 'plan.pieces.2.dependsOnKeys'],
@@ -352,6 +376,15 @@ test('activation creates exactly the planned tasks, once, in the same transactio
   const {c} = await coordinator(t);
   const draft = c.prepareGoal(planned(c.providerRegistry), 'prepare');
   assert.equal(c.store.all('task').length, 0);
+  // A coding app can compute the old per-piece command keys from the draft, and a
+  // mutating tool passes its idempotencyKey straight into this command namespace.
+  // Claim them first: activation must not depend on them.
+  for (const key of ['api', 'ui', 'tests'])
+    c.store.command(
+      `plan-task-${digest({goalId: draft.id, goalHash: draft.hash, key})}`,
+      {op: 'claim'},
+      () => ({}),
+    );
   const goal = c.activateGoal({goalId: draft.id, hash: draft.hash}, 'activate');
   assert.equal(goal.status, 'active');
 
@@ -452,9 +485,9 @@ test('a failed piece fails the whole activation and leaves no task', async t => 
   const {c} = await coordinator(t);
   const draft = c.prepareGoal(planned(c.providerRegistry), 'prepare');
   const before = {submissions: count(c, 'submissions'), events: count(c, 'events')};
-  const submit = c.submitTask;
+  const submit = c.submitTaskInCommand;
   let calls = 0;
-  c.submitTask = function (...args) {
+  c.submitTaskInCommand = function (...args) {
     if (++calls === 2) throw Error('Fixture refuses the second piece');
     return submit.apply(this, args);
   };
@@ -465,7 +498,7 @@ test('a failed piece fails the whole activation and leaves no task', async t => 
   assert.equal(eventTypes(c).includes('goal.activated'), false);
 
   // The same approval activates cleanly once the fault is gone.
-  c.submitTask = submit;
+  c.submitTaskInCommand = submit;
   c.activateGoal({goalId: draft.id, hash: draft.hash}, 'activate');
   assert.equal(c.store.tasksForGoal(draft.id).length, 3);
 });
@@ -476,9 +509,22 @@ test('the owner sees the split before approving it', async t => {
   const summary = assignmentSummary(draft.manifest);
   assert.deepEqual(splitLines(summary.plan), [
     'Split you approve with this goal (3 pieces):',
-    '  1. api: Add the export endpoint · worker: Worker b · files: src/api/',
-    '  2. ui: Show the export button · worker: your coding app · files: src/ui/ · after api',
-    '  3. tests: Cover the export · worker: Worker a · files: test/',
+    '  1. api: Add the export endpoint · worker: Worker b · files: src/api/ · reads: src/, package.json · checks: unit (skips lint)',
+    '  2. ui: Show the export button · worker: your coding app · files: src/ui/ · reads: src/ · after api',
+    '  3. tests: Cover the export · worker: Worker a · files: test/ · reads: src/, test/',
+  ]);
+  // A piece that reads the whole project and runs every check says nothing extra.
+  const whole = normalizeGoal(
+    planned(c.providerRegistry, plan => ({
+      ...plan,
+      pieces: [{...plan.pieces[2], readPaths: ['package.json', 'test/', 'src/']}],
+    })),
+    new Registry(),
+    c.providerRegistry,
+  );
+  assert.deepEqual(splitLines(assignmentSummary(whole).plan), [
+    'Split you approve with this goal (1 piece):',
+    '  1. tests: Cover the export · worker: Worker a · files: test/',
   ]);
   assert.equal(Object.hasOwn(assignmentSummary(normalizeGoal(plain, new Registry())), 'plan'), false);
   assert.deepEqual(splitLines(undefined), []);
@@ -487,7 +533,7 @@ test('the owner sees the split before approving it', async t => {
   assert.equal(item.action, 'activate');
   assert.equal(
     item.detail,
-    'Review the prepared goal, scope, limits and its split: api (Worker b), ui (your coding app), tests (Worker a).',
+    'Review the prepared goal, scope, limits and its split: api (Worker b; skips lint), ui (your coding app), tests (Worker a).',
   );
 
   // mosaic act shows the split lines right before asking, then activates it.
@@ -507,7 +553,7 @@ test('the owner sees the split before approving it', async t => {
   });
   assert.match(
     output.text,
-    /Split you approve with this goal \(3 pieces\):\n {2}1\. api: Add the export endpoint · worker: Worker b · files: src\/api\/\n/,
+    /Split you approve with this goal \(3 pieces\):\n {2}1\. api: Add the export endpoint · worker: Worker b · files: src\/api\/ · reads: src\/, package\.json · checks: unit \(skips lint\)\n/,
   );
   assert.equal(c.store.get('goal', draft.id).status, 'active');
   assert.equal(c.store.tasksForGoal(draft.id).length, 3);

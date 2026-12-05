@@ -265,7 +265,14 @@ function renderInboxItem(c, goal, task) {
         null,
         plan
           ? 'Review the prepared goal, scope, limits and its split: ' +
-              plan.pieces.map(piece => `${piece.key} (${piece.worker})`).join(', ') +
+              plan.pieces
+                .map(
+                  piece =>
+                    `${piece.key} (${piece.worker}` +
+                    (piece.skippedChecks ? `; skips ${piece.skippedChecks.join(', ')}` : '') +
+                    ')',
+                )
+                .join(', ') +
               '.'
           : 'Review the prepared goal, scope and limits.',
         'activate',

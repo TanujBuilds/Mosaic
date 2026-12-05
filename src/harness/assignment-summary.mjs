@@ -34,9 +34,14 @@ const list = values => values.slice(0, 8).map(value => display(value, 140));
 export function planSummary(manifest) {
   if (!manifest.plan) return null;
   const pool = manifest.providerPolicy?.workers ?? [];
+  const checks = manifest.project.checks.map(check => check.id),
+    reads = manifest.project.readPaths;
   return {
     pieces: manifest.plan.pieces.map(piece => {
       const profile = pool.find(worker => worker.id === piece.worker);
+      const skips = piece.checkIds ? checks.filter(id => !piece.checkIds.includes(id)) : [];
+      const sameReads =
+        piece.readPaths.length === reads.length && piece.readPaths.every(scope => reads.includes(scope));
       return {
         key: piece.key,
         objective: display(piece.objective, 200),
@@ -47,11 +52,17 @@ export function planSummary(manifest) {
         ...(piece.worker === 'coding_app' ? {} : {workerId: piece.worker}),
         writePaths: list(piece.writePaths),
         writePathCount: piece.writePaths.length,
+        // Say when a piece reads less than the project or skips approved checks.
+        ...(sameReads ? {} : {readPaths: list(piece.readPaths), readPathCount: piece.readPaths.length}),
+        ...(skips.length ? {checks: list(piece.checkIds), skippedChecks: list(skips)} : {}),
         ...(piece.dependsOnKeys.length ? {after: piece.dependsOnKeys} : {}),
       };
     }),
   };
 }
+
+const paths = (shown, total) =>
+  shown.join(', ') + (total > shown.length ? ` and ${total - shown.length} more` : '');
 
 /** One line per piece: the piece, then its worker, then its files. Empty without a plan. */
 export function splitLines(plan) {
@@ -61,9 +72,10 @@ export function splitLines(plan) {
     ...plan.pieces.map(
       (piece, index) =>
         `  ${index + 1}. ${piece.key}: ${piece.objective} · worker: ${piece.worker} · files: ` +
-        piece.writePaths.join(', ') +
-        (piece.writePathCount > piece.writePaths.length
-          ? ` and ${piece.writePathCount - piece.writePaths.length} more`
+        paths(piece.writePaths, piece.writePathCount) +
+        (piece.readPaths ? ` · reads: ${paths(piece.readPaths, piece.readPathCount)}` : '') +
+        (piece.checks
+          ? ` · checks: ${piece.checks.join(', ')} (skips ${piece.skippedChecks.join(', ')})`
           : '') +
         (piece.after ? ` · after ${piece.after.join(', ')}` : ''),
     ),

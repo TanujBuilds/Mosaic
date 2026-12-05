@@ -84,7 +84,7 @@ Removing a worker moves the default and planner to the next worker. Its saved ke
 
 If a worker gets stuck, your coding app tells you it is taking over, finishes the saved work under the same approved plan, and sends it through the normal review. The plan you approve says how many takeovers it allows (new drafts propose 1). When they are used up, the coding app tells you instead and can prepare a revised plan for you to approve. `mosaic scorecard` shows takeovers against that number.
 
-When a request has separate parts, your coding app may propose a split in the draft: each piece, who takes it (one of your approved workers or the app itself) and which files it may change. Pieces never share files. `mosaic act` lists the split before you approve, and approving creates every piece's task at once. For now each piece is still reviewed and lands as its own commit.
+When a request has separate parts, your coding app may propose a split in the draft: each piece, who takes it (one of your approved workers or the app itself) and which files it may change. Pieces never share files. `mosaic act` lists the split before you approve, and approving creates every piece's task at once. For now each piece is reviewed and lands as its own commit, so the plan budgets one review per piece.
 
 If you have uncommitted work and want Mosaic to start from your last commit, run `git worktree add --detach ../mosaic-clean HEAD` and open that folder in the app.
 

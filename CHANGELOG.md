@@ -4,6 +4,8 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- Your coding app can propose a split in the draft: which pieces, which files each may change and which worker takes each one (your coding app or an approved worker). You see the split in `mosaic act` and the owner inbox, approve it once with the goal, and activation creates every piece's task together. Pieces never share files, and the plan must budget a review for each piece. Each piece still lands as its own reviewed commit for now.
+- Write-scope overlap checks now ignore letter case, since a Mac disk usually does: `src/API/` and `src/api/` count as the same files.
 - The plan you approve now says how many times your coding app may take over a stuck worker (`limits.takeovers`; new drafts propose 1). Mosaic refuses a takeover past that number, the owner inbox stops offering one, and `mosaic scorecard` shows takeovers against the limit. Plans approved before this change have no limit.
 - Type checking: `npm run typecheck` checks the source files that opt in with `// @ts-check` (51 so far), and CI runs it. See `docs/TESTING.md`.
 - Projects that use Git LFS now work, with LFS files read-only: Mosaic never runs git-lfs, workers and checks see pointer files, and a change that edits or deletes an LFS file does not land.

@@ -593,6 +593,7 @@ function inspectPlan(raw, mode, c, legacy) {
     limits: object(raw.limits) ? raw.limits : {},
     providerPolicy: policies.providerPolicy,
     routingPolicy: policies.routingPolicy,
+    reviewPolicy: policies.reviewPolicy,
   }).map(({code, field, message}) => issue(code, field, message));
 }
 
