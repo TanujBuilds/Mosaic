@@ -183,4 +183,4 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 
 | ID | Item | Status |
 | --- | --- | --- |
-| R48 | Archive or delete the 124 GB of old test evidence in `.data`, 8 GB of old Codex worktrees, and stale branches in the old private repo | Later |
+| R48 | Archive or delete the 124 GB of old test evidence in `.data`, 8 GB of old Codex worktrees, and stale branches in the old private repo. *Done 2026-12-04 with the owner's approval: old worktrees, merged branches and old test evidence removed on the owner's Mac; worktrees with unsaved edits and unmerged branches kept.* | Done |
