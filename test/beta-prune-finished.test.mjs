@@ -231,7 +231,6 @@ async function outputs(t, paths, goalId) {
     return {
       scorecard: json(await invoke('outcomes_report', {goalId, format: 'scorecard'})),
       report: json(await invoke('outcomes_report', {goalId})),
-      morning: json(await invoke('outcomes_report', {goalId, format: 'markdown'})),
       allReport: json(await invoke('outcomes_report', {limit: 100})),
       goal: json(await invoke('goal_get', {goalId})),
       goals: json(await invoke('goal_get', {})),
