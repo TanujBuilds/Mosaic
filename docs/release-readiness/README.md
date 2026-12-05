@@ -1,6 +1,6 @@
 # Offline readiness contract
 
-This tool checks explicitly supplied local inputs and prepares review files. It does not query providers, invoke candidate code, run subprocesses, inspect personal installation, register MCP, or start services. Use reviewed source for the checker; its existing `verifyPackage` and `renderLaunchAgent` imports are trusted local code. Candidate JavaScript is data only. Node24 is the tested runtime; locked MCP SDK1.32.2 is the candidate contract. The tool supports policy2/research@3, not historical policy1 acceptance or active-policy downgrade.
+This tool checks explicitly supplied local inputs and prepares review files. It does not query providers, invoke candidate code, run subprocesses, inspect personal installation, register MCP, or start services. Use reviewed source for the checker; its existing `verifyPackage` and `renderLaunchAgent` imports are trusted local code. Candidate JavaScript is data only. Node24 is the tested runtime; locked MCP SDK1.32.2 is the candidate contract. Receipts still carry the policy2 or policy3 `policy` field for compatibility, not historical policy1 acceptance or active-policy downgrade. Research was removed on December 3, 2026, together with its live research quality and persistent research worker gates; a receipt that names either gate is rejected with `removed_research_gate`, and the earlier `--coordinator-state-root`/`--coordinator-task-id` authority inputs are refused.
 
 Run from the isolated reviewed checkout on the Mac; choose a **new** output directory with an existing parent. Each argument remains data, including spaces and shell punctuation when quoted:
 
@@ -23,7 +23,7 @@ All output directories are exclusive creation, including empty/interrupted/compl
 
 ## Evidence interchange
 
-[receipt.schema.json](receipt.schema.json) documents receipt, index, assessment and optional sealed-handoff definitions. Runtime also checks cross-field binding, duplicate IDs/gates/artifact paths, canonical paths, hashes, total sizes and status applicability; JSON Schema alone is insufficient. Unknown fields/schemas reject, including `verified`, `trust`, command and bypass fields. Supply `--receipt FILE`, `--evidence-index FILE`, both with nonoverlapping gate ownership, or neither (all evidence gates pending). An explicitly supplied missing file is an error; an omitted mutable lane handoff stays pending. Never point at intermediate PROGRESS as completion evidence.
+[receipt.schema.json](receipt.schema.json) documents receipt, index and optional sealed-handoff definitions. Runtime also checks cross-field binding, duplicate IDs/gates/artifact paths, canonical paths, hashes, total sizes and status applicability; JSON Schema alone is insufficient. Unknown fields/schemas reject, including `verified`, `trust`, command and bypass fields. Supply `--receipt FILE`, `--evidence-index FILE`, both with nonoverlapping gate ownership, or neither (all evidence gates pending). An explicitly supplied missing file is an error; an omitted mutable lane handoff stays pending. Never point at intermediate PROGRESS as completion evidence.
 
 A receipt has exactly `schema:1`, `id`, `candidate`, `policy`, `gates`:
 
@@ -49,25 +49,26 @@ An evidence index is `{"schema":1,"receipts":[{"path":"receipt.json","bytes":123
 
 To convert existing heterogeneous receipts (including historical receipt16): retain originals byte-identically; copy only necessary immutable proof/review artifacts into a new private evidence directory, compute their exact hashes, and author a new normalized receipt naming the candidate runtime source and current policy. Record who made the applicability judgment in the independent review. Map the saved offline implementation proof to implementation/offline. Preserve policy1 failures as historical evidence in separate exports; do not bind an old report to the current candidate or relabel offline diagnostics as live. A normalized export is a review declaration, not automatic translation or signature. The checker never overwrites old receipts.
 
-## Gates and semantic assessment
+## Gates
 
-Implementation requires current nonfixture evidence from an independent native reviewer/operator. Live research quality requires current live independent_native evidence: exactly one report, primary source artifacts, one structured assessment and one actual independent review document. The assessment binds candidate/policy, `reportSha256`, exact unique `sourceSha256s` (one-to-one with source artifact hashes), `reviewSha256`, status and nonempty uniquely identified `criteria` with passed/failed/pending statuses. A passed assessment requires every criterion passed. Reviewers choose the criteria from the actual approved task; this tool cannot judge their completeness, entailment or the author's identity. Inspect the bound review document against exact official report, selections and primary archives. A status string or model/provenance verdict alone leaves quality pending. Conflicting hashes reject; a declared failed quality gate remains failed even when transport/provenance succeeded.
+Implementation requires current nonfixture evidence from an independent native reviewer/operator. A status string or model/provenance verdict alone does not pass it. Conflicting hashes reject; a declared failed gate remains failed.
 
-A checksum establishes integrity, **not authenticity**. Anyone who can author receipts can declare independent authority. Use separately trusted reviewer exports and scrutinize them; never treat exit0 as authentication, authorization or semantic certification. `prePromotion` combines implementation and live research quality only. `activation` reports personal_activation; `postActivation` combines actual installed_host_discovery, persistent_research_worker, physical_phone and installed_restart. Missing installed checks do not block proposal rendering. Model/coordinator approval and fixture installed checks cannot pass those gates. Active-policy rollback is always pending/unsupported in this version, even if a terminal-only receipt says passed. `fullRelease` remains INCOMPLETE; the checker performs no personal inspection and grants no installation authority.
+A checksum establishes integrity, **not authenticity**. Anyone who can author receipts can declare independent authority. Use separately trusted reviewer exports and scrutinize them; never treat exit0 as authentication, authorization or semantic certification. `prePromotion` is the implementation gate only. `activation` reports personal_activation; `postActivation` combines actual installed_host_discovery, physical_phone and installed_restart. Missing installed checks do not block proposal rendering. Model/coordinator approval and fixture installed checks cannot pass those gates. Active-policy rollback is always pending/unsupported in this version, even if a terminal-only receipt says passed. `fullRelease` remains INCOMPLETE; the checker performs no personal inspection and grants no installation authority.
 
-Optional sealed handoff: the evidence index may include `seal` with exact file references `done`, `result`, `resultSha256`, `index`. See `$defs.done`, `$defs.sealedResult`, `$defs.sealedIndex` for the small supported adapter format. DONE binds result hash, index hash, candidate content and matching terminal status; the sidecar is the bare result hash plus optional newline. Every indexed artifact is rehashed. Convert a differently shaped lane result into a new adapter, preserving the original sealed files as indexed proof; never edit original DONE/result/index. A valid seal proves completeness/integrity only. Quality still needs its separate bound assessment/review. Unsealed or missing live handoffs are never inferred from an intermediate status string.
+Optional sealed handoff: the evidence index may include `seal` with exact file references `done`, `result`, `resultSha256`, `index`. See `$defs.done`, `$defs.sealedResult`, `$defs.sealedIndex` for the small supported adapter format. DONE binds result hash, index hash, candidate content and matching terminal status; the sidecar is the bare result hash plus optional newline. Every indexed artifact is rehashed. Convert a differently shaped lane result into a new adapter, preserving the original sealed files as indexed proof; never edit original DONE/result/index. A valid seal proves completeness/integrity only. Unsealed or missing live handoffs are never inferred from an intermediate status string.
 
 ## November 1 checkpoint extension
 
 [Bounded installation checkpoints](INSTALLATION.md) document the narrow local
 binding/replay/removal and CURRENT SQLite backup API. This is separate from the
 advisory checker; readiness never gains apply authority. Its tests use NEW fake
-personal/state roots only. MCP, personal managed instructions, Mac/Spark services
+personal/state roots only. MCP, personal managed instructions, the Mac service
 and private viewer routes remain reviewable manual supervisor steps.
 
-Prepared bundles now add `installation-checkpoints.json`,
-`onboarding-managed-block-plan.json` and `spark-worker-plan.json`. The plan binds
-actual onboarding-template and worker-unit inventory hashes when present. Older
+Prepared bundles now add `installation-checkpoints.json` and
+`onboarding-managed-block-plan.json`. The plan binds the actual onboarding-template
+inventory hash when present. The research worker plan and its checkpoint step were
+removed with research. Older
 candidates missing those entries say `pending_missing_from_candidate`; no old
 package or receipt is edited, and no new bytes are claimed as unchanged. All new
 files remain UNEXECUTED. The actual final candidate is built/frozen only by the

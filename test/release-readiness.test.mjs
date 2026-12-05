@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {digest, canonical} from '../src/harness/contracts.mjs';
+import {digest} from '../src/harness/contracts.mjs';
 const execute = promisify(execFile),
   script = new URL('../scripts/release-readiness.mjs', import.meta.url);
 const sha = b => createHash('sha256').update(b).digest('hex');
@@ -27,10 +27,10 @@ async function fixture(t) {
         'FIXTURE',
       ]),
     ),
+    // Since R46 the MCP SDK is development-only and no node_modules ship.
     'runtime/package-lock.json': JSON.stringify({
-      packages: {'node_modules/@modelcontextprotocol/sdk': {version: '1.32.2'}},
+      packages: {'node_modules/@modelcontextprotocol/sdk': {version: '1.32.2', dev: true}},
     }),
-    'runtime/node_modules/@modelcontextprotocol/sdk/package.json': JSON.stringify({version: '1.32.2'}),
   })) {
     await fs.mkdir(path.dirname(path.join(candidate, name)), {recursive: true});
     await fs.writeFile(path.join(candidate, name), body);
@@ -43,7 +43,6 @@ async function fixture(t) {
     sourceCommit: 'a'.repeat(40),
     sourceDirty: false,
     nodeMajor: 24,
-    sdkVersion: '1.32.2',
     dependenciesInstalled: true,
     files,
     contentHash: digest(files),
@@ -112,14 +111,15 @@ async function api() {
   return import(script.href);
 }
 // Removing strict pins, evidence binding or output exclusivity would break these tests.
-test('pinned package is data only; missing quality is pending and preparation cannot install', async t => {
+test('pinned package is data only; implementation decides pre-promotion and preparation cannot install', async t => {
   const f = await fixture(t),
     {checkReadiness, prepareBundle} = await api();
   const r = await checkReadiness(f.opts);
   assert.equal(r.integrity.status, 'passed');
   assert.equal(r.gates.implementation.status, 'passed');
-  assert.equal(r.gates.live_research_quality.status, 'pending');
-  assert.equal(r.prePromotion.status, 'pending');
+  assert.equal(Object.hasOwn(r.gates, 'live_research_quality'), false);
+  assert.equal(Object.hasOwn(r.gates, 'persistent_research_worker'), false);
+  assert.equal(r.prePromotion.status, 'passed');
   assert.equal(r.installationAuthority, false);
   const output = path.join(f.root, "proposed space ' $(touch SHOULD_NOT_EXIST)");
   await prepareBundle({output, report: r});
@@ -230,67 +230,40 @@ test('malformed, duplicate-key, oversized, deeply nested and hostile JSON fails 
     assert.doesNotMatch(result.stderr, /PRIVATE_SENTINEL|hostile|\u001b/);
   }
 });
-// Changing status aggregation to trust model/provenance completion breaks this case.
-test('model approval and provenance cannot elevate live semantic acceptance', async t => {
+// Research was removed; its gates must not be silently accepted or ignored.
+test('receipts naming a removed research gate are rejected', async t => {
   const f = await fixture(t),
     {checkReadiness} = await api();
-  for (const authority of ['model', 'coordinator']) {
+  for (const name of ['live_research_quality', 'persistent_research_worker']) {
     f.receipt.gates.push({
-      name: 'live_research_quality',
+      name,
       status: 'passed',
       applicability: 'current',
       scope: 'live',
-      authority,
+      authority: 'independent_native',
       artifacts: [f.receipt.gates[0].artifacts[0]],
     });
     await f.save();
-    const r = await checkReadiness(f.opts);
-    assert.equal(r.gates.live_research_quality.status, 'pending');
-    assert.equal(r.prePromotion.status, 'pending');
+    await assert.rejects(checkReadiness(f.opts), {code: 'removed_research_gate'});
     f.receipt.gates.pop();
   }
-});
-async function addQuality(f) {
-  const report = await f.artifact('report.txt', 'SIMULATED exact final report', 'report'),
-    source = await f.artifact('source.txt', 'SIMULATED primary source', 'source');
-  const review = await f.artifact(
-    'independent-review.md',
-    'SIMULATED independent review: each material clause compared against exact report/source; conditional recommendation premises checked.',
-    'review',
-  );
-  const assessment = await f.artifact(
-    'assessment.json',
-    {
-      schema: 1,
-      kind: 'independent-semantic-assessment',
-      candidate: f.binding,
-      policy,
-      status: 'passed',
-      reportSha256: report.sha256,
-      sourceSha256s: [source.sha256],
-      reviewSha256: review.sha256,
-      criteria: [
-        {id: 'material-claims', status: 'passed'},
-        {id: 'conditional-recommendation', status: 'passed'},
-      ],
-    },
-    'assessment',
-  );
-  f.receipt.gates.push({
-    name: 'live_research_quality',
-    status: 'passed',
-    applicability: 'current',
-    scope: 'live',
-    authority: 'independent_native',
-    artifacts: [report, source, assessment, review],
-  });
   await f.save();
-  return {report, source, assessment};
-}
-test('bound independent assessment permits advisory pre-promotion while installed checks stay pending', async t => {
+  await assert.rejects(checkReadiness({...f.opts, coordinatorStateRoot: f.root, coordinatorTaskId: 'task'}), {
+    code: 'research_authority_removed',
+  });
+  const removed = await execute(process.execPath, [
+    fileURLToPath(script),
+    '--coordinator-state-root',
+    f.root,
+  ]).then(
+    () => null,
+    e => e,
+  );
+  assert.equal(removed.code, 2);
+});
+test('implementation evidence permits advisory pre-promotion while installed checks stay pending', async t => {
   const f = await fixture(t),
     {checkReadiness} = await api();
-  await addQuality(f);
   const r = await checkReadiness(f.opts);
   assert.equal(r.prePromotion.status, 'passed');
   assert.equal(r.gates.installed_host_discovery.status, 'pending');
@@ -298,22 +271,6 @@ test('bound independent assessment permits advisory pre-promotion while installe
   assert.equal(r.postActivation.status, 'pending');
   assert.equal(r.installationAuthority, false);
   assert.equal(r.fullRelease, 'INCOMPLETE');
-});
-test('stale report or failed assessment cannot be replaced with a passed status string', async t => {
-  const f = await fixture(t),
-    {checkReadiness} = await api();
-  const {assessment} = await addQuality(f);
-  const file = path.join(f.evidence, assessment.path),
-    a = JSON.parse(await fs.readFile(file));
-  a.reportSha256 = 'b'.repeat(64);
-  const b = JSON.stringify(a);
-  await fs.writeFile(file, b);
-  Object.assign(f.receipt.gates[1].artifacts[2], {sha256: sha(b), bytes: Buffer.byteLength(b)});
-  await f.save();
-  await assert.rejects(checkReadiness(f.opts));
-  f.receipt.gates[1].artifacts = f.receipt.gates[1].artifacts.filter(x => x.role !== 'assessment');
-  await f.save();
-  assert.equal((await checkReadiness(f.opts)).prePromotion.status, 'pending');
 });
 test('terminal rollback fixture and historical applicability never imply active-policy compatibility', async t => {
   const f = await fixture(t),
@@ -384,17 +341,7 @@ test('CLI help has no output side effect; unknown install/apply/force and duplic
     assert.ok(r.stderr.length < 300);
   }
 });
-// A status-only assessment must not substitute for an independently authored review.
-test('quality assessment without exact independent review document stays pending', async t => {
-  const f = await fixture(t),
-    {checkReadiness} = await api();
-  await addQuality(f);
-  const g = f.receipt.gates[1];
-  g.artifacts = g.artifacts.filter(x => x.role !== 'review');
-  await f.save();
-  assert.equal((await checkReadiness(f.opts)).prePromotion.status, 'pending');
-});
-test('complete handoff seal binds result sidecar and every indexed artifact but cannot grant quality', async t => {
+test('complete handoff seal binds result sidecar and every indexed artifact but cannot pass installed gates', async t => {
   const f = await fixture(t),
     {checkReadiness} = await api();
   const plain = async (name, value) => {
@@ -426,19 +373,20 @@ test('complete handoff seal binds result sidecar and every indexed artifact but 
   const opts = {...f.opts, receipt: undefined, evidenceIndex: file};
   const checked = await checkReadiness(opts);
   assert.equal(checked.handoff.status, 'verified');
-  assert.equal(checked.gates.live_research_quality.status, 'pending');
+  assert.equal(checked.postActivation.status, 'pending');
   await fs.writeFile(path.join(f.evidence, 'FINAL_RESULT.sha256'), '0'.repeat(64));
   await assert.rejects(checkReadiness(opts));
   await fs.writeFile(path.join(f.evidence, 'FINAL_RESULT.sha256'), result.sha256 + '\n');
   await fs.writeFile(path.join(f.evidence, 'sealed-proof.txt'), 'changed');
   await assert.rejects(checkReadiness(opts));
 });
-test('missing mutable handoff rejects seal while unprovided live evidence remains pending', async t => {
+test('missing mutable handoff rejects seal while unprovided evidence remains pending', async t => {
   const f = await fixture(t),
     {checkReadiness} = await api();
   const r = await checkReadiness({...f.opts, receipt: undefined});
   assert.equal(r.handoff.status, 'pending');
-  assert.equal(r.gates.live_research_quality.status, 'pending');
+  assert.equal(r.gates.implementation.status, 'pending');
+  assert.equal(r.prePromotion.status, 'pending');
   await assert.rejects(checkReadiness({...f.opts, receipt: path.join(f.evidence, 'MISSING.json')}));
 });
 test('artifact wrong hashes, nonregular files, symlink parents and invalid schemas fail', async t => {
@@ -499,11 +447,11 @@ test('read-only CLI and preparation work with network/subprocess denied and unre
     ],
     {env: {...process.env, FRONTIER_HARNESS_CONFIG: sentinel}, maxBuffer: 128 * 1024},
   ).then(
-    () => null,
+    r => ({code: 0, ...r}),
     e => e,
   );
-  assert.equal(result.code, 3, result.stderr);
-  assert.equal(JSON.parse(result.stdout).prePromotion.status, 'pending');
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).prePromotion.status, 'passed');
   assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE_CONFIG_SENTINEL|FORBIDDEN_EFFECT/);
   assert.equal(await fs.readFile(sentinel, 'utf8'), 'PRIVATE_CONFIG_SENTINEL');
   assert.deepEqual(await fs.readFile(path.join(f.candidate, 'package-manifest.json')), before.candidate);
@@ -519,44 +467,14 @@ test('real macOS var alias is accepted while unrelated parent symlink is refused
   const canonical = await fs.realpath(f.candidate);
   assert.equal((await checkReadiness({...f.opts, candidate: canonical})).integrity.status, 'passed');
 });
-test('failed live semantic evidence remains failed rather than scheduler failure or passed provenance', async t => {
+test('failed implementation evidence remains failed rather than pending', async t => {
   const f = await fixture(t),
     {checkReadiness} = await api();
-  f.receipt.gates.push({
-    name: 'live_research_quality',
-    status: 'failed',
-    applicability: 'current',
-    scope: 'live',
-    authority: 'independent_native',
-    artifacts: [f.receipt.gates[0].artifacts[0]],
-  });
+  f.receipt.gates[0].status = 'failed';
   await f.save();
   const r = await checkReadiness(f.opts);
   assert.equal(r.prePromotion.status, 'failed');
   assert.equal(r.integrity.status, 'passed');
-});
-// Reviewer reproduction: [A,A] cannot satisfy independently required sources [A,B].
-test('quality requires exact source hash set and rejects duplicate bodies hiding a missing source', async t => {
-  const f = await fixture(t),
-    {checkReadiness} = await api();
-  const {source, assessment} = await addQuality(f);
-  const g = f.receipt.gates[1],
-    a = JSON.parse(await fs.readFile(path.join(f.evidence, assessment.path)));
-  a.sourceSha256s.push(sha('missing source B'));
-  const data = JSON.stringify(a);
-  await fs.writeFile(path.join(f.evidence, assessment.path), data);
-  Object.assign(
-    g.artifacts.find(x => x.role === 'assessment'),
-    {sha256: sha(data), bytes: Buffer.byteLength(data)},
-  );
-  const duplicate = await f.artifact(
-    'duplicate-source.txt',
-    await fs.readFile(path.join(f.evidence, source.path), 'utf8'),
-    'source',
-  );
-  g.artifacts.push(duplicate);
-  await f.save();
-  await assert.rejects(checkReadiness(f.opts));
 });
 test('nonregular FIFO manifest and receipt reject promptly without waiting for a writer', async t => {
   if (process.platform === 'win32') {
@@ -591,7 +509,7 @@ test('nonregular FIFO manifest and receipt reject promptly without waiting for a
   assert.equal(r.killed, false);
   assert.equal(r.code, 2);
 });
-test('candidate cannot prepare nonexistent four-sibling skills or pretend an unsupported installed SDK is supported', async t => {
+test('candidate cannot prepare nonexistent four-sibling skills or ship runtime npm dependencies', async t => {
   const f = await fixture(t),
     {checkReadiness} = await api();
   const missing = structuredClone(f.manifest);
@@ -617,16 +535,29 @@ test('candidate cannot prepare nonexistent four-sibling skills or pretend an uns
   await assert.rejects(checkReadiness(options));
   for (const n of f.manifest.files.filter(x => x.path.startsWith('skills/')))
     await fs.writeFile(path.join(f.candidate, n.path), 'FIXTURE');
-  const sdk = structuredClone(f.manifest);
-  for (const n of sdk.files.filter(x => /package(?:-lock)?\.json$/.test(x.path))) {
-    const text = n.path.endsWith('package-lock.json')
-      ? JSON.stringify({packages: {'node_modules/@modelcontextprotocol/sdk': {version: '0.0.0'}}})
-      : JSON.stringify({version: '0.0.0'});
-    await fs.writeFile(path.join(f.candidate, n.path), text);
-    Object.assign(n, {sha256: sha(text), bytes: Buffer.byteLength(text)});
-  }
-  options = await save(sdk);
-  await assert.rejects(checkReadiness(options));
+  // A runtime npm dependency, declared in the lock or shipped in node_modules, is refused.
+  const declared = structuredClone(f.manifest);
+  const lock = declared.files.find(x => x.path === 'runtime/package-lock.json'),
+    text = JSON.stringify({packages: {'node_modules/@modelcontextprotocol/sdk': {version: '1.32.2'}}});
+  await fs.writeFile(path.join(f.candidate, lock.path), text);
+  Object.assign(lock, {sha256: sha(text), bytes: Buffer.byteLength(text)});
+  options = await save(declared);
+  await assert.rejects(checkReadiness(options), /unexpected_runtime_dependencies/);
+  const original = f.manifest.files.find(x => x.path === 'runtime/package-lock.json');
+  await fs.writeFile(path.join(f.candidate, original.path), JSON.stringify({packages: {}}));
+  const shipped = structuredClone(f.manifest),
+    module = 'runtime/node_modules/@modelcontextprotocol/sdk/package.json',
+    body = JSON.stringify({version: '1.32.2'});
+  await fs.mkdir(path.dirname(path.join(f.candidate, module)), {recursive: true});
+  await fs.writeFile(path.join(f.candidate, module), body);
+  const emptyLock = JSON.stringify({packages: {}});
+  Object.assign(
+    shipped.files.find(x => x.path === 'runtime/package-lock.json'),
+    {sha256: sha(emptyLock), bytes: Buffer.byteLength(emptyLock)},
+  );
+  shipped.files.push({path: module, sha256: sha(body), bytes: Buffer.byteLength(body)});
+  options = await save(shipped);
+  await assert.rejects(checkReadiness(options), /unexpected_runtime_dependencies/);
 });
 test('explicit malformed optional seal cannot be silently ignored', async t => {
   const f = await fixture(t),
@@ -685,6 +616,11 @@ test('onboarding plan records actual package inclusion without pretending old ca
   assert.equal(checkpoint.stateRestore, 'UNSUPPORTED');
   assert.equal(checkpoint.steps.find(x => x.id === 'installed-host').status, 'pending');
   assert.equal(checkpoint.steps.find(x => x.id === 'physical-phone').status, 'pending');
+  assert.equal(
+    checkpoint.steps.some(x => x.id === 'spark-worker'),
+    false,
+  );
+  await assert.rejects(fs.stat(path.join(output, 'spark-worker-plan.json')));
 });
 
 test('phone and host fixture receipts cannot pass actual installed acceptance', async t => {
@@ -706,232 +642,3 @@ test('phone and host fixture receipts cannot pass actual installed acceptance', 
   assert.equal(report.postActivation.status, 'pending');
   assert.equal(report.fullRelease, 'INCOMPLETE');
 });
-test('policy3 requires pre-final review receipt and fixture evidence never grants live quality', async t => {
-  const f = await fixture(t),
-    {checkReadiness} = await api(),
-    p3 = {
-      version: 3,
-      finish: 'selectors_only',
-      discovery: 'search_required',
-      review: {
-        version: 1,
-        role: 'independent_operator',
-        maxRounds: 2,
-        maxRevisions: 1,
-        maxCorrectionModelCalls: 2,
-        rubricSha256: 'a'.repeat(64),
-      },
-    };
-  await addQuality(f);
-  f.receipt.policy = p3;
-  const gate = f.receipt.gates[1],
-    assessmentRef = gate.artifacts.find(x => x.role === 'assessment'),
-    a = JSON.parse(await fs.readFile(path.join(f.evidence, assessmentRef.path)));
-  a.policy = p3;
-  Object.assign(assessmentRef, await f.artifact('assessment.json', a, 'assessment'));
-  await f.save();
-  assert.equal((await checkReadiness(f.opts)).gates.live_research_quality.status, 'pending');
-  const report = {
-      title: 'Fixture proposal',
-      complete: true,
-      claims: [],
-      summary: [],
-      comparisons: [],
-      recommendations: [],
-      contradictions: [],
-      unanswered: [],
-    },
-    ref = await f.artifact('claims.json', canonical(report), 'report');
-  gate.artifacts = gate.artifacts.map(x => (x.role === 'report' ? ref : x));
-  a.reportSha256 = ref.sha256;
-  Object.assign(assessmentRef, await f.artifact('assessment.json', a, 'assessment'));
-  const sourceBody = canonical({text: 'Exact reviewed source snapshot'}),
-    sourceRef = await f.artifact('sources.json', sourceBody, 'source');
-  gate.artifacts = gate.artifacts.map(x => (x.role === 'source' ? sourceRef : x));
-  a.sourceSha256s = [sourceRef.sha256];
-  Object.assign(assessmentRef, await f.artifact('assessment.json', a, 'assessment'));
-  const d = {
-    version: 1,
-    jobId: 'fixture-job',
-    manifestHash: 'b'.repeat(64),
-    rubricSha256: p3.review.rubricSha256,
-    reportSha256: digest(report),
-    sourcesSha256: sourceRef.sha256,
-    offersSha256: 'd'.repeat(64),
-    request: {
-      operationId: 'fixture:0:model',
-      requestSha256: 'e'.repeat(64),
-      resultSha256: 'f'.repeat(64),
-      offersSha256: 'd'.repeat(64),
-    },
-    units: ['title'],
-  };
-  d.candidateHash = digest(d);
-  const worker = {
-    job_id: d.jobId,
-    manifest_hash: d.manifestHash,
-    status: 'completed',
-    mode: 'live',
-    deadline: 100,
-    semantic_finalization_intent_at: 90,
-    quality: {
-      independent_semantic_review: 'passed',
-      accepted_candidate_hash: d.candidateHash,
-      review_binding: d,
-      report_sha256: ref.sha256,
-      source_artifact_sha256: gate.artifacts.find(x => x.role === 'source').sha256,
-    },
-    semantic_reviews: [
-      {
-        id: 'ticket',
-        binding: {candidateHash: d.candidateHash, rubricSha256: d.rubricSha256},
-        submission: {
-          ticketId: 'ticket',
-          candidateHash: d.candidateHash,
-          rubricSha256: d.rubricSha256,
-          decision: 'accept',
-          findings: [],
-          coverage: d.units,
-        },
-      },
-    ],
-  };
-  gate.artifacts.push(await f.artifact('worker-receipt.json', worker, 'receipt'));
-  await f.save();
-  const remoteOnly = (await checkReadiness(f.opts)).gates.live_research_quality;
-  assert.equal(remoteOnly.status, 'pending');
-  assert.equal(remoteOnly.reason, 'authoritative_local_acceptance_required');
-  const swapRef = await f.artifact('swapped-sources.json', canonical({text: 'Different source B'}), 'source');
-  gate.artifacts = gate.artifacts.map(x => (x.role === 'source' ? swapRef : x));
-  a.sourceSha256s = [swapRef.sha256];
-  Object.assign(assessmentRef, await f.artifact('assessment.json', a, 'assessment'));
-  worker.quality.source_artifact_sha256 = swapRef.sha256;
-  Object.assign(gate.artifacts.at(-1), await f.artifact('worker-receipt.json', worker, 'receipt'));
-  await f.save();
-  await assert.rejects(checkReadiness(f.opts));
-  gate.artifacts = gate.artifacts.map(x => (x.role === 'source' ? sourceRef : x));
-  a.sourceSha256s = [sourceRef.sha256];
-  Object.assign(assessmentRef, await f.artifact('assessment.json', a, 'assessment'));
-  worker.quality.source_artifact_sha256 = sourceRef.sha256;
-  worker.quality.source_artifact_sha256 = 'c'.repeat(64);
-  Object.assign(gate.artifacts.at(-1), await f.artifact('worker-receipt.json', worker, 'receipt'));
-  await f.save();
-  await assert.rejects(checkReadiness(f.opts));
-  worker.quality.source_artifact_sha256 = sourceRef.sha256;
-  Object.assign(gate.artifacts.at(-1), await f.artifact('worker-receipt.json', worker, 'receipt'));
-  gate.scope = 'fixture';
-  await f.save();
-  assert.equal((await checkReadiness(f.opts)).gates.live_research_quality.status, 'pending');
-  gate.scope = 'live';
-  worker.semantic_finalization_intent_at = 101;
-  Object.assign(gate.artifacts.at(-1), await f.artifact('worker-receipt.json', worker, 'receipt'));
-  await f.save();
-  await assert.rejects(checkReadiness(f.opts));
-});
-
-for (const version of [2, 3])
-  for (const status of ['passed', 'pending', 'failed'])
-    for (const withReceipt of [false, true])
-      test(`policy${version} bound ${status} assessment stays visible with receipt=${withReceipt}`, async t => {
-        const f = await fixture(t),
-          {checkReadiness} = await api();
-        await addQuality(f);
-        const selected =
-          version === 2
-            ? policy
-            : {
-                version: 3,
-                finish: 'selectors_only',
-                discovery: 'search_required',
-                review: {
-                  version: 1,
-                  role: 'independent_operator',
-                  maxRounds: 2,
-                  maxRevisions: 1,
-                  maxCorrectionModelCalls: 2,
-                  rubricSha256: 'a'.repeat(64),
-                },
-              };
-        f.receipt.policy = selected;
-        const gate = f.receipt.gates[1],
-          assessmentRef = gate.artifacts.find(x => x.role === 'assessment'),
-          a = JSON.parse(await fs.readFile(path.join(f.evidence, assessmentRef.path)));
-        const report = {
-          title: 'Fixture report',
-          complete: true,
-          claims: [],
-          summary: [],
-          comparisons: [],
-          recommendations: [],
-          contradictions: [],
-          unanswered: [],
-        };
-        const reportRef = await f.artifact('claims.json', canonical(report), 'report'),
-          sourceRef = await f.artifact('sources.json', canonical({text: 'Exact fixture source'}), 'source');
-        gate.artifacts = gate.artifacts.map(x =>
-          x.role === 'report' ? reportRef : x.role === 'source' ? sourceRef : x,
-        );
-        a.policy = selected;
-        a.status = status;
-        a.criteria[0].status = status;
-        a.reportSha256 = reportRef.sha256;
-        a.sourceSha256s = [sourceRef.sha256];
-        Object.assign(assessmentRef, await f.artifact('assessment.json', a, 'assessment'));
-        if (withReceipt) {
-          const d = {
-            version: 1,
-            jobId: 'fixture-job',
-            manifestHash: 'b'.repeat(64),
-            rubricSha256: 'a'.repeat(64),
-            reportSha256: reportRef.sha256,
-            sourcesSha256: sourceRef.sha256,
-            offersSha256: 'd'.repeat(64),
-            request: {
-              operationId: 'fixture:0:model',
-              requestSha256: 'e'.repeat(64),
-              resultSha256: 'f'.repeat(64),
-              offersSha256: 'd'.repeat(64),
-            },
-            units: ['title'],
-          };
-          d.candidateHash = digest(d);
-          const worker = {
-            job_id: d.jobId,
-            manifest_hash: d.manifestHash,
-            status: 'completed',
-            mode: 'live',
-            deadline: 100,
-            semantic_finalization_intent_at: 90,
-            quality: {
-              independent_semantic_review: 'passed',
-              accepted_candidate_hash: d.candidateHash,
-              review_binding: d,
-              report_sha256: reportRef.sha256,
-              source_artifact_sha256: sourceRef.sha256,
-            },
-            semantic_reviews: [
-              {
-                id: 'ticket',
-                binding: {candidateHash: d.candidateHash, rubricSha256: d.rubricSha256},
-                submission: {
-                  ticketId: 'ticket',
-                  candidateHash: d.candidateHash,
-                  rubricSha256: d.rubricSha256,
-                  decision: 'accept',
-                  findings: [],
-                  coverage: d.units,
-                },
-              },
-            ],
-          };
-          gate.artifacts.push(await f.artifact('worker-receipt.json', worker, 'receipt'));
-        }
-        await f.save();
-        const result = await checkReadiness(f.opts),
-          want = version === 3 && status !== 'failed' ? 'pending' : status;
-        assert.equal(result.gates.live_research_quality.status, want);
-        assert.equal(result.prePromotion.status, want);
-        assert.equal(result.installationAuthority, false);
-        if (status === 'failed')
-          assert.equal(result.gates.live_research_quality.reason, 'bound_independent_assessment');
-      });

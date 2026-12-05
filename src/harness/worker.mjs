@@ -11,7 +11,6 @@ import {
 import {randomUUID} from 'node:crypto';
 import {CodingAdapter} from './coding.mjs';
 import {LocalProvider} from './provider.mjs';
-import {ResearchAdapter} from './research.mjs';
 import {Integration} from './integration.mjs';
 import {Planner} from './planning.mjs';
 import {OvernightLifecycle} from './overnight-lifecycle.mjs';
@@ -54,7 +53,6 @@ export class Worker {
     });
     this.adapters = {
       coding: new CodingAdapter(this),
-      ...(config.research ? {research: new ResearchAdapter(this)} : {}),
       ...adapters,
     };
   }
@@ -483,10 +481,8 @@ export class Worker {
           this.c.store.put('task', current);
           return this.c.boundary(current.id, current.checkpoint, this.owner);
         });
-      if (task.spec.kind !== 'research') {
-        task = this.c.boundary(task.id, task.checkpoint, this.owner);
-        if (task.status !== 'running') return task;
-      }
+      task = this.c.boundary(task.id, task.checkpoint, this.owner);
+      if (task.status !== 'running') return task;
       if (this.c.store.get('goal', task.goalId).manifest.environment !== (this.config.environment ?? 'live'))
         throw Error('Approved environment differs from configured providers');
       this.c.verifyWorkerBinding(this.c.store.get('goal', task.goalId), task);
@@ -567,7 +563,6 @@ export class Worker {
     context.owner = owner;
     context.adapters = {
       coding: new CodingAdapter(context),
-      ...(this.config.research ? {research: new ResearchAdapter(context)} : {}),
       ...this.adapterOverrides,
     };
     return context;

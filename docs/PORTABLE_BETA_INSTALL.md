@@ -32,13 +32,13 @@ node scripts/package-beta.mjs --version 0.1.0-beta.204 \
 ```
 
 Omitting `--node` downloads only the immutable pinned official distribution and
-checks its archive/binary/license hashes. Dependency installation uses the exact
-lockfile with scripts and binary links disabled. `--offline` requires these
-explicit Node inputs and npm's already populated immutable cache. Installation
-itself performs no downloads. A build host needs Node, npm, Git, the native
+checks its archive/binary/license hashes. Since R46 (December 3, 2026) the
+builder installs no npm packages and refuses a lockfile that declares runtime
+ones; earlier builds installed the MCP SDK from the exact lockfile with scripts
+and binary links disabled. `--offline` requires these explicit Node inputs.
+Installation itself performs no downloads. A build host needs Node, npm, Git, the native
 Apple toolchain for the separately built artifact, and the actual Darwin native
-sandbox. Runtime packages contain their npm dependencies and require no global
-module cache. `--fixture` is developer-only and is marked in both manifests;
+sandbox. The runtime needs no npm packages or global module cache. `--fixture` is developer-only and is marked in both manifests;
 it permits a fixture coordinator binary/license and is not a real release.
 
 The package builder performs a real native kernel/spawn preflight from a fresh
@@ -297,15 +297,17 @@ Added in source on December 3, 2026 (roadmap R28). The coordinator database
   exists from an earlier interrupted attempt, it is kept as it is. The
   migration runs in one transaction: if it fails or is interrupted, the
   database stays at version 1 and the next start tries again. The backup stays
-  until you remove it.
+  until `mosaic prune` removes it, which it does only when no kept installed
+  version needs it to roll back.
 - **Older versions refuse it.** An installed version from before this change
   lists database versions 0 and 1 only. Rolling back to it is blocked with
   "Incompatible database schema 2. Keep the newer version". Keep the newer
   version. Restoring the backup instead would discard everything recorded
   since the migration.
 - **Disk space comes back later.** The migration does not run `VACUUM`, so the
-  file does not shrink; SQLite reuses the freed pages for new data. Reclaiming
-  the space is left to pruning (roadmap R29).
+  file does not shrink; SQLite reuses the freed pages for new data. With the
+  coordinator stopped, `mosaic prune` runs `VACUUM` and reports the file size
+  before and after (roadmap R29).
 
 `mosaic uninstall` removes only unchanged owned host/launcher/PATH bindings.
 It preserves custom/unrelated entries, private settings, credentials, installed

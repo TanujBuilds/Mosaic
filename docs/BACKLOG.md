@@ -47,7 +47,7 @@ A group holds 1–20 tasks and fits within the approved goal's remaining task ca
 
 Preview reports whether the proposed graph validates against the current approval. It reserves no task slots, so submit checks approval and capacity again inside the transaction. Both hash and version must match, including a revision that preserves the same manifest hash. All group tasks and references commit together. Keep the same submission ID and key when retrying the same payload. Reusing either identity with different content conflicts. A revised approval requires a fresh preview and a new submission identity for new work. Replaying a previously committed group returns its original receipt without creating tasks. Existing tasks follow the normal explicit rebind rules.
 
-Overnight v2 uses its own validated planner graph. Its assignments remain visible through the existing task and queue tools. Native assignments need a supported active host and the normal explicit native-start flow. The installed beta's research restrictions apply to backlog submissions.
+Overnight v2 uses its own validated planner graph. Its assignments remain visible through the existing task and queue tools. Native assignments need a supported active host and the normal explicit native-start flow. Research was removed, so a backlog item of kind `research` is refused.
 
 ## Read the queue
 

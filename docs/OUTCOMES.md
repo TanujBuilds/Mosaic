@@ -1,23 +1,23 @@
 # Outcome measurement
 
-Use an explicit state root to report the current saved evidence for a Mosaic goal.
+Use the coordinator's read-only `outcomes_report` tool to report the current
+saved evidence for a Mosaic goal. It has two formats: `json` (the default), the
+full summary with evidence references, and `scorecard`, a short per-job summary
+with text to show the owner. The Markdown format, the `scripts/mosaic-outcomes.mjs`
+command and the cohort comparison helper were removed on December 3, 2026; a
+`format: markdown` request is refused with a message naming the formats that
+remain. `mosaic first-task demo` still builds the disposable demo fixture.
 
-```sh
-node scripts/mosaic-outcomes.mjs report --state-root /path/to/state --goal GOAL_ID --format markdown
-node scripts/mosaic-outcomes.mjs report --state-root /path/to/state --goal GOAL_ID --format json
-```
-
-The CLI writes to stdout. It needs an absolute state-root path and a
-checkpointed database with no journal sidecars. If a live coordinator owns the database, use its read-only
-`outcomes_report` tool instead. The tool reads from the coordinator's existing
-connection. SQLite can update its existing shared-memory reader marks while the
-persisted database, WAL bytes and execution state stay intact. The tool accepts `goalId`, `projectKey`, `from`, `to`, `limit`, `cursor`
-and `format`. Report generation does not contact a provider or run checks.
+The tool reads from the coordinator's existing connection. SQLite can update its
+existing shared-memory reader marks while the persisted database, WAL bytes and
+execution state stay intact. The tool accepts `goalId`, `projectKey`, `from`,
+`to`, `limit`, `cursor` and `format`. Report generation does not contact a
+provider or run checks.
 
 Omit the goal to select across saved goals, or filter by the stored project key
-with `--project`. The key is a hash of the saved project repository
-identifier, falling back to the goal ID for projectless goals. Use `--from` and
-`--to` for UTC ISO timestamps. The half-open window selects tasks by creation
+with `projectKey`. The key is a hash of the saved project repository
+identifier, falling back to the goal ID for projectless goals. Use `from` and
+`to` for UTC ISO timestamps. The half-open window selects tasks by creation
 time and shows the selected tasks' saved lifecycle as of the read. It is not an
 event-window or a historical rewind.
 
@@ -42,10 +42,8 @@ limit. Use the current coordinator's report for larger stores.
 - Accepted coding requires matching integration evidence, approved checks and
   the pinned mode's review policy. A check-only mode uses its own acceptance
   route. A passing candidate pending review or integration remains visible.
-- Research acceptance requires the supported full-candidate review authority
-  and its exact saved evidence bindings. A missing or unsupported authority
-  produces an unverified classification. The report has no research launch
-  controls.
+- Research was removed. Old saved research tasks stay in the report, and an old
+  accepted research result is classified as unverified.
 - Model usage comes from the saved response on each authoritative request ID.
   A captured outcome or stream event can refer to an already counted request.
   Input and output coverage are separate. A genuine zero is recorded usage,
@@ -53,17 +51,12 @@ limit. Use the current coordinator's report for larger stores.
   included only for an explicitly selected, unwindowed goal that fits on the
   first page. An unresolved reservation can be held under uncertain task or
   planner ownership even when no event links the exact request ID. Remote
-  research reservation counters are shown separately when saved, with their
-  own coverage. Provider detail fields can overlap
+  reservation counters saved by old research tasks are shown separately, with
+  their own coverage. Provider detail fields can overlap
   totals. Native host token totals are unknown where Mosaic lacks telemetry.
 - Elapsed intervals come from saved clocks and lifecycle evidence, with open
   intervals measured as of the snapshot where known. Per-task intervals can
   overlap. Recorded reviews, revisions and answers reflect saved interactions.
-- Comparison is descriptive. The pure `compareOutcomeReports` helper accepts
-  2–10 entries of the form `{report, cohort}`. The cohort must supply matching
-  `scenario`, `sourcePolicy`, `checkPolicy` and `cohort` labels. The helper
-  also checks the saved policy fingerprints. Treat incompatible or incomplete
-  cohorts as separate descriptions.
 
 | Evidence | Where to inspect it |
 | --- | --- |
@@ -75,19 +68,5 @@ limit. Use the current coordinator's report for larger stores.
 
 Corrupt or omitted records produce diagnostics and incomplete or unverified
 evidence. A zero eligible denominator gives an unknown ratio. Use the JSON
-output for the complete evidence references and the Markdown output for a
-compact reading view.
-
-## Disposable demo
-
-```sh
-output=$(mktemp -d)
-node scripts/mosaic-outcomes.mjs demo --output "$output"
-```
-
-The command creates `outcomes.json` and `outcomes.md` in the supplied directory
-and refuses to overwrite either file. The demo uses disposable Git and SQLite
-state and executes a literal local check. The provider reply and operator
-review are simulated. The fixture has two attempted tasks, one queued-only
-task, one checked integration and one blocked task. Usage is known for one of
-two completed provider requests, with 10 input and 5 output tokens recorded.
+output for the complete evidence references and the scorecard for a compact
+reading view.

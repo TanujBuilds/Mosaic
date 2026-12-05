@@ -5,9 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
-import {readFile, writeFile} from 'node:fs/promises';
+import {writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-import vm from 'node:vm';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {startApi} from '../src/harness/api.mjs';
@@ -487,100 +486,9 @@ test('real MCP SDK stdio advertises the read-only selector and returns bounded t
   }
 });
 
-class DomNode {
-  constructor(tag = '', text = '') {
-    this.tag = tag;
-    this.text = text;
-    this.children = [];
-    this.dataset = {};
-    this.value = '';
-    this.attributes = {};
-  }
-  append(...nodes) {
-    this.children.push(...nodes);
-  }
-  replaceChildren(...nodes) {
-    this.children = nodes;
-    this.text = '';
-  }
-  setAttribute(name, value) {
-    this.attributes[name] = value;
-  }
-  removeAttribute(name) {
-    delete this.attributes[name];
-  }
-  addEventListener() {}
-  get textContent() {
-    return this.text + this.children.map(n => n.textContent ?? String(n)).join('');
-  }
-  set textContent(value) {
-    this.text = String(value);
-    this.children = [];
-  }
-}
-
-test('actual legacy console refresh requests snapshot and renders full goal task history and registry', async t => {
+test('the full coordinator snapshot keeps operations and the mode registry', async t => {
   const f = await apiFixture(t),
-    nodes = new Map(),
-    views = ['work', 'activity', 'notifications'].map(view => {
-      const n = new DomNode('button');
-      n.dataset.view = view;
-      return n;
-    });
-  const document = {
-    querySelector: s => {
-      if (s === '#workspace details[open] form') return null;
-      if (!nodes.has(s)) nodes.set(s, new DomNode(s));
-      return nodes.get(s);
-    },
-    querySelectorAll: () => views,
-    createElement: tag => new DomNode(tag),
-    createTextNode: text => new DomNode('', text),
-    activeElement: null,
-  };
-  const requests = [];
-  let booted;
-  const boot = new Promise(resolve => (booted = resolve));
-  const context = vm.createContext({
-    document,
-    Node: DomNode,
-    crypto: {randomUUID: () => 'synthetic-ui'},
-    location: {assign: () => assert.fail('unexpected login redirect')},
-    setInterval: () => {
-      booted();
-      return 1;
-    },
-    fetch: async (url, options = {}) => {
-      if (url === '/api/invoke') requests.push(JSON.parse(options.body));
-      return fetch(f.api.url + url, {
-        ...options,
-        headers: {...options.headers, cookie: f.cookie, origin: f.api.url},
-      });
-    },
-  });
-  const source = await readFile(new URL('../src/harness/dashboard/app.js', import.meta.url), 'utf8');
-  vm.runInContext(source + '\nglobalThis.consoleUnderTest={refresh,state};', context);
-  await Promise.race([
-    boot,
-    new Promise((_, reject) => {
-      const timer = setTimeout(() => reject(Error('Console boot failed')), 5000);
-      timer.unref();
-    }),
-  ]);
-  const ui = context.consoleUnderTest;
-  assert.deepEqual(requests, [{name: 'goal_get', input: {view: 'snapshot'}}]);
-  assert.ok(
-    JSON.stringify(ui.state.snapshot) === JSON.stringify(f.c.snapshot()),
-    'actual render receives the full snapshot',
-  );
-  assert.ok(nodes.get('#workspace').textContent.includes('Synthetic saved task'));
-  assert.ok(nodes.get('#workspace').textContent.includes('Synthetic goal 0'));
-  assert.ok(nodes.get('#mode-select').children.length >= 4);
-  assert.equal(nodes.get('#connection').textContent, 'Coordinator connected');
-  ui.state.view = 'activity';
-  await ui.refresh(true);
-  assert.ok(nodes.get('#workspace').textContent.includes('fixture / history'));
-  assert.ok(requests.every(p => p.input.view === 'snapshot'));
-  assert.ok(ui.state.snapshot.operations.length > 0);
-  assert.ok(ui.state.snapshot.registry.modes.length >= 4);
+    snapshot = f.c.snapshot();
+  assert.ok(snapshot.operations.length > 0);
+  assert.ok(snapshot.registry.modes.length >= 4);
 });

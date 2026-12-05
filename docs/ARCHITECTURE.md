@@ -27,7 +27,7 @@ The arrows are governed by mode and approval contracts. They are not permission 
 | Source | Responsibility |
 | --- | --- |
 | [`src/harness/coordinator.mjs`](../src/harness/coordinator.mjs), [`contracts.mjs`](../src/harness/contracts.mjs), [`store.mjs`](../src/harness/store.mjs) | Versioned goals, tasks, exact approval bindings, durable SQLite records and events. |
-| [`src/harness/tools.mjs`](../src/harness/tools.mjs), [`api.mjs`](../src/harness/api.mjs), [`mcp.mjs`](../src/harness/mcp.mjs), [`cli.mjs`](../src/harness/cli.mjs) | Tool dispatch, authenticated loopback API, stdio MCP transport and service/inspection entry points. |
+| [`src/harness/tools.mjs`](../src/harness/tools.mjs), [`api.mjs`](../src/harness/api.mjs), [`mcp.mjs`](../src/harness/mcp.mjs), [`mcp-protocol.mjs`](../src/harness/mcp-protocol.mjs), [`cli.mjs`](../src/harness/cli.mjs) | Tool dispatch, authenticated loopback API, stdio MCP server and service/inspection entry points. |
 | [`src/harness/worker.mjs`](../src/harness/worker.mjs), [`coding.mjs`](../src/harness/coding.mjs), [`context.mjs`](../src/harness/context.mjs) | Bounded worker operations, approved task context, structured changes and check-driven progress. |
 | [`src/harness/providers/`](../src/harness/providers), [`routing/`](../src/harness/routing), [`scheduling/`](../src/harness/scheduling), [`worker-profile.mjs`](../src/harness/worker-profile.mjs) | Provider roles/capabilities, explicit routes, endpoint aliases and shared capacity. |
 | [`src/harness/native-candidates.mjs`](../src/harness/native-candidates.mjs), [`integration.mjs`](../src/harness/integration.mjs), [`integration-repair.mjs`](../src/harness/integration-repair.mjs) | Native candidate ownership, checked integration and focused repair with retained bindings. |
@@ -38,6 +38,20 @@ The arrows are governed by mode and approval contracts. They are not permission 
 | [`src/beta/hosts/`](../src/beta/hosts), [`provider-diagnostics.mjs`](../src/beta/provider-diagnostics.mjs), [`settings.mjs`](../src/beta/settings.mjs) | Manual host previews, distinct connectivity evidence, private settings and separate credentials. |
 | [`src/beta/service.mjs`](../src/beta/service.mjs), [`install.mjs`](../src/beta/install.mjs), [`sources.mjs`](../src/beta/sources.mjs) | Beta service, guarded install/update/recovery and observation of separate core/beta sources. |
 | [`scripts/package-beta.mjs`](../scripts/package-beta.mjs), [`scripts/lib/`](../scripts/lib) | Pinned runtime/dependency packaging, source closure, byte/mode inventory, candidate manifests and archives. |
+
+## MCP protocol layer
+
+Since December 3, 2026 (R46), both stdio MCP bridges (`frontier-harness` and `mosaic-beta`) run on [`src/harness/mcp-protocol.mjs`](../src/harness/mcp-protocol.mjs), a small in-house server, instead of `@modelcontextprotocol/sdk`. The SDK (1.32.2) is now a development dependency only: tests drive the in-house server with the real SDK client, and one test compares raw output with the SDK's own server.
+
+It matches SDK 1.32.2 for what Mosaic uses: newline-delimited JSON-RPC 2.0, the SDK's version list and negotiation (an unknown version gets the latest), `initialize`, `ping`, `tools/list`, `tools/call`, envelope key order, the accepted message shapes, client cancellation through the handler's `AbortSignal`, and server-to-client requests (`elicitation/create`) with ids from 0, a 60-second default timeout, `-32001` timeout errors and a `notifications/cancelled` notice on timeout or abort. Deliberate differences:
+
+- Malformed input gets a reply: `-32700` for a line that is not JSON and `-32600` for an invalid message (with its id when the id is valid). The SDK dropped both silently. Blank lines and response-shaped messages still get no reply.
+- Invalid `initialize`, `tools/list` and `tools/call` params get `-32602` with a short message. The SDK sent `-32603` with a schema issue dump. Error texts for an invalid tool result or elicitation answer are also shorter.
+- A cancellation for request id `0` or `""` works; the SDK ignored falsy ids.
+- A server-to-client request that already has its answer sends no cancellation notice when its signal aborts later. The SDK sent one, for example after every landing-form answer.
+- When stdin ends, waiting server-to-client requests fail at once with `-32000` instead of after the timeout. Calls already running still reply. An error on stdout closes the server instead of crashing it.
+- Client capabilities keep only the known top-level keys and turn `elicitation: {}` into `{form: {}}`, as the SDK does, but nested objects are not stripped.
+- Not implemented, because Mosaic does not use them: logging, progress, list-changed notifications, resources, prompts, completions, sampling, roots, tasks and URL elicitation. Their methods answer `-32601`, as before.
 
 Stable names such as `frontier-harness`, `frontier-orchestrator`, protocol actor `codex` and API-worker actor `deepseek` are compatibility identifiers. An actor alias is not proof of the actual provider or model identity. Unknown host model identity or usage must remain unknown.
 
@@ -67,7 +81,7 @@ Current real-host portable registration is manual/unprobed. The generic host ada
 
 The October text-handoff demo, the staged overnight runner (`src/project-cli.mjs`, its runner and task queue) and its dashboard were removed on November 30, 2026; git history before that date keeps them. [`src/project/`](../src/project) still provides the journal, workspace, Git and protected-check modules the coordinator uses.
 
-The opt-in four-mode core uses `frontier-harness`. Portable beta uses a separate `mosaic-beta` bridge, configuration and state. Its observer can read either service, but observing both does not merge goals, approvals or budgets. Research modules and historical packets remain in source; research is parked in this coding-core scope and reading them grants no dispatch authority.
+The opt-in four-mode core uses `frontier-harness`. Portable beta uses a separate `mosaic-beta` bridge, configuration and state. Its observer can read either service, but observing both does not merge goals, approvals or budgets. Research missions were removed on December 3, 2026; old research tasks stay readable and grant no dispatch authority.
 
 ## Package and qualification boundary
 

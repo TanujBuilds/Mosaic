@@ -27,15 +27,16 @@ import {
   identifier,
   keys,
   LEARNING_REMOVED,
+  RESEARCH_REMOVED,
 } from './contracts.mjs';
 import {ReviewService} from './review/service.mjs';
 import {HOST_IDS, normalizeReviewPolicy} from './review/contracts.mjs';
 import {normalizeRoutingPolicy} from './routing/contracts.mjs';
 import {normalizeProviderPolicy} from './providers/contracts.mjs';
-import {verifyLocalAcceptance} from './research-review.mjs';
 import {workerProfile as normalizeWorkerProfile} from './worker-profile.mjs';
 import {recordFailedGate} from './repair-progress.mjs';
 import {matches} from '../project/contracts.mjs';
+import {activatePlan} from './approved-split.mjs';
 import {
   assertRoutingApproval,
   assertRoutePin,
@@ -847,6 +848,9 @@ export class Coordinator {
         g.deadline ??= g.activatedAt + g.manifest.limits.hours * 3600000;
         this.store.put('goal', g);
         this.emit('goal.activated', g.id, null, {hash: g.hash, version: g.version});
+        // The approved split (R33) becomes its tasks in this same transaction:
+        // if any piece fails, the goal stays a draft and no task exists.
+        if (g.manifest.plan) activatePlan(this, g);
       }
       return g;
     });
@@ -1009,74 +1013,77 @@ export class Coordinator {
     });
   }
   submitTask(input, key) {
+    return this.store.command(key, {op: 'task.submit', ...input}, () => this.submitTaskInCommand(input));
+  }
+  /** submitTask without its own idempotency key. Call only inside an outer store command,
+   * which supplies replay; the approved split uses it so no client can claim a piece's key. */
+  submitTaskInCommand(input) {
     const {goalId, expectedGoalHash, expectedGoalVersion, ...raw} = input;
-    return this.store.command(key, {op: 'task.submit', ...input}, () => {
-      if (raw.kind === 'learning') throw Error(LEARNING_REMOVED);
-      const g = this.store.get('goal', goalId);
-      this.liveGoal(g);
-      assertRoutingApproval(g);
-      if (
-        (expectedGoalHash !== undefined && expectedGoalHash !== g.hash) ||
-        (expectedGoalVersion !== undefined && expectedGoalVersion !== g.version)
-      )
-        throw Error('Goal approval hash/version changed');
-      const duplicate =
-        typeof raw.submissionId === 'string'
-          ? this.store.db
-              .prepare('SELECT * FROM submissions WHERE kind=? AND scope=? AND key=?')
-              .get('task', goalId, raw.submissionId)
-          : null;
-      const existingTask = duplicate ? this.store.get('task', duplicate.id) : undefined;
-      // Exact retries retain a started task's original routing policy, while
-      // current mode/scope and submission identity remain authoritative.
-      const manifest = existingTask ? taskRoutingManifest(this, g, existingTask) : g.manifest;
-      const spec = normalizeTask(raw, manifest, this.registry, {existingTask}),
-        hash = digest(spec);
-      if (duplicate) {
-        if (duplicate.hash !== hash) throw Error('Submission conflict');
-        return this.getTask(duplicate.id);
-      }
-      const existing = this.store.tasksForGoal(goalId);
-      if (existing.length >= g.manifest.limits.maxTasks) throw Error('Goal task cap reached');
-      for (const id of spec.dependsOn) {
-        const dep = this.store.get('task', id);
-        if (dep.goalId !== goalId) throw Error('Dependency outside goal');
-      }
-      const providerBinding =
-        spec.actor === 'deepseek' && !spec.routing
-          ? this.providerBinding(g, g.manifest.providerPolicy?.defaultWorkerId)
-          : undefined;
-      if (providerBinding)
-        this.verifyWorkerBinding(g, {goalId, goalVersion: g.version, spec, providerBinding});
-      const t = this.store.submission('task', goalId, spec.submissionId, hash, id => ({
-        id,
-        goalId,
-        goalVersion: g.version,
-        spec,
-        hash,
-        ...(providerBinding ? {providerBinding} : {}),
-        status: spec.actor === 'codex' ? 'codex_ready' : 'queued',
-        sequence: this.store.taskCount() + 1,
-        createdAt: this.now(),
-        startedAt: null,
-        deadline: null,
-        owner: null,
-        checkpoint: {},
-        attempts: 0,
-        reviews: 0,
-        questions: [],
-        answers: [],
-        feedback: [],
-        yieldRequested: false,
-        pauseRequested: false,
-        stopRequested: false,
-        reviewed: false,
-        result: null,
-      }));
-      this.emit('task.submitted', goalId, t.id, {actor: spec.actor, kind: spec.kind, hash});
-      this.requestUrgentYield();
-      return this.getTask(t.id);
-    });
+    if (raw.kind === 'learning') throw Error(LEARNING_REMOVED);
+    if (raw.kind === 'research') throw Error(RESEARCH_REMOVED);
+    const g = this.store.get('goal', goalId);
+    this.liveGoal(g);
+    assertRoutingApproval(g);
+    if (
+      (expectedGoalHash !== undefined && expectedGoalHash !== g.hash) ||
+      (expectedGoalVersion !== undefined && expectedGoalVersion !== g.version)
+    )
+      throw Error('Goal approval hash/version changed');
+    const duplicate =
+      typeof raw.submissionId === 'string'
+        ? this.store.db
+            .prepare('SELECT * FROM submissions WHERE kind=? AND scope=? AND key=?')
+            .get('task', goalId, raw.submissionId)
+        : null;
+    const existingTask = duplicate ? this.store.get('task', duplicate.id) : undefined;
+    // Exact retries retain a started task's original routing policy, while
+    // current mode/scope and submission identity remain authoritative.
+    const manifest = existingTask ? taskRoutingManifest(this, g, existingTask) : g.manifest;
+    const spec = normalizeTask(raw, manifest, this.registry, {existingTask}),
+      hash = digest(spec);
+    if (duplicate) {
+      if (duplicate.hash !== hash) throw Error('Submission conflict');
+      return this.getTask(duplicate.id);
+    }
+    const existing = this.store.tasksForGoal(goalId);
+    if (existing.length >= g.manifest.limits.maxTasks) throw Error('Goal task cap reached');
+    for (const id of spec.dependsOn) {
+      const dep = this.store.get('task', id);
+      if (dep.goalId !== goalId) throw Error('Dependency outside goal');
+    }
+    const providerBinding =
+      spec.actor === 'deepseek' && !spec.routing
+        ? this.providerBinding(g, g.manifest.providerPolicy?.defaultWorkerId)
+        : undefined;
+    if (providerBinding) this.verifyWorkerBinding(g, {goalId, goalVersion: g.version, spec, providerBinding});
+    const t = this.store.submission('task', goalId, spec.submissionId, hash, id => ({
+      id,
+      goalId,
+      goalVersion: g.version,
+      spec,
+      hash,
+      ...(providerBinding ? {providerBinding} : {}),
+      status: spec.actor === 'codex' ? 'codex_ready' : 'queued',
+      sequence: this.store.taskCount() + 1,
+      createdAt: this.now(),
+      startedAt: null,
+      deadline: null,
+      owner: null,
+      checkpoint: {},
+      attempts: 0,
+      reviews: 0,
+      questions: [],
+      answers: [],
+      feedback: [],
+      yieldRequested: false,
+      pauseRequested: false,
+      stopRequested: false,
+      reviewed: false,
+      result: null,
+    }));
+    this.emit('task.submitted', goalId, t.id, {actor: spec.actor, kind: spec.kind, hash});
+    this.requestUrgentYield();
+    return this.getTask(t.id);
   }
   submitWorkflow(input, key) {
     return this.store.command(key, {op: 'workflow.submit', ...input}, () => {
@@ -1718,30 +1725,12 @@ export class Coordinator {
     return this.store.tx(() => {
       const t = this.owned(taskId, owner),
         g = this.store.get('goal', t.goalId);
-      if (
-        t.spec.kind === 'research' &&
-        t.spec.researchPolicy?.version === 3 &&
-        result.receiptStatus !== 'partial' &&
-        (!result.reviewBinding || result.independentReview !== 'accepted')
-      )
-        throw Error('Reviewed research requires accepted bound receipt');
-      if (
-        t.spec.kind === 'research' &&
-        t.spec.researchPolicy?.version === 3 &&
-        result.receiptStatus !== 'partial'
-      ) {
-        const accepted = verifyLocalAcceptance(t, id => this.store.maybe('reviewer', id));
-        if (
-          result.remoteJobId !== accepted.jobId ||
-          digest(result.reviewBinding) !== digest(accepted.descriptor)
-        )
-          throw Error('Result differs from authoritative local research acceptance');
-      }
+      // The research adapter that produced research results was removed.
+      if (t.spec.kind === 'research') throw Error(RESEARCH_REMOVED);
       t.result = result;
       t.owner = null;
       t.yieldRequested = false;
       t.status =
-        (t.spec.kind === 'research' && result.receiptStatus === 'partial') ||
         this.now() >= Math.min(g.deadline, t.deadline)
           ? 'partial'
           : t.spec.kind === 'coding'
@@ -1773,8 +1762,7 @@ export class Coordinator {
         g = this.store.get('goal', t.goalId);
       this.liveTask(t);
       if (g.manifest.reviewPolicy) throw Error('Use bound review_submit for this policy');
-      if (t.spec.kind === 'research' && t.spec.researchPolicy?.version === 3)
-        throw Error('Use hash-bound research_review for this research contract');
+      if (t.spec.kind === 'research' && t.spec.researchPolicy?.version === 3) throw Error(RESEARCH_REMOVED);
       if (g.manifest.mode.review !== 'operator') throw Error('Mode prohibits Codex operator review');
       if (t.status !== 'awaiting_review') throw Error('Task is not awaiting review');
       if (t.reviews >= t.spec.limits.reviews) throw Error('Review limit reached');

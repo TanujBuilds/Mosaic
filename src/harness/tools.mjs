@@ -19,7 +19,6 @@ import {isOvernightV2} from './overnight.mjs';
 import {isNativeExecution} from './execution.mjs';
 import {assertOvernightPreflight, OvernightPreflight} from './overnight-preflight.mjs';
 import {Worker} from './worker.mjs';
-import {NativeResearch} from './native-research.mjs';
 import {Agents} from './agents.mjs';
 import {Artifacts} from './artifacts.mjs';
 import {Observer} from './observer.mjs';
@@ -27,7 +26,6 @@ import {assignmentManifestSchema, prepareAssignment} from './assignment-intake.m
 import {registerRoutingTools} from './routing/tools.mjs';
 import {registerOutcomeTools} from './outcomes/tools.mjs';
 import {registerBacklogTools} from './backlog/tools.mjs';
-import {registerResearchMissionTools} from './research-missions/tools.mjs';
 
 const str = {type: 'string'},
   obj = {type: 'object'},
@@ -80,6 +78,10 @@ const retiredOperationNames = new Set([
   'learning_promote',
   'learning_quarantine',
   'learning_rollback',
+  'research_start',
+  'research_action',
+  'research_reconcile',
+  'research_review',
 ]);
 
 export class Dispatcher {
@@ -87,7 +89,6 @@ export class Dispatcher {
     this.c = c;
     this.worker = worker;
     this.goals = new Goals(c);
-    this.nativeResearch = new NativeResearch({c, config});
     this.artifacts = new Artifacts(c);
     this.observer = new Observer({c, artifacts: this.artifacts});
     this.agents = new Agents({c, config});
@@ -111,7 +112,6 @@ export class Dispatcher {
     };
     registerOutcomeTools({add, c});
     add('tools_list', 'Discover harness tools.', {}, [], false, () => this.tools());
-    if (!config.beta) registerResearchMissionTools({add, c, worker, artifacts: this.artifacts});
     add(
       'service_stop',
       'Stop the coordinator process after preserving worker ownership. Does not stop native Codex goal mode.',
@@ -715,98 +715,6 @@ export class Dispatcher {
         required: [...integrate.inputSchema.required, 'expectedIntegrationBinding'],
       };
     }
-    if (!config.beta) {
-      const reviewCommon = {taskId: str, candidateHash: str, rubricHash: str},
-        selector = {
-          type: 'object',
-          properties: {source_id: str, text_sha256: str, start: number, end: number},
-          required: ['source_id', 'text_sha256', 'start', 'end'],
-          additionalProperties: false,
-        },
-        finding = {
-          type: 'object',
-          properties: {
-            unit: str,
-            code: {
-              ...str,
-              enum: [
-                'missing_context',
-                'cross_alternative_attribution',
-                'unsupported_premise',
-                'lost_condition',
-                'unsupported_claim',
-                'material_omission',
-                'contradiction',
-                'other',
-              ],
-            },
-            message: {...str, maxLength: 2000},
-            evidence: {type: 'array', items: selector, maxItems: 10},
-          },
-          required: ['unit', 'code', 'message', 'evidence'],
-          additionalProperties: false,
-        };
-      add(
-        'research_review',
-        'Reserve independent review before native dispatch, or submit a bound whole-report verdict. Launches no inference.',
-        {
-          ...reviewCommon,
-          action: {...str, enum: ['reserve', 'submit']},
-          ticketId: str,
-          decision: {...str, enum: ['accept', 'revise', 'reject']},
-          findings: {type: 'array', items: finding, maxItems: 50},
-          coverage: {type: 'array', items: str, maxItems: 1000},
-        },
-        ['taskId', 'action', 'candidateHash', 'rubricHash'],
-        true,
-        (i, k) =>
-          this.launch('research_review', i, k, () => this.worker.adapters.research.review(i, `effect-${k}`)),
-      );
-      const reviewedTool = this.definitions.get('research_review'),
-        base = reviewedTool.inputSchema;
-      reviewedTool.inputSchema = {
-        ...base,
-        anyOf: [
-          ['reserve', [], ['ticketId', 'decision', 'findings', 'coverage']],
-          ['submit', ['ticketId', 'decision', 'findings', 'coverage'], []],
-        ].map(([action, extra, omit]) => ({
-          ...base,
-          properties: Object.fromEntries(
-            Object.entries(base.properties)
-              .filter(([k]) => !omit.includes(k))
-              .map(([k, v]) => [k, k === 'action' ? {...v, enum: [action]} : v]),
-          ),
-          required: [...base.required, ...extra],
-        })),
-      };
-      add(
-        'research_reconcile',
-        'Verify uncertain remote research identity, spending and quiescence under the current coordinator lease. No new model request.',
-        {taskId: str},
-        ['taskId'],
-        true,
-        (i, k) =>
-          this.launch('research_reconcile', i, k, () =>
-            this.worker.adapters.research.reconcile(i, `effect-${k}`),
-          ),
-      );
-      add(
-        'research_start',
-        'Start deterministic Codex research with zero DeepSeek dispatch.',
-        {taskId: str},
-        ['taskId'],
-        true,
-        (i, k) => this.launch('research_start', i, k, () => this.nativeResearch.start(i, `effect-${k}`)),
-      );
-      add(
-        'research_action',
-        'Run a bounded search/read/finish action for native research.',
-        {taskId: str, action: obj},
-        ['taskId', 'action'],
-        true,
-        (i, k) => this.launch('research_action', i, k, () => this.nativeResearch.action(i, `effect-${k}`)),
-      );
-    }
     add(
       'native_text_start',
       'Start a native Codex consult. A DeepSeek handoff requires a reason and verified quiescence.',
@@ -991,10 +899,6 @@ export class Dispatcher {
       'native_start',
       'native_finish',
       'native_release',
-      'research_start',
-      'research_action',
-      'research_reconcile',
-      'research_review',
     ]);
     for (const operation of this.c.store
       .all('operation')

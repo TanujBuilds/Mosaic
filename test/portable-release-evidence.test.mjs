@@ -185,6 +185,22 @@ test('archive corruption and truncation cannot pass with stale candidate digest'
     await reject(f, 'archive');
   }
 });
+test('since R46 shipped or declared runtime npm packages are refused', async t => {
+  for (const [file, body] of [
+    ['runtime/node_modules/left-pad/package.json', '{"version":"1.0.0"}\n'],
+    [
+      'runtime/package-lock.json',
+      '{"packages":{"node_modules/@modelcontextprotocol/sdk":{"version":"1.32.2"}}}\n',
+    ],
+  ]) {
+    const f = await setup(t);
+    payloadEntry(f, file, Buffer.from(body));
+    f.manifest.files.sort((a, b) => (a.path < b.path ? -1 : 1));
+    f.manifest.contentHash = digest(f.manifest.files);
+    await f.saveArchive();
+    await reject(f, 'inventory_runtime_dependencies');
+  }
+});
 test('an unsupported coordinator runtime cannot be blessed by matching inventory and archive digests', async t => {
   const f = await setup(t);
   f.c.versions.coordinatorNode = f.manifest.nodeVersion = '24.22.1';

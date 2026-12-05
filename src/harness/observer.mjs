@@ -321,6 +321,7 @@ function connections(c) {
   const host = c.selectedHost ? {id: c.selectedHost, lastConnection: null} : null;
   if (!selected) return {host, worker: null};
   // A saved response from the exact selected profile is historical evidence.
+  // `mosaic prune` keeps `textReply` in place of an old completed text reply.
   // Fixture responses and responses from a previous profile cannot prove it.
   const binding = selected.id
     ? "json_extract(r.data,'$.providerBinding.profileHash')"
@@ -336,7 +337,9 @@ function connections(c) {
   WHERE r.kind='model' AND r.status='completed'
     AND json_extract(g.data,'$.manifest.environment')='live'
     AND json_type(r.data,'$.savedAt')='integer'
-    AND json_type(r.data,'$.result.content')='text' AND ${binding}=?
+    AND (json_type(r.data,'$.result.content')='text'
+      OR (json_extract(r.data,'$.result.pruned')=1 AND json_extract(r.data,'$.result.textReply')=1))
+    AND ${binding}=?
  `,
     )
     .get(match);

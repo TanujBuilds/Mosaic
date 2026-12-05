@@ -22,11 +22,7 @@ group('Apple Silicon release installer and terminal onboarding; covered by the i
   'release-bootstrap',
   'release-guide',
 ]);
-group('Builds standalone runtime snapshots and needs exact-lock offline package inputs', [
-  'harness-package',
-  'harness-research-review-package',
-  'harness-targeted-repair-package',
-]);
+group('Builds standalone runtime snapshots and needs exact-lock offline package inputs', ['harness-package']);
 group('Actual Darwin sandbox backend, including indirect fixture constructors', [
   'harness-overnight-v2',
   'mosaic-flexibility-overnight',

@@ -92,7 +92,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R16 | Provider API keys stored in the macOS Keychain instead of a plain file: encrypted, with the key in the Keychain (#36) | Done |
 | R17 | Ask you directly before a reviewed change lands, instead of trusting the coding app to ask: a Mac pop-up or the app's own form (#37) | Done |
 | R18 | Small security hardening: clean up old browser logins, limit login attempts, keep local paths out of error messages (#38) | Done |
-| R19 | Parked features review: backlogs stay, because team mode (R33) reuses them; removing deep-research is tied into tests and release evidence, so it moved into R31 | Done |
+| R19 | Parked features review: backlogs stay, because team mode (R33) reuses them; removing deep-research is tied into tests and release evidence, so it moved into R31 (removed there on 2026-12-03) | Done |
 | R20 | Docs for the new direction: rewrite the README and product page around the vision above, keep a short user guide and architecture page, move internal plans out of the public repo. *Qualification records that the changelog links to stay for now.* | Done |
 
 **Done when:**
@@ -128,9 +128,9 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | --- | --- | --- |
 | R27 | One Node runtime instead of two (about 40% smaller download). Needs a provenance review, because the coordinator would then run on the self-built runtime | Later |
 | R28 | Slimmer storage: keep one copy of each task instead of up to four, and move run history into its own table, with a migration and replay tests | *Storage version 2: large saved replies (the task copies inside operation, effect and command replies) are kept once, compressed, and every read and replay returns the same bytes as before. The upgrade runs on start after a private backup, waits while an older coordinator is running, checks free disk space, and older builds refuse the upgraded file. On a test database of near-identical replies, row bytes fell from 7.5 MB to 1.8 MB. Left: moving task run history into its own table, and dropping the unused learning search table.* | In progress |
-| R29 | Prune old data: cached results for finished goals, and installed versions nothing uses any more. *`mosaic prune` removes installed versions nothing uses, after a preview. Left: cached results for finished goals, which goes with the storage work in R28.* | In progress |
+| R29 | Prune old data: cached results for finished goals, and installed versions nothing uses any more. *`mosaic prune` removes installed versions nothing uses and, with the coordinator stopped, the cached data of goals completed more than 7 days ago: saved model replies (a stub keeps the model and token usage), live model output and coding job journals. It also removes the storage version 1 backup once no kept version needs it, then compacts the database. Owner views, the scorecard and saved command replies stay byte-identical.* | Done |
 | R30 | Stop the two remaining views from reading every past task (capacity check and full queue). *The full queue reads only unfinished tasks. The capacity check reads unfinished tasks, finished tasks that may still be writing, and per-goal lists on demand; it falls back to reading every task if any stored task row is not in the exact form Mosaic writes. A randomized test checks its decisions match a full scan.* | Done |
-| R31 | Remove the remaining parked features carefully (research missions and the deep-research skill, workflow recipes, learning) and shrink outcomes reporting to one summary. These are wired into tests and release evidence, so this is real work. *Workflow recipes and learning are removed; saved recipe runs and old learning tasks stay readable, and a pending operation of a removed tool is marked failed at startup. Left: research, then the outcomes report.* | In progress |
+| R31 | Remove the remaining parked features carefully (research missions and the deep-research skill, workflow recipes, learning) and shrink outcomes reporting to one summary. These are wired into tests and release evidence, so this is real work. *Workflow recipes, learning, research missions and the deep-research skill are removed; saved recipe runs, old learning tasks and old research tasks stay readable, new learning and research tasks are refused, and a pending operation of a removed tool is marked failed at startup. Release readiness no longer has research gates. Outcomes reporting keeps the JSON summary and the scorecard; the Markdown format is refused.* | Done |
 | R32 | Let a second or test install run next to the real one (unique background service name). *An install with `--home` gets its own background service name from its folder, and can opt in to running as a background service with `--service`. The real install keeps `com.mosaic.beta` and its exact service file.* | Done |
 
 **Done when:** the download is clearly smaller, the database stops growing for finished work, and the parked features are gone without any release check failing.
@@ -143,7 +143,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 
 | ID | Item | Status |
 | --- | --- | --- |
-| R33 | The manager proposes a split: which pieces, and which worker takes each one. You approve once | Later |
+| R33 | The manager proposes a split: which pieces, and which worker takes each one. You approve once. *Done: a draft may carry a hashed `plan` of pieces, each with its own files, checks, dependencies and worker (your coding app or an approved pool worker). The goal contract and `assignment_prepare` refuse overlapping files, paths outside the approved scope, cycles, a worker the mode or pool does not allow, and more pieces than the goal's assignments or reviews. `mosaic act` and the owner inbox show the split before approval, and activating the goal creates every piece's task in the same step. Each piece still lands as its own reviewed commit until R34.* | Done |
 | R34 | Two or three workers run at the same time, each in its own copy of the repo, combined into one reviewed commit | Later |
 | R35 | Ready-made worker profiles: local DeepSeek, Kimi, GLM, OpenRouter, Ollama. Set up through R12. *`mosaic worker add` knows kimi, glm, openrouter, openai, deepseek (hosted), ollama and lmstudio. A local DeepSeek uses `custom --url`. Each hosted type now suggests a model (checked against the provider's docs on 2026-12-03) and sets concurrency and token limits, so `mosaic worker add kimi` needs no `--model`. GLM has no suggestion because its newest models were on the Coding Plan endpoint only.* | Done |
 | R36 | Prove three real, separate workers live (the old M063 gate) | Later |
@@ -161,7 +161,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | --- | --- | --- |
 | R38 | Public write-up of a real large job: manager plus team, usage saved, what went wrong | Later |
 | R39 | Every supported coding app passes its journey test on every release | Later |
-| R40 | One monitoring view, shared by the terminal and the Mac menu-bar app; retire the duplicate observers | Later |
+| R40 | One monitoring view, shared by the terminal and the Mac menu-bar app; retire the duplicate observers. *The legacy web console is removed; the web observer and the terminal are the monitoring views. Left: the Mac menu-bar app view, which waits for the Mac app branch.* | In progress |
 | R41 | Mac app signed and notarized so it opens without warnings (needs a paid Apple Developer account) | Later |
 | R42 | Launch: README story, video and posts | Later |
 
@@ -176,11 +176,11 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R43 | Type checking across the codebase, file by file (TypeScript-level safety without a rewrite). *`npm run typecheck` runs TypeScript over files that opt in with `// @ts-check`, and CI runs it. 51 source files are checked, using JSDoc only. Left: the larger files (coordinator, store, integration, tools) and `scripts/`.* | In progress |
 | R44 | Support repos that use Git LFS. *Owner decision 2026-12-03: read-only LFS. Mosaic's Git settings never run git-lfs, so workers and checks see pointer files, and a change that edits or deletes an LFS file does not land. Other filters are still refused.* | Done |
 | R45 | Support macOS 15. *A macOS 15 probe workflow runs the Mac suite there. First run (Dec 2026, macOS 15.8.2): the portable and Mac suites passed. The shipped check supervisor was built for macOS 26 only; the artifact build now targets macOS 15, and the release checklist has the steps to lower the floor. Left: a release with a rebuilt check artifact, on which the owner lowers the installer's macOS 26 floor.* | In progress |
-| R46 | Replace the MCP library with a small in-house layer (smaller, fewer dependencies) | Later |
+| R46 | Replace the MCP library with a small in-house layer (smaller, fewer dependencies) | Done |
 | R47 | Windows and Linux | Later |
 
 ## Housekeeping (owner's Mac, not product work)
 
 | ID | Item | Status |
 | --- | --- | --- |
-| R48 | Archive or delete the 124 GB of old test evidence in `.data`, 8 GB of old Codex worktrees, and stale branches in the old private repo | Later |
+| R48 | Archive or delete the 124 GB of old test evidence in `.data`, 8 GB of old Codex worktrees, and stale branches in the old private repo. *Done 2026-12-04 with the owner's approval: old worktrees, merged branches and old test evidence removed on the owner's Mac; worktrees with unsaved edits and unmerged branches kept.* | Done |

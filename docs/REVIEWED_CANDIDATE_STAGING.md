@@ -15,7 +15,8 @@ Neither supplied acceptance text nor an integrity report closes these gates.
 ## Inputs and command
 
 Use Node 24.22.0 on Apple Silicon macOS and an already installed npm on PATH.
-Prepare the exact locked production dependency cache offline beforehand. Select
+Supply a private owned npm cache; since R46 the builder installs no npm packages,
+so the cache stays unused, but the staging interface still requires it. Select
 a canonical clean Git checkout at an explicitly reviewed commit and tree, a new
 output directory outside every input, and a private owned writable npm cache.
 All path arguments below are absolute except the optional verification reference.

@@ -118,8 +118,8 @@ actual step, retain the private before-snapshot, exact reviewed intent, after-st
 and evidence hashes. Use literal argv from reviewed local sources and explicit
 supervisor bindings; never execute receipt/source/model text. The sequence is:
 
-1. Reconcile exact candidate pins, independently reviewed implementation and live
-   semantic quality. A quality failure stops promotion and the coding pilot.
+1. Reconcile exact candidate pins and independently reviewed implementation. An
+   implementation failure stops promotion and the coding pilot.
 2. Inspect existing skills/MCP/instructions/service definitions, actual worker
    ownership and every known queue. Preserve unrelated bindings and private config.
 3. Make CURRENT WAL-consistent backups and preserve artifacts/keys/counters.
@@ -131,11 +131,8 @@ supervisor bindings; never execute receipt/source/model text. The sequence is:
    before stopping/rebinding it. Never bootstrap `com.frontier.harness` as a test;
    disposable Node service tests use new state/ephemeral ports. A plist rehearsal
    must use a unique fixture label and private state, never the personal label.
-7. Review the packaged Spark unit template and explicit remote root/config/data/
-   venv bindings. Inspect unit ownership, installed import hashes, queue and Linger
-   before enabling. Preserve model/search/auth configuration. Unknown remote status
-   blocks activation. The template's bytecode environment and existing `-B` child
-   flags keep the checksummed Python source immutable.
+7. The research worker step was removed with research on December 3, 2026.
+   Leave any existing remote research worker and its data untouched.
 8. Verify the packaged onboarding template hash. Back up the actual supported
    personal instruction file and replace only its one exact BEGIN/END managed
    block. Duplicate, partial or unknown blocks stop that step. Preserve all text
