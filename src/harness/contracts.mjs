@@ -388,7 +388,7 @@ export const goalDispatchInputSchema = {
             minimum: 1,
             maximum: 4,
             description:
-              'Optional. How many pieces may run at once: no more than the pieces or the approved Tasks at once limit. Omit to use that limit.',
+              'Optional max concurrent pieces (1-4). Omit to use the Tasks at once limit.',
           },
           pieces: {
             type: 'array',
