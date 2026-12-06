@@ -1,3 +1,3 @@
 // @ts-check
 export {command} from './command.mjs';
-export {git, gitBytes} from './git.mjs';
+export {commitTree, git, gitBytes} from './git.mjs';
