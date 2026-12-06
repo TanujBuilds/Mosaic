@@ -1,3 +1,4 @@
+// @ts-check
 import {bindProjectOrigin} from './project-origin.mjs';
 import {normalizeExecutionPolicy} from './execution.mjs';
 import {createHash} from 'node:crypto';
@@ -717,7 +718,12 @@ export function providerBinding(manifest, providerId) {
     policyHash: manifest.providerPolicyHash,
   };
 }
-export function normalizeGoal(raw, registry = new Registry(), providerRegistry, {cachedApproval} = {}) {
+export function normalizeGoal(
+  raw,
+  registry = new Registry(),
+  providerRegistry,
+  {cachedApproval} = /** @type {{cachedApproval?: any}} */ ({}),
+) {
   keys(
     raw,
     [
@@ -852,26 +858,33 @@ export function normalizeGoal(raw, registry = new Registry(), providerRegistry, 
     ...(reviewPolicy ? {reviewPolicy, reviewPolicyHash: digest(reviewPolicy)} : {}),
   };
   if (originBinding) {
-    manifest.projectOriginIdentity = originBinding.original;
-    manifest.projectCheckoutIdentity = originBinding.approved;
+    /** @type {any} */ (manifest).projectOriginIdentity = originBinding.original;
+    /** @type {any} */ (manifest).projectCheckoutIdentity = originBinding.approved;
   }
   if (providerPolicy) {
-    manifest.providerPolicy = providerPolicy;
-    manifest.providerPolicyHash = digest(providerPolicy);
+    /** @type {any} */ (manifest).providerPolicy = providerPolicy;
+    /** @type {any} */ (manifest).providerPolicyHash = digest(providerPolicy);
     if (mode.planner === 'deepseek')
-      manifest.plannerBinding = providerBinding(manifest, providerPolicy.plannerWorkerId);
+      /** @type {any} */ (manifest).plannerBinding = providerBinding(
+        /** @type {any} */ (manifest),
+        providerPolicy.plannerWorkerId,
+      );
   }
   if (routingPolicy) {
-    manifest.routingPolicy = routingPolicy;
-    manifest.routingPolicyHash = digest(routingPolicy);
+    /** @type {any} */ (manifest).routingPolicy = routingPolicy;
+    /** @type {any} */ (manifest).routingPolicyHash = digest(routingPolicy);
   }
   // Optional approved split (R33). Absent stays absent, so earlier hashes hold.
   if (Object.hasOwn(raw, 'plan')) {
-    manifest.plan = normalizePlan(raw.plan, manifest);
+    /** @type {any} */ (manifest).plan = normalizePlan(raw.plan, /** @type {any} */ (manifest));
     // Each piece must pass the same task contract activation will apply.
-    for (const [index, piece] of manifest.plan.pieces.entries()) {
+    for (const [index, piece] of /** @type {any} */ (manifest).plan.pieces.entries()) {
       try {
-        normalizeTask(pieceTask(manifest, piece, 'plan-piece'), manifest, registry);
+        normalizeTask(
+          pieceTask(/** @type {any} */ (manifest), piece, 'plan-piece'),
+          /** @type {any} */ (manifest),
+          registry,
+        );
       } catch (error) {
         const field = `plan.pieces.${index}`;
         throw Object.assign(Error(`${field}: ${error.message}`), {
@@ -899,7 +912,10 @@ export function normalizeTask(
   raw,
   goal,
   registry = new Registry(),
-  {checkRoutingEligibility = true, existingTask} = {},
+  {
+    checkRoutingEligibility = true,
+    existingTask,
+  } = /** @type {{checkRoutingEligibility?: boolean, existingTask?: any}} */ ({}),
 ) {
   keys(
     raw,
