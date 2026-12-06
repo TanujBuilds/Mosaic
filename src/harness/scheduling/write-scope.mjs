@@ -1,3 +1,4 @@
+// @ts-check
 // Write-scope overlap, shared by the capacity scheduler and the approved split
 // (R33). This module imports nothing so the goal contract can use it without an
 // import cycle through the scheduler. Roots compare without case: a Mac disk is

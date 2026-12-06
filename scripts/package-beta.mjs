@@ -1,3 +1,4 @@
+// @ts-check
 import {execFile} from 'node:child_process';
 import {
   chmod,
@@ -217,7 +218,7 @@ async function build(opts) {
       await chmod(target, 0o644);
     }
     const runtime = path.join(payload, 'runtime');
-    await copyRequiredAssets(repo, runtime, {nodeVersion: release.version});
+    await copyRequiredAssets(repo, runtime, {nodeVersion: /** @type {any} */ (release.version)});
     let nativeProof = null;
     if (opts['check-artifact']) {
       const artifact = path.resolve(opts['check-artifact']);
@@ -237,7 +238,13 @@ async function build(opts) {
     }
     // Mosaic's runtime needs no npm packages: its MCP server is in source and
     // the SDK is a development dependency, so no node_modules ship.
-    const unexpected = runtimePackages(JSON.parse(await readFile(path.join(runtime, 'package-lock.json'))));
+    const unexpected = runtimePackages(
+      JSON.parse(
+        /** @type {string} */ (
+          /** @type {unknown} */ (await readFile(path.join(runtime, 'package-lock.json')))
+        ),
+      ),
+    );
     if (unexpected.length) throw Error('Runtime npm dependencies are not packaged: ' + unexpected.join(', '));
     const files = [];
     for (const relative of (await listFiles(payload)).sort()) {

@@ -1,3 +1,4 @@
+// @ts-check
 import {digest} from '../contracts.mjs';
 import {git} from '../../project/process.mjs';
 import {digest as fileDigest, matches, secretPath} from '../../project/contracts.mjs';
@@ -155,6 +156,11 @@ function attachPreviousReview(packet, prior, size) {
   const previous = fitPreviousReview(prior, available);
   return previous ? {...packet, previousReview: previous} : packet;
 }
+/**
+ * @param {any} c
+ * @param {any} task
+ * @param {any} [options]
+ */
 export async function candidateEvidence(
   c,
   task,
@@ -189,7 +195,7 @@ export async function candidateEvidence(
     checks.some(x => x.passed !== true || x.code !== 0 || x.stopped)
   )
     throw Error('Passing protected checks required before review');
-  const {Integration} = await import('../integration.mjs');
+  const {Integration} = /** @type {any} */ (await import('../integration.mjs'));
   const source = await new Integration({c}).candidate(task),
     release = lock ? await source.journal.lock() : async () => {};
   try {

@@ -1,3 +1,4 @@
+// @ts-check
 import {rm} from 'node:fs/promises';
 import {createInterface} from 'node:readline/promises';
 import {isEntry} from '../harness/entry.mjs';

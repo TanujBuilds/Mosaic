@@ -1,3 +1,4 @@
+// @ts-check
 import {lstat, readFile, writeFile, mkdir, rename, unlink, cp, realpath, chmod} from 'node:fs/promises';
 import path from 'node:path';
 import {digest, relativePath, matches, protectedPath, secretPath, Pause, AttemptError} from './contracts.mjs';
@@ -302,6 +303,7 @@ export class Workspace {
     }
     return evidence;
   }
+  /** @param {any} [options] */
   async acceptedDiffs({readPaths} = {}) {
     const scopes = (readPaths ?? this.manifest.permissions.writePaths).map(scope => scope.replace(/\/$/, ''));
     const commits = this.journal.events.filter(event => event.type === 'stage.accepted');

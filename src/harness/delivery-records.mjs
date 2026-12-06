@@ -1,3 +1,4 @@
+// @ts-check
 import {lstatSync, realpathSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {identifier} from './contracts.mjs';
@@ -78,6 +79,11 @@ function deliveryRecords(db) {
   // `where` narrows rows in SQLite before decoding: {field: value} or {field: [values]}.
   // It keeps every row SQLite cannot read the same way as JSON.parse (see
   // candidateRowids), so `matches`, which must check the same fields, still decides.
+  /**
+   * @param {string} kind
+   * @param {Function} matches
+   * @param {any} [options]
+   */
   function* matching(kind, matches, {before, newest = false, positioned = false, where = {}} = {}) {
     // Inline the kind so SQLite can match the partial indexes on records.
     if (!/^[a-z_]+$/u.test(kind)) throw Error('Invalid delivery record kind.');

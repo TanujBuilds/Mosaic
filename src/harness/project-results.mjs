@@ -1,3 +1,4 @@
+// @ts-check
 import {digest} from './contracts.mjs';
 import {observedMembership, projectMembership} from './project-origin.mjs';
 import {lstat, realpath, stat} from 'node:fs/promises';

@@ -1,3 +1,4 @@
+// @ts-check
 import {goalDeliveryResult} from './delivery-records.mjs';
 import {projectPending, projectResults} from './project-results.mjs';
 import {readNativeHandoff} from './native-candidates.mjs';
@@ -85,7 +86,10 @@ const retiredOperationNames = new Set([
 ]);
 
 export class Dispatcher {
-  constructor({c, worker = new Worker({c}), config = {}}) {
+  /**
+   * @param {{c: any, worker?: any, config?: any}} options
+   */
+  constructor({c, worker = new Worker(/** @type {any} */ ({c})), config = {}}) {
     this.c = c;
     this.worker = worker;
     this.goals = new Goals(c);
@@ -120,8 +124,8 @@ export class Dispatcher {
       true,
       (_, key) =>
         c.store.command(key, {op: 'service.stop'}, () => {
-          if (!this.onStop) throw Error('Service controls are unavailable');
-          this.onStop();
+          if (!(/** @type {any} */ (this).onStop)) throw Error('Service controls are unavailable');
+          /** @type {any} */ (this).onStop();
           return {stopping: true};
         }),
     );
@@ -240,7 +244,7 @@ export class Dispatcher {
       },
       [],
       true,
-      (i, k) => prepareAssignment(c, i.manifest, k, {literalPaths: i.literalPaths}),
+      (i, k) => prepareAssignment(c, i.manifest, k, /** @type {any} */ ({literalPaths: i.literalPaths})),
     );
     if (!config.beta)
       add(
@@ -703,22 +707,31 @@ export class Dispatcher {
         ['reason'],
       ],
     ])
-      add(name, description, {taskId: str, ...extra}, ['taskId', ...required], true, (i, k) => {
-        if (
-          config.beta &&
-          name === 'task_integrate' &&
-          !/^[a-f0-9]{64}$/.test(i.expectedIntegrationBinding ?? '')
-        ) {
-          // Let an exact operation from an older release recover under its saved
-          // command. Store.command still verifies the original key and complete input.
-          const saved = c.store.db.prepare('SELECT hash FROM commands WHERE key=?').get(k);
-          if (saved?.hash !== digest({op: 'operation.launch', name, input: i}))
-            throw Error(
-              'Exact owner integration binding is required. Call owner_action_context with goalId and taskId, stop if no eligible candidate is returned, otherwise confirm the returned candidate with the owner and pass candidate.binding as expectedIntegrationBinding.',
-            );
-        }
-        return this.launch(name, i, k, () => this.worker.integration[method](i, `effect-${k}`));
-      });
+      add(
+        name,
+        description,
+        {taskId: str, .../** @type {any} */ (extra)},
+        ['taskId', .../** @type {any} */ (required)],
+        true,
+        (i, k) => {
+          if (
+            config.beta &&
+            name === 'task_integrate' &&
+            !/^[a-f0-9]{64}$/.test(i.expectedIntegrationBinding ?? '')
+          ) {
+            // Let an exact operation from an older release recover under its saved
+            // command. Store.command still verifies the original key and complete input.
+            const saved = c.store.db.prepare('SELECT hash FROM commands WHERE key=?').get(k);
+            if (saved?.hash !== digest({op: 'operation.launch', name, input: i}))
+              throw Error(
+                'Exact owner integration binding is required. Call owner_action_context with goalId and taskId, stop if no eligible candidate is returned, otherwise confirm the returned candidate with the owner and pass candidate.binding as expectedIntegrationBinding.',
+              );
+          }
+          return this.launch(name, i, k, () =>
+            this.worker.integration[/** @type {any} */ (method)](i, `effect-${k}`),
+          );
+        },
+      );
     if (config.beta) {
       // New MCP calls require owner confirmation. The dispatcher also accepts an
       // exact pre-binding command replay, verified against its persisted hash above.
@@ -977,7 +990,7 @@ export class Dispatcher {
     const definition = this.definitions.get(name);
     if (!definition) throw Error('Unknown harness tool');
     validate(definition.inputSchema, input);
-    if (this.quiescing && definition.mutating)
+    if (/** @type {any} */ (this).quiescing && definition.mutating)
       throw Error('Coordinator is shutting down. Reconnect after maintenance.');
     const {idempotencyKey, ...data} = input;
     return definition.fn(data, idempotencyKey);
