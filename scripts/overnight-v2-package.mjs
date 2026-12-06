@@ -1,3 +1,4 @@
+// @ts-check
 // Trusted, local-only preparation. This script never activates a goal or calls a model.
 import path from 'node:path';
 import {mkdir, writeFile} from 'node:fs/promises';
@@ -5,6 +6,7 @@ import {Coordinator} from '../src/harness/coordinator.mjs';
 import {OvernightPreflight} from '../src/harness/overnight-preflight.mjs';
 import {git} from '../src/project/process.mjs';
 import {isEntry} from '../src/harness/entry.mjs';
+/** @param {{repo: string, root: string, submissionId?: string}} options */
 export async function preparePilot({repo, root, submissionId = 'overnight-v2-real-pilot'}) {
   if (
     !path.isAbsolute(repo) ||
@@ -46,7 +48,7 @@ export async function preparePilot({repo, root, submissionId = 'overnight-v2-rea
     'Protected disposable Overnight v2 acceptance fixture',
   );
   const baseCommit = await git(repo, 'rev-parse', 'HEAD'),
-    c = new Coordinator({root});
+    c = new Coordinator(/** @type {any} */ ({root}));
   try {
     const manifest = {
       submissionId,
@@ -89,7 +91,7 @@ export async function preparePilot({repo, root, submissionId = 'overnight-v2-rea
       },
     };
     const goal = c.prepareGoal(manifest, 'overnight-v2-real-pilot-prepare');
-    const preflight = await new OvernightPreflight({c}).run(
+    const preflight = await new OvernightPreflight(/** @type {any} */ ({c})).run(
       {goalId: goal.id, hash: goal.hash},
       'overnight-v2-real-pilot-preflight',
     );

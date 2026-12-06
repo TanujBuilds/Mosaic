@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // Turns docs/ROADMAP.md into a kanban board page (Done / In progress / Next / Later).
 // Usage: npm run roadmap:board [-- <output.html>]   (default: .data/roadmap-board.html)
 import {mkdir, readFile, writeFile} from 'node:fs/promises';

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 import {parseArgs, rejectGitOverrides} from './native-app-feasibility/prerequisites.mjs';
 import {inspectReport} from './native-app-feasibility/report.mjs';
 import {runQualification} from './native-app-feasibility/run.mjs';

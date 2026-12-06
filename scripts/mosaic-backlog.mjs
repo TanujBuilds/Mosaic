@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
 import path from 'node:path';
@@ -47,6 +48,7 @@ async function readInput(file) {
   }
 }
 
+/** @param {any[]} argv */
 async function main([command, ...args]) {
   if (!command || command === '--help' || (args.length === 1 && args[0] === '--help')) {
     process.stdout.write(usage);
@@ -69,9 +71,10 @@ async function main([command, ...args]) {
 
   let input;
   if (command === 'inspect') {
-    if (values.limit !== undefined && !/^[0-9]+$/.test(values.limit)) throw Error('Invalid --limit');
+    if (values.limit !== undefined && !/^[0-9]+$/.test(/** @type {string} */ (values.limit)))
+      throw Error('Invalid --limit');
     input = {
-      goalId: values.goal,
+      goalId: /** @type {string} */ (values.goal),
       ...(values.group === undefined ? {} : {groupId: values.group}),
       ...(values.limit === undefined ? {} : {limit: Number(values.limit)}),
       ...(values.cursor === undefined ? {} : {cursor: values.cursor}),
@@ -82,7 +85,7 @@ async function main([command, ...args]) {
   }
   // Delegate to the established authenticated loopback client. No coordinator is
   // opened by the normal CLI path and no service is started on connection failure.
-  const root = values.root === undefined ? [] : ['--root', path.resolve(values.root)];
+  const root = values.root === undefined ? [] : ['--root', path.resolve(/** @type {string} */ (values.root))];
   await harnessCli(['call', ...root, '--tool', 'backlog_' + command, '--input-json', JSON.stringify(input)]);
 }
 

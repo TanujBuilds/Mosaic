@@ -1,3 +1,4 @@
+// @ts-check
 // Mosaic release version rules, shared by the release script and its tests.
 // Versions are X.Y.Z (a public release) or X.Y.Z-beta.N (a pre-release before
 // it). The installer, the onboarding guide and the install receipts accept only

@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {runComposition} from '../test/fixtures/mosaic-pb13/composition.mjs';

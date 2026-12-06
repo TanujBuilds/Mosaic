@@ -1,3 +1,4 @@
+// @ts-check
 import {command} from '../../src/project/command.mjs';
 import {gitInvocation} from '../../src/project/git.mjs';
 
