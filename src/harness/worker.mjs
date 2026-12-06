@@ -556,7 +556,7 @@ export class Worker {
           current.owner = null;
           current.capacityWait = {
             reasonCode: error.reasonCode,
-            ...(/** @type {any} */ (error).requestKey
+            .../** @type {any} */ ((error).requestKey
               ? {requestKey: /** @type {any} */ (error).requestKey}
               : {}),
           };
@@ -589,7 +589,7 @@ export class Worker {
       .then(action)
       .then(
         result => {
-          if (task || (/** @type {any} */ (result) && !/** @type {any} */ (result).waiting)) {
+          if (task || /** @type {any} */ ((result) && !(/** @type {any} */ (result).waiting))) {
             this.finished.push({result});
             this.notify();
           }
