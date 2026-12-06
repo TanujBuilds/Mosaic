@@ -1,3 +1,4 @@
+// @ts-check
 import {
   normalizeSettings,
   readSettings,
@@ -110,6 +111,10 @@ export async function verifyLaunchAgent(paths, {allowUnrecorded = false} = {}) {
   return !!old;
 }
 
+/**
+ * @param {any} paths
+ * @param {{allowUnrecorded?: boolean, recovering?: boolean, beforeRegisteredStop?: () => any}} [options]
+ */
 export async function stopForMaintenance(
   paths,
   {allowUnrecorded = false, recovering = false, beforeRegisteredStop} = {},
@@ -190,6 +195,10 @@ export function configuredExecutionIdentity(settings) {
   });
 }
 
+/**
+ * @param {any} paths
+ * @param {{kind?: string}} [options]
+ */
 export async function assertSettingsMaintenanceAllowed(paths, {kind} = {}) {
   if (await entry(path.join(paths.configDir, 'install-transaction.json')))
     throw Error('An installation transaction is pending; recover it before changing settings.');
@@ -295,7 +304,7 @@ export async function serveBeta(paths, settings) {
           credentialResolver: async ref => (await validateSettingsCredentials(paths, settings)).entries[ref],
         })
       : undefined;
-  return serve({
+  return /** @type {any} */ (serve)({
     root: paths.state,
     port: 0,
     headless: true,

@@ -1,3 +1,4 @@
+// @ts-check
 // Mosaic asks the person itself before a reviewed change lands. A coding app
 // calling task_integrate is not enough: the bridge asks in every place it can
 // reach (the coding app's own approval form, a Mac pop-up, and `mosaic act` in

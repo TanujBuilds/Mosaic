@@ -1,3 +1,4 @@
+// @ts-check
 import {normalizeSettings, validateSettingsCredentials} from './settings.mjs';
 import {workerEndpoint} from '../harness/worker-profile.mjs';
 import {

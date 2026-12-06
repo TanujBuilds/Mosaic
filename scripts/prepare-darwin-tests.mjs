@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // Provision every input `npm run test:darwin` needs, from public bytes only:
 // the pinned public archive (its check runtime and native manifest), a fresh
 // source build as the update archive, the lockfile-pinned headless shell and

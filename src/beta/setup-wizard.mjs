@@ -1,3 +1,4 @@
+// @ts-check
 import {collectMultiWorkerSetup} from './multi-worker-setup.mjs';
 import {normalizeSettings} from './settings.mjs';
 import {getHost, HOST_IDS} from './hosts/index.mjs';
@@ -5,7 +6,18 @@ import {askWorkerEndpoint, readBearerKey, selectHostedWorkerEndpoint} from './ho
 import {setupSection} from './terminal-setup.mjs';
 import {isLoopbackProvider, workerEndpoint} from '../harness/worker-profile.mjs';
 
+/**
+ * @param {string} value
+ * @returns {boolean}
+ */
 const yes = value => /^y(es)?$/i.test(value);
+/**
+ * @param {string | number} raw
+ * @param {number} min
+ * @param {number} max
+ * @param {string} label
+ * @returns {number}
+ */
 const integer = (raw, min, max, label) => {
   const n = Number(raw);
   if (!/^\d+$/.test(String(raw)) || !Number.isSafeInteger(n) || n < min || n > max)
@@ -13,6 +25,10 @@ const integer = (raw, min, max, label) => {
   return n;
 };
 
+/**
+ * @param {{id: string, displayName?: string, baseUrl: string, model: string, roles?: string[], transport?: string, credentialRef?: string | null}} options
+ * @returns {any}
+ */
 function profile({
   id,
   displayName,
@@ -45,6 +61,16 @@ function profile({
     streaming: false,
   };
 }
+/**
+ * @param {(prompt: string) => Promise<string>} ask
+ * @param {any} output
+ * @param {number} index
+ * @param {string[]} roles
+ * @param {any} existingSettings
+ * @param {Set<string>} reservedRefs
+ * @param {Record<string, string>} pendingKeys
+ * @returns {Promise<{profile: any, secret: string | null}>}
+ */
 async function configureProfile(ask, output, index, roles, existingSettings, reservedRefs, pendingKeys) {
   const id = await ask(`Profile ${index} identifier: `),
     name = await ask('Display name: ');
@@ -113,6 +139,13 @@ async function configureProfile(ask, output, index, roles, existingSettings, res
     secret,
   };
 }
+/**
+ * @param {(prompt: string) => Promise<string>} ask
+ * @param {any} output
+ * @param {string} hostId
+ * @param {{execution: any, nativeCheckRuntime?: any, existingSettings?: any, existingCredentialRefs?: string[]}} options
+ * @returns {Promise<any>}
+ */
 async function advanced(
   ask,
   output,
@@ -144,8 +177,10 @@ async function advanced(
     providers.push(configured.profile);
     if (configured.secret) entries[configured.profile.credentialRef] = configured.secret;
   }
+  /** @type {any} */
   let workerId = providers[0]?.id ?? null,
     plannerWorkerId = workerId,
+    /** @type {any} */
     review = {source: 'host', hostId},
     routing;
   // User-entered identifiers may equal a private key. Never echo them in prompts.
@@ -164,7 +199,7 @@ async function advanced(
     count &&
     yes(await ask('Use a separately configured API reviewer instead of the selected host? [y/N] '))
   ) {
-    const configured = await configureProfile(
+    const configured = await /** @type {any} */ (configureProfile)(
       ask,
       output,
       'reviewer',
@@ -211,6 +246,12 @@ async function advanced(
   };
 }
 
+/**
+ * @param {(prompt: string) => Promise<string>} ask
+ * @param {any} output
+ * @param {{execution?: any, nativeCheckRuntime?: any, existingSettings?: any, existingCredentialRefs?: string[], choose?: any, previousSelection?: any, detectedHosts?: string[], retryEndpoint?: boolean}} [options]
+ * @returns {Promise<any>}
+ */
 export async function collectPortableSetup(
   ask,
   output,
@@ -369,7 +410,12 @@ export async function collectPortableSetup(
   };
 }
 
-/** Call only after validating settings against the private credential store. */
+/**
+ * Call only after validating settings against the private credential store.
+ * @param {any} settings
+ * @param {{manualHost?: any, compact?: boolean}} [options]
+ * @returns {string}
+ */
 export function formatPortableSetupSummary(settings, {manualHost, compact = false} = {}) {
   const host = getHost(settings.host.id),
     workers = settings.providers.filter(p => p.roles.includes('worker'));

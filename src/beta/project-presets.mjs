@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {lstat, realpath, rm} from 'node:fs/promises';
 import {client} from './client.mjs';

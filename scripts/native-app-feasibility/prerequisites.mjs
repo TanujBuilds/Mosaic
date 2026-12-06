@@ -1,3 +1,4 @@
+// @ts-check
 import {lstat, realpath, readFile, access} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
@@ -75,11 +76,15 @@ export async function validateOutput(value, env = process.env) {
   try {
     await lstat(value);
   } catch (e) {
-    if (e.code === 'ENOENT') return value;
+    if (/** @type {any} */ (e).code === 'ENOENT') return value;
     throw e;
   }
   throw Error('Output root already exists; choose a new root');
 }
+/**
+ * @param {string[]} argv
+ * @param {{cwd?: string, timeout?: number, env?: any}} [options]
+ */
 export function command(argv, {cwd = sourceRoot, timeout = 5000, env} = {}) {
   const r = spawnSync(argv[0], argv.slice(1), {
     cwd,
@@ -92,7 +97,7 @@ export function command(argv, {cwd = sourceRoot, timeout = 5000, env} = {}) {
     argv,
     code: r.status,
     signal: r.signal,
-    errorCode: r.error?.code ?? null,
+    errorCode: /** @type {any} */ (r.error)?.code ?? null,
     stdout: (r.stdout ?? '').slice(0, 8192),
     stderr: (r.stderr ?? '').slice(0, 8192),
   };

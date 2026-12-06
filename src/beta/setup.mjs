@@ -1,3 +1,4 @@
+// @ts-check
 import {macGitReady, gitRecovery} from './git-readiness.mjs';
 import {fileURLToPath} from 'node:url';
 import {
@@ -242,6 +243,12 @@ export async function setupComplete(paths) {
 export const readSettings = readPrivateSettings;
 export {previewSettingsMigration, applySettingsMigration, resumeSettingsMigration};
 
+/**
+ * @param {any} input
+ * @param {any} output
+ * @param {any} work
+ * @param {{firstRun?: boolean, enableMenus?: boolean, interruptMessage?: string} | any} [options]
+ */
 export async function askSession(
   input,
   output,
@@ -257,6 +264,7 @@ export async function askSession(
   let waiter,
     closed = false,
     echo = false;
+  /** @type {any} */
   const sink = new Writable({
     write(chunk, _, callback) {
       if (echo) output.write(chunk);
@@ -323,9 +331,9 @@ export async function askSession(
     }
   };
   const choose = menus
-    ? async (...args) => {
+    ? /** @param {...any} args */ async (...args) => {
         queue.length = 0;
-        const answer = await menus.choose(...args);
+        const answer = await /** @type {(...args: any[]) => any} */ (menus.choose)(...args);
         if (interrupted.signal.aborted) throw Error(interruptMessage);
         return answer;
       }
@@ -434,7 +442,7 @@ async function configureWorker(ask, output, previous) {
     yes(await ask('Send one connection-test prompt with no repository data (10 seconds, 32 tokens)? [y/N] '))
   ) {
     try {
-      const result = await discoveryProvider(final, apiKey).complete(
+      const result = await /** @type {any} */ (discoveryProvider(final, apiKey)).complete(
         [{role: 'user', content: 'Reply with the single word OK.'}],
         {
           maxTokens: 32,
@@ -459,6 +467,12 @@ async function inspectSkill(paths) {
   return {directory, info, bytes: await fileBytes(paths.skill, {max: 16384})};
 }
 
+/**
+ * @param {any} paths
+ * @param {any} intent
+ * @param {any} registrations
+ * @param {{recovering?: boolean, lifecycle?: any} | any} [options]
+ */
 async function applySetup(paths, intent, registrations, {recovering = false, lifecycle} = {}) {
   const controls = {verifyLaunchAgent, stopForMaintenance, startLaunchAgent, ...lifecycle};
   await assertSettingsMaintenanceAllowed(paths, {kind: 'setup'});
@@ -538,6 +552,11 @@ async function legacyReady(paths, intent) {
     receipt.settingsHash === fingerprint(intent.settings)
   );
 }
+/**
+ * @param {any} paths
+ * @param {any} intent
+ * @param {{lifecycle?: any} | any} [options]
+ */
 async function finishLegacy(paths, intent, {lifecycle} = {}) {
   const controls = {startLaunchAgent, ...lifecycle};
   await controls.startLaunchAgent(paths, {allowUnrecorded: !intent.hadAgent});
@@ -716,6 +735,11 @@ export async function setup(paths, options = {}) {
   });
 }
 
+/**
+ * @param {any} paths
+ * @param {any} [output]
+ * @param {any} [options]
+ */
 export async function doctor(paths, output = process.stdout, options = {}) {
   const checks = [];
   const check = (name, ok, detail) => checks.push({name, ok, detail});
@@ -963,7 +987,7 @@ export async function doctor(paths, output = process.stdout, options = {}) {
   const connection = settings
     ? await readHostConnection(paths, {includeProject: true, settings}).catch(() => null)
     : null;
-  const readiness = formatHostReadiness(selectedHost, {
+  const readiness = /** @type {(...args: any[]) => any} */ (formatHostReadiness)(selectedHost, {
     configuration: settings ? 'saved' : 'not configured',
     instructions,
     registration,
@@ -983,6 +1007,11 @@ export async function doctor(paths, output = process.stdout, options = {}) {
   return checks.every(item => item.ok);
 }
 
+/**
+ * @param {any} paths
+ * @param {any} [output]
+ * @param {any} [intent]
+ */
 export async function removeCodexBindings(paths, output = process.stdout, intent = null) {
   const settings = await readSettings(paths);
   const portable =
@@ -1042,6 +1071,11 @@ export async function removeCodexBindings(paths, output = process.stdout, intent
 
 // Read-only preparation. Actual host writes require an explicit injected adapter;
 // the legacy interactive setup remains its separately supported Codex path.
+/**
+ * @param {any} paths
+ * @param {any} hostId
+ * @param {{launcher?: any, existing?: any} | any} [options]
+ */
 export function previewHostRegistration(paths, hostId, {launcher = paths.launcher, existing} = {}) {
   return getHost(hostId).previewRegistration({paths, launcher, existing});
 }

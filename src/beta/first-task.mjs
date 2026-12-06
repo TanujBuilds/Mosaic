@@ -1,3 +1,4 @@
+// @ts-check
 import {promptForChecks} from './first-task-checks.mjs';
 import {savedCommit, savedDelivery} from '../harness/owner-inbox.mjs';
 import {macGitReady, gitRecovery} from './git-readiness.mjs';
@@ -70,6 +71,10 @@ const status = value =>
     ? statuses[value]
     : display(value).replaceAll('_', ' ');
 
+/**
+ * @param {string[]} args
+ * @returns {any}
+ */
 function parseArgs(args) {
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) return {action: 'help'};
   if (args.length === 1 && args[0] === '--demo') return {action: 'demo'};
@@ -100,6 +105,12 @@ function parseArgs(args) {
   throw Error(usage.trim());
 }
 
+/**
+ * @param {any} input
+ * @param {any} output
+ * @param {(ask: (prompt: string) => Promise<string>) => Promise<any>} work
+ * @returns {Promise<any>}
+ */
 async function withPrompts(input, output, work) {
   const rl = createInterface({input, output, terminal: !!input.isTTY && !!output.isTTY, historySize: 0});
   rl.once('SIGINT', () => rl.close());
@@ -116,6 +127,10 @@ async function withPrompts(input, output, work) {
   }
 }
 
+/**
+ * @param {string} text
+ * @returns {string[]}
+ */
 function textList(text) {
   const list = text.startsWith('[')
     ? JSON.parse(text)
@@ -128,6 +143,11 @@ function textList(text) {
   return list;
 }
 
+/**
+ * @param {any} output
+ * @param {any[]} checks
+ * @returns {void}
+ */
 function showChecks(output, checks) {
   for (const {id, argv, ...options} of checks) {
     const details = Object.keys(options).length ? `  ${exact(options)}` : '';
@@ -135,6 +155,12 @@ function showChecks(output, checks) {
   }
 }
 
+/**
+ * @param {any} output
+ * @param {any} host
+ * @param {any} connection
+ * @returns {void}
+ */
 function showConnection(output, host, connection) {
   line(output, `Coding app: ${host.displayName} (saved selection)`);
   for (const observation of hostEvidenceLines(host.id, connection)) line(output, observation);
@@ -145,6 +171,12 @@ function showConnection(output, host, connection) {
     );
 }
 
+/**
+ * @param {any} output
+ * @param {any} goal
+ * @param {any} summary
+ * @returns {void}
+ */
 function showDraft(output, goal, summary) {
   const {manifest} = goal;
   const {project} = manifest;
@@ -222,6 +254,12 @@ function showDraft(output, goal, summary) {
   line(output, `Approval hash: ${goal.hash}`);
 }
 
+/**
+ * @param {any} output
+ * @param {any} goal
+ * @param {any} host
+ * @returns {void}
+ */
 function handoff(output, goal, host) {
   const overnight = !!goal.manifest.overnightPolicy;
   const approval = overnight
@@ -255,6 +293,12 @@ function handoff(output, goal, host) {
   );
 }
 
+/**
+ * @param {any} output
+ * @param {(prompt: string) => Promise<string>} ask
+ * @param {{repo: string, settings: any, host: any, invoke: any, readPreset?: any}} context
+ * @returns {Promise<number>}
+ */
 async function guidedTask(output, ask, {repo, settings, host, invoke, readPreset}) {
   const question = async prompt => (await ask(prompt)).trim();
   const policy = settings.schema === 2 ? configuredPolicies(settings).providerPolicy : null;
@@ -382,6 +426,12 @@ async function guidedTask(output, ask, {repo, settings, host, invoke, readPreset
   return 0;
 }
 
+/**
+ * @param {any} output
+ * @param {string} label
+ * @param {any} results
+ * @returns {void}
+ */
 function checkEvidence(output, label, results) {
   const checks = Array.isArray(results) ? results.filter(check => typeof check?.id === 'string') : [];
   if (!checks.length) return line(output, `  ${label}: no saved check results.`);
@@ -391,6 +441,13 @@ function checkEvidence(output, label, results) {
   );
 }
 
+/**
+ * @param {any} output
+ * @param {any} goal
+ * @param {any[]} tasks
+ * @param {Map<any, any>} [integrationOperations]
+ * @returns {void}
+ */
 function showResult(output, goal, tasks, integrationOperations = new Map()) {
   line(output, `Goal: ${display(goal.manifest.objective)}`);
   line(output, `Goal ID: ${goal.id} · ${status(goal.status)}`);
@@ -443,6 +500,13 @@ function showResult(output, goal, tasks, integrationOperations = new Map()) {
   }
 }
 
+/**
+ * @param {any} output
+ * @param {string} parent
+ * @param {string} run
+ * @param {string} goalId
+ * @returns {Promise<void>}
+ */
 async function demoResult(output, parent, run, goalId) {
   const root = path.join(parent, demoPrefix + run);
   for (const dir of [root, path.join(root, 'state')]) {
@@ -458,6 +522,12 @@ async function demoResult(output, parent, run, goalId) {
   if (!snapshot.coverage.complete) line(output, 'Some saved demo evidence was unavailable.');
 }
 
+/**
+ * @param {any} output
+ * @param {string} parent
+ * @param {() => Promise<boolean>} [gitReady]
+ * @returns {Promise<void>}
+ */
 async function runDemo(output, parent, gitReady = macGitReady) {
   if ((await gitReady()) === false) throw Error(gitRecovery);
   const root = await mkdtemp(path.join(parent, demoPrefix));
@@ -487,6 +557,12 @@ async function runDemo(output, parent, gitReady = macGitReady) {
   line(output, `\nReopen saved demo: mosaic first-task result --goal ${goalId} --demo-run ${run}`);
 }
 
+/**
+ * @param {any} paths
+ * @param {string[]} [args]
+ * @param {any} [options]
+ * @returns {Promise<number>}
+ */
 export async function runFirstTask(paths, args = [], options = {}) {
   const {action, repo: explicitRepo, goalId, demoRun, beforeTaskId} = parseArgs(args);
   const {

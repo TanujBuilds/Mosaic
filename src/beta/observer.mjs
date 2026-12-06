@@ -1,3 +1,4 @@
+// @ts-check
 import {emitKeypressEvents} from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
 import {stripVTControlCharacters} from 'node:util';
@@ -361,6 +362,10 @@ function eventText(event) {
 
 // One line per worker plus the shared slot count. Returns [] when nothing is
 // configured or active so callers can drop the section entirely.
+/**
+ * @param {any} team
+ * @returns {any}
+ */
 function teamRows(team) {
   const workers = (team?.workers ?? []).filter(w => w.limit !== null || w.activeCount > 0);
   if (!workers.length) return [];

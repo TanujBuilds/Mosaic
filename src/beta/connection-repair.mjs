@@ -1,3 +1,4 @@
+// @ts-check
 import {randomUUID} from 'node:crypto';
 import {canonical, digest} from '../harness/contracts.mjs';
 import {ProviderRegistry} from '../harness/providers/registry.mjs';
@@ -355,10 +356,17 @@ async function validatedCredentials(paths, settings) {
   return credentials;
 }
 
+/**
+ * @param {any} paths
+ * @param {any} settings
+ * @param {any} pending
+ * @param {any} options
+ */
 async function runRepairMenu(paths, settings, pending, options) {
   const credentials = await validatedCredentials(paths, settings).catch(() => null);
   const workers = await diagnose(paths, settings, credentials, pending, options);
   if (!settings) return true;
+  /** @type {any[]} */
   const actions = [
     {label: 'Return without changes'},
     {label: 'Review coding app connection', args: ['--host']},
@@ -396,6 +404,11 @@ async function runRepairMenu(paths, settings, pending, options) {
     : askSession(input, output, work, {enableMenus: true, interruptMessage: interruption});
 }
 
+/**
+ * @param {any} paths
+ * @param {any[]} [args]
+ * @param {any} options
+ */
 export async function runConnectionRepair(paths, args = [], options = {}) {
   const selection = parseArgs(args);
   const io = {

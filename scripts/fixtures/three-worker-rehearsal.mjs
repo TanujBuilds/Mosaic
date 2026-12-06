@@ -1,3 +1,4 @@
+// @ts-check
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {readFile, mkdir, open} from 'node:fs/promises';
@@ -99,7 +100,7 @@ async function mainScenario(root, runtime) {
     for (const [index, ep] of eps.entries()) {
       ep.state.hold = release;
       ep.state.onPost = () => {
-        if (++arrivals === 3) both.resolve();
+        if (++arrivals === 3) /** @type {any} */ (both.resolve)();
       };
       ep.state.reply = input => {
         const p = parts[index];
@@ -132,7 +133,7 @@ async function mainScenario(root, runtime) {
       path.join(root, 'state'),
       eps.map(ep => ep.profile),
       runtime,
-      {project: specification},
+      /** @type {any} */ ({project: specification}),
     );
     const tasks = [];
     for (const p of parts)
@@ -160,7 +161,7 @@ async function mainScenario(root, runtime) {
       assert.equal(clock.active, 3);
       assert.equal(new Set(held.tasks.map(t => f.c.getTask(t.id).owner)).size, 3);
     } finally {
-      release.resolve();
+      /** @type {any} */ (release.resolve)();
     }
     await pending;
     await f.until(

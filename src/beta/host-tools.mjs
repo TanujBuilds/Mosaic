@@ -1,3 +1,4 @@
+// @ts-check
 // The coding app receives this tool list in every Mosaic chat, so its size is
 // paid on each turn. The coordinator keeps every tool for its own clients (the
 // observer, dashboard and terminal call it directly, not through this list).
@@ -30,6 +31,10 @@ const compactManifest = {
 };
 const compactSchemas = new Set(['goal_prepare', 'goal_revision_prepare']);
 
+/**
+ * @param {any} tool
+ * @returns {any}
+ */
 function compact(tool) {
   if (!compactSchemas.has(tool.name) || !tool.inputSchema?.properties?.manifest) return tool;
   return {
@@ -41,6 +46,10 @@ function compact(tool) {
   };
 }
 
+/**
+ * @param {any[]} all
+ * @returns {any[]}
+ */
 export function hostTools(all) {
   return all.filter(tool => !hostHiddenTools.has(tool.name)).map(compact);
 }
