@@ -1,3 +1,4 @@
+// @ts-check
 import {executionHolds} from './execution-ownership.mjs';
 import {finalizedTaskReceipt, hasPendingReview, reviewedNativeRejection} from './retired-native.mjs';
 import {assertCapacityConfiguration} from './scheduling/capacity.mjs';
@@ -158,9 +159,14 @@ export class Goals {
         throw Error(
           'Overnight v2 stage graph changes require a separately validated plan; preserve original IDs and spending',
         );
-      const spec = normalizeTask(input.spec ?? t.spec, taskRoutingManifest(this.c, g, t), this.c.registry, {
-        existingTask: t,
-      });
+      const spec = normalizeTask(
+        input.spec ?? t.spec,
+        taskRoutingManifest(this.c, g, t),
+        this.c.registry,
+        /** @type {any} */ ({
+          existingTask: t,
+        }),
+      );
       if (spec.submissionId !== t.spec.submissionId || spec.kind !== t.spec.kind)
         throw Error('Task identity/kind cannot change');
       if (t.workerProfile && digest(t.workerProfile) !== digest(g.manifest.workerProfile ?? null))

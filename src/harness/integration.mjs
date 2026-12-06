@@ -1,3 +1,4 @@
+// @ts-check
 import {predecessorRequestHeld, snapshotTasksOf} from './retired-native.mjs';
 import {integrationBinding} from './owner-inbox.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
@@ -565,6 +566,10 @@ export class Integration {
       throw Error('Goal approval or project version changed during integration preparation');
     return current;
   }
+  /**
+   * @param {string} goalId
+   * @param {{native?: boolean, journal?: any, validatePrior?: any, repairPin?: any, beforeRecovery?: any}} [options]
+   */
   async goalWorkspace(
     goalId,
     {native = false, journal: lockedJournal, validatePrior, repairPin, beforeRecovery} = {},
@@ -648,6 +653,10 @@ export class Integration {
       context: {...context, ...this.executionContext.getStore(), c: this.c},
     });
   }
+  /**
+   * @param {string} goalId
+   * @param {{native?: boolean, refuseLegacy?: boolean, integrationTaskId?: any, repairPin?: any, beforeRecovery?: any, wait?: boolean}} [options]
+   */
   async lockedGoal(
     goalId,
     {
@@ -678,7 +687,7 @@ export class Integration {
     this.repositoryTurns.set(repository, turn.promise);
     const endTurn = () => {
       if (this.repositoryTurns.get(repository) === turn.promise) this.repositoryTurns.delete(repository);
-      turn.resolve();
+      /** @type {any} */ (turn).resolve();
     };
     // Lock order is canonical repository then integration journal. Journal's
     // random token is the lock generation; only verified ESRCH permits recovery.
@@ -1718,7 +1727,7 @@ export class Integration {
             input.layout === 'candidate_v1'
               ? await this.candidate(native)
               : await this.lockedGoal(g.id, {native: true}),
-          unlock = target.release ?? (await target.journal.lock());
+          unlock = /** @type {any} */ (target).release ?? (await target.journal.lock());
         try {
           await this.applyChanges(
             target.workspace,
