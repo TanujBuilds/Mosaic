@@ -17,6 +17,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
+import {assignmentManifestSchema} from '../src/harness/assignment-intake.mjs';
 import {coordinator} from './fixtures/mosaic-assignment/coordinator.mjs';
 import {
   assignment,
@@ -27,6 +28,15 @@ import {
 } from './fixtures/mosaic-assignment/repository.mjs';
 
 const execFileAsync = promisify(execFile);
+
+test('assignment_prepare guidance describes optional split width and its rationale', () => {
+  assert.match(assignmentManifestSchema.description, /width is optional \(1–4\)/u);
+  assert.match(
+    assignmentManifestSchema.description,
+    /Briefly explain a proposed width in the owner-facing summary/u,
+  );
+  assert.match(assignmentManifestSchema.description, /keep its rationale out of the plan object/u);
+});
 
 test('assignment_prepare returns grouped prerequisites over authenticated CLI transport', async t => {
   const service = await coordinator(t);
