@@ -1,3 +1,4 @@
+// @ts-check
 import {lstat, readFile, readdir, mkdir, cp, mkdtemp, realpath, rm, writeFile, chmod} from 'node:fs/promises';
 import {createReadStream, createWriteStream} from 'node:fs';
 import {Readable} from 'node:stream';
@@ -79,6 +80,10 @@ export async function copyCheckArtifact(source, destination) {
   await chmod(destination, 0o700);
   return identity;
 }
+/**
+ * @param {string} source
+ * @param {{nodeVersion?: string, coordinatorSha256?: string, licenseSha256?: string}} [opts]
+ */
 export async function probeCheckArtifact(source, {nodeVersion, coordinatorSha256, licenseSha256} = {}) {
   // Actual OS execution always occurs in an owned canonical temporary directory,
   // even when the output archive is being assembled under a checkout's .data/.
@@ -131,7 +136,9 @@ export async function probeCheckArtifact(source, {nodeVersion, coordinatorSha256
             await save({status: 'prepared', event});
           },
           authorizeGo() {
-            const state = JSON.parse(readFileSync(stateFile));
+            const state = /** @type {any} */ (
+              JSON.parse(/** @type {string} */ (/** @type {unknown} */ (readFileSync(stateFile))))
+            );
             if (state.status !== 'prepared' || state.binding.bindingHash !== binding.bindingHash)
               throw Error('Developer preflight ownership changed');
           },
@@ -145,12 +152,15 @@ export async function probeCheckArtifact(source, {nodeVersion, coordinatorSha256
         };
       },
     };
-    const runner = new CheckRunner(workspace, {
-      backend: 'darwin-seatbelt',
-      backendRevision: 2,
-      backendFactory: nativeBackendFactory,
-      backendOptions: {nativeCheckRuntime, ownership},
-    });
+    const runner = new CheckRunner(
+      workspace,
+      /** @type {any} */ ({
+        backend: 'darwin-seatbelt',
+        backendRevision: 2,
+        backendFactory: nativeBackendFactory,
+        backendOptions: {nativeCheckRuntime, ownership},
+      }),
+    );
     const versionProbe = await runner.execute([runner.probeExecutable, '--version'], 5000);
     if (
       versionProbe.code !== 0 ||

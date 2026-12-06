@@ -1,3 +1,4 @@
+// @ts-check
 import {
   assertInferenceCapacity,
   inferenceWait,
@@ -34,11 +35,20 @@ const filenameReviewExamples = [
   'Exercise each as a structured finding and with a valid location appended. Replay the normalized result and group each distinct failing form in the first verdict.',
 ].join(' ');
 
+/**
+ * @param {string} reasonCode
+ * @param {string} message
+ */
 function apiError(reasonCode, message) {
-  const error = Error(message);
+  const error = /** @type {any} */ (Error(message));
   error.reviewReasonCode = reasonCode;
   return error;
 }
+/**
+ * @param {any} policy
+ * @param {any} evidence
+ * @param {any} deletedPaths
+ */
 function reviewDisclosure(policy, evidence, deletedPaths) {
   const recipient =
     policy.source === 'host'
@@ -61,6 +71,11 @@ function reviewDisclosure(policy, evidence, deletedPaths) {
     includesTaskSummary: Object.hasOwn(evidence, 'summary'),
   };
 }
+/**
+ * @param {any} c
+ * @param {string} key
+ * @param {any} input
+ */
 const commandReplay = (c, key, input) => {
   identifier(key, 'idempotencyKey');
   const saved = c.store.savedCommand(key);
@@ -68,6 +83,11 @@ const commandReplay = (c, key, input) => {
   if (saved.hash !== digest(input)) throw Error('Idempotency key conflict');
   return {result: saved.result};
 };
+/**
+ * @param {any} c
+ * @param {any} t
+ * @param {{allowReviewed?: boolean}} [opts]
+ */
 function policyFor(c, t, {allowReviewed = false} = {}) {
   const g = c.store.get('goal', t.goalId);
   c.liveGoal(g);
@@ -88,11 +108,16 @@ function policyFor(c, t, {allowReviewed = false} = {}) {
 export class ReviewService {
   #runs = new Map();
   #fileReads = new Map();
+  /** @param {{c?: any, providers?: any, hostRegistry?: any}} [options] */
   constructor({c, providers, hostRegistry} = {}) {
     this.c = c;
     this.providers = providers ?? c.providerRegistry;
     this.hostRegistry = hostRegistry ?? null;
   }
+  /**
+   * @param {string} taskId
+   * @param {any} [options]
+   */
   async context(taskId, options = {}) {
     const t = this.c.getTask(taskId),
       {g, policy} = policyFor(this.c, t, {allowReviewed: true});
@@ -122,7 +147,7 @@ export class ReviewService {
     const {lookupTicket, ...readOptions} = options;
     if (lookupTicket)
       readOptions.verifyLookup = identity => assertBinding(currentBinding(identity), lookupTicket().binding);
-    const candidate = await candidateEvidence(this.c, t, readOptions),
+    const candidate = /** @type {any} */ (await candidateEvidence(this.c, t, readOptions)),
       binding = currentBinding(candidate);
     return {
       t,
@@ -130,9 +155,16 @@ export class ReviewService {
       policy,
       binding,
       candidate,
-      disclosure: reviewDisclosure(policy, candidate.evidence, candidate.deletedPaths),
+      disclosure: reviewDisclosure(
+        policy,
+        /** @type {any} */ (candidate.evidence),
+        /** @type {any} */ (candidate.deletedPaths),
+      ),
     };
   }
+  /**
+   * @param {{goalId?: string, cursor?: string, limit?: number}} [opts]
+   */
   async inbox({goalId, cursor, limit = 20} = {}) {
     if (goalId !== undefined) identifier(goalId, 'goalId');
     integer(limit, 'review inbox limit', 1, 20);
@@ -698,7 +730,7 @@ export class ReviewService {
     let result;
     try {
       if (combined.aborted) {
-        const error = Error('Cancelled before dispatch');
+        const error = /** @type {any} */ (Error('Cancelled before dispatch'));
         error.requestOutcome = 'not_dispatched';
         throw error;
       }
