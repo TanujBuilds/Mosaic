@@ -34,9 +34,6 @@ try {
     await fs.mkdir(path.join(source, 'ui/tests'));
     await fs.mkdir(path.join(source, 'observation/fixtures'), {recursive: true});
     await fs.mkdir(path.join(source, 'connections/tests'), {recursive: true});
-    const overlay = path.join(temp,'fixture/src/beta/portable-setup.mjs');
-    await fs.mkdir(path.dirname(overlay),{recursive:true});
-    await fs.writeFile(overlay,'export const fixtureOverlay = true;\n');
     const fixtureFiles = {'core.mjs':'export {};','bridge.mjs':'export {};', 'board.mjs':'export {};', 'observation/status.mjs':'export {};',
         'connections/index.mjs':'export {};', 'ui/index.html':'<!doctype html>',
         'ui/app.js':'void 0;', 'ui/styles.css':'body{}', 'ui/tests/secret.js':'x',
@@ -90,13 +87,12 @@ try {
         assert.equal((await fs.stat(file)).mode,parseInt(entry.mode,8),name);
         assert.equal(await sha(file),entry.sha256,name);
     }
-    assert.equal(await sha(overlay),await sha(path.join(resources,'runtime/src/beta/portable-setup.mjs')));
     const paths = await fs.readdir(path.join(resources,'runtime/desktop/macos'), {recursive:true});
     assert.deepEqual(paths.filter(x => /private|disallowed|fixtures|tests/.test(x)), []);
     assert.ok(paths.includes('connections/index.mjs'));
     assert.ok(!paths.includes('connections/service.mjs'));
     assert.deepEqual((await fs.readdir(path.join(resources, 'ui'))).sort(), ['app.js','assets','index.html','styles.css']);
-    console.log('Verified pinned runtime, mounted desktop app, local release receipt, public promotion rejection, payload inventory and shared setup overlay.');
+    console.log('Verified pinned runtime, mounted desktop app, local release receipt, public promotion rejection, payload inventory and the unmodified shared runtime.');
 } finally {
     // If detach fails, leave the mountpoint for inspection; never recursively remove a live mount.
     if (mounted) await run('/usr/bin/hdiutil', ['detach', mount]);

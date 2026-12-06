@@ -5,11 +5,11 @@ import {parseArgs} from 'node:util';
 import {appName, bundleId, diskName, notarize, product, receiptName, releaseTag, run, sha256,
     signingIdentity, staple, verifyApp, verifyImage, verifyRelease, version} from './native/release.mjs';
 
-const release = '0.1.0-beta.240';
+const release = '0.1.0-beta.297';
 // Same pinned upstream tarball as install.sh. Never execute code from an
 // archive until an independent trusted digest has matched the private copy.
-const archiveDigest = 'f1775387bd7d1935d7712613255c68642164a1d910c72fa7c98e13c54861c1dd';
-const manifestDigest = '915d045c5ec3db55f7bba390b7e5e35b5d3a326da534c8ac506ef82677d39aa4';
+const archiveDigest = 'dbf49183b2d1da75ca7defbb10b532031fd4cb758aa20872e187eb7307ba5f62';
+const manifestDigest = 'e611b5a5494e988a9df5fd5bb7691a30ae3df571c55596270e0f1b0f2e0d7f65';
 const uiAssets = ['index.html', 'app.js', 'styles.css', 'assets/mosaic.svg'];
 async function verifyPayload(root, manifest, selected = manifest.files) {
     for (let index = 0; index < selected.length; index += 24) {
@@ -115,9 +115,6 @@ async function build(sourceRoot, archive, output, signer) {
         for (const file of ['bridge.mjs', 'board.mjs', 'core.mjs']) await fileCopy(path.join(source,file),path.join(modules,file));
         for (const group of ['observation','connections']) await copyModules(path.join(source,group),path.join(modules,group));
         await fs.access(path.join(modules,'connections/index.mjs'));
-        const setup = 'src/beta/portable-setup.mjs';
-        await fs.unlink(path.join(resources,'runtime',setup));
-        await fileCopy(path.join(sourceRoot,setup),path.join(resources,'runtime',setup));
         for (const file of uiAssets) await fileCopy(path.join(source, 'ui', file), path.join(resources, 'ui', file));
 
         const xcrun = (...args) => run('/usr/bin/xcrun', args);

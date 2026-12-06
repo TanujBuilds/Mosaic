@@ -10,13 +10,13 @@ import {install, installedLauncher, verifyVersion} from '../../src/beta/install.
 import {readBundledNativeCheckRuntime} from '../../src/beta/package-contract.mjs';
 
 const run = promisify(execFile);
-export const version = '0.1.0-beta.240';
+export const version = '0.1.0-beta.297';
 const stem = 'mosaic-beta-' + version + '-darwin-arm64';
 const url = 'https://github.com/TanujBuilds/Mosaic/releases/download/v' + version + '/' + stem + '.tar.gz';
-const archiveBytes = 86319202;
-const archiveHash = 'f1775387bd7d1935d7712613255c68642164a1d910c72fa7c98e13c54861c1dd';
-const manifestHash = '915d045c5ec3db55f7bba390b7e5e35b5d3a326da534c8ac506ef82677d39aa4';
-const contentHash = '13f628aa7beccd1c1fc337971a7a0ce17e083159128db9fe9518ff6719e91360';
+const archiveBytes = 86385439;
+const archiveHash = 'dbf49183b2d1da75ca7defbb10b532031fd4cb758aa20872e187eb7307ba5f62';
+const manifestHash = 'e611b5a5494e988a9df5fd5bb7691a30ae3df571c55596270e0f1b0f2e0d7f65';
+const contentHash = 'f737986bc4f086bd99b356dfee993c17e3398a76c994b9573545663e4e81c006';
 const thisFile = fileURLToPath(import.meta.url);
 
 async function verifyManifest(directory) {
