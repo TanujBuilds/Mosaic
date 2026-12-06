@@ -556,8 +556,9 @@ export class Worker {
           current.owner = null;
           current.capacityWait = {
             reasonCode: error.reasonCode,
-            .../** @type {any} */ ((error).requestKey
-              ? {requestKey: /** @type {any} */ (error).requestKey}
+            // prettier-ignore
+            ...((/** @type {any} */ (error)).requestKey
+              ? {requestKey: (/** @type {any} */ (error)).requestKey}
               : {}),
           };
           this.c.store.put('task', current);
@@ -589,7 +590,8 @@ export class Worker {
       .then(action)
       .then(
         result => {
-          if (task || /** @type {any} */ ((result) && !(/** @type {any} */ (result).waiting))) {
+          // prettier-ignore
+          if (task || ((/** @type {any} */ (result)) && !(/** @type {any} */ (result)).waiting)) {
             this.finished.push({result});
             this.notify();
           }
