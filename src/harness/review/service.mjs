@@ -16,7 +16,7 @@ import {
   bindingFields,
   reviewerIdentity,
 } from './contracts.mjs';
-import {candidateEvidence, reviewRubric, savedCandidateIdentity} from './evidence.mjs';
+import {candidateEvidence, combinedGoalEvidence, reviewRubric, savedCandidateIdentity} from './evidence.mjs';
 import {integrationBinding} from '../owner-inbox.mjs';
 
 const codexCodingReviewInstructions = [
@@ -34,6 +34,22 @@ const filenameReviewExamples = [
   'Try a digit-leading mixed component, a whole numeric interior component followed by literal text, and repeated numeric components before literal text.',
   'Exercise each as a structured finding and with a valid location appended. Replay the normalized result and group each distinct failing form in the first verdict.',
 ].join(' ');
+const combinedBindingFields = [
+  'goalId',
+  'goalVersion',
+  'goalHash',
+  'candidateHash',
+  'checksHash',
+  'rubricHash',
+  'reviewPolicyHash',
+  'generation',
+  'expiresAt',
+];
+const combinedRequired = goal => !!goal.manifest.reviewPolicy && !!goal.manifest.plan;
+const assertCombinedInput = (input, expected) => {
+  for (const field of combinedBindingFields)
+    if (input[field] !== expected[field]) throw Error('Stale combined review binding: ' + field);
+};
 
 /**
  * @param {string} reasonCode
@@ -162,6 +178,37 @@ export class ReviewService {
       ),
     };
   }
+  async combinedContext(goalId, options = {}) {
+    const g = this.c.store.get('goal', goalId);
+    this.c.liveGoal(g);
+    if (!combinedRequired(g)) throw Error('Goal has no approved combined review');
+    const {Integration} = /** @type {any} */ (await import('../integration.mjs'));
+    await new Integration({c: this.c}).assertCombinedReviewTarget(goalId);
+    const policy = normalizeReviewPolicy(g.manifest.reviewPolicy);
+    assertReviewMode(g.manifest.mode, policy);
+    if (digest(policy) !== g.manifest.reviewPolicyHash) throw Error('Approved review policy hash changed');
+    if (policy.source === 'host' && this.c.selectedHost !== policy.hostId)
+      throw Error('Selected host differs from approved reviewer host');
+    const evidence = await combinedGoalEvidence(this.c, g, options);
+    const binding = {
+      goalId: g.id,
+      goalVersion: g.version,
+      goalHash: g.hash,
+      candidateHash: evidence.candidateHash,
+      checksHash: evidence.checksHash,
+      rubricHash: digest({acceptance: g.manifest.acceptance, checks: g.manifest.project.checks}),
+      reviewPolicyHash: g.manifest.reviewPolicyHash,
+      generation: 1,
+      expiresAt: Math.min(g.deadline, Number.MAX_SAFE_INTEGER),
+    };
+    return {
+      g,
+      policy,
+      binding,
+      candidate: evidence,
+      disclosure: reviewDisclosure(policy, evidence.evidence, evidence.deletedPaths),
+    };
+  }
   /**
    * @param {{goalId?: string, cursor?: string, limit?: number}} [opts]
    */
@@ -201,6 +248,46 @@ export class ReviewService {
         items.push({taskId: task.id, status: 'unavailable', reason: String(error.message).slice(0, 500)});
       }
     }
+    if (items.length < limit) {
+      const goals = (goalId ? [this.c.store.get('goal', goalId)] : this.c.store.all('goal'))
+        .filter(
+          goal => goal.combined && combinedRequired(goal) && !['completed', 'partial'].includes(goal.status),
+        )
+        .sort((a, b) => a.createdAt - b.createdAt);
+      for (const goal of goals) {
+        try {
+          if (this.assertCombinedAccepted(goal)) continue;
+          const context = await this.combinedContext(goal.id, {includeFiles: false});
+          const ticket = this.c.store
+            .all('review_ticket')
+            .findLast(row => row.goalId === goal.id && row.subject === 'goal-combined');
+          const ticketStale =
+            ticket?.status === 'reserved' && digest(ticket.binding) !== digest(context.binding);
+          items.push({
+            subject: 'goal-combined',
+            goalId: goal.id,
+            pieceKeys: goal.combined.pieceKeys,
+            binding: context.binding,
+            disclosure: context.disclosure,
+            reviewer: reviewerIdentity(context.policy),
+            delivery: context.policy.source === 'host' ? 'pull' : 'api',
+            waitingForHost: context.policy.source === 'host',
+            ticketId: ticket?.status === 'reserved' && !ticketStale ? ticket.id : null,
+            ...(ticket?.status === 'stale' || ticketStale
+              ? {status: 'stale', staleTicketId: ticket.id, reason: ticket.reasonCode ?? 'binding_superseded'}
+              : {}),
+          });
+        } catch (error) {
+          items.push({
+            subject: 'goal-combined',
+            goalId: goal.id,
+            status: 'unavailable',
+            reason: String(error.message).slice(0, 500),
+          });
+        }
+        if (items.length >= limit) break;
+      }
+    }
     return {items, cursor: tasks.some(t => t.sequence > scanned) ? String(scanned) : null};
   }
   budget(goal) {
@@ -219,6 +306,7 @@ export class ReviewService {
     return {limit, spent, remaining: Math.max(0, limit - spent)};
   }
   async reserve(input, key) {
+    if (input.subject === 'goal-combined') return this.reserveCombined(input, key);
     keys(input, [...bindingFields, 'evidenceView'], 'review reservation');
     if (input.evidenceView !== undefined && input.evidenceView !== 'adaptive')
       throw Error('Unknown review evidence view');
@@ -236,6 +324,80 @@ export class ReviewService {
     hostOnly(context.policy.source);
     assertBinding(input, context.binding);
     return this.#reserveContext(input, key, context);
+  }
+  async reserveCombined(input, key) {
+    const {subject, evidenceView, ...bindingInput} = input,
+      goalId = input.goalId;
+    if (subject !== 'goal-combined') throw Error('Unknown review subject');
+    if (evidenceView !== undefined && evidenceView !== 'adaptive')
+      throw Error('Unknown review evidence view');
+    const command = {
+        op: 'review.reserve.combined',
+        subject,
+        goalId,
+        ...bindingInput,
+        ...(evidenceView ? {evidenceView} : {}),
+      },
+      old = commandReplay(this.c, key, command);
+    if (old) return old.result;
+    const context = await this.combinedContext(goalId, {evidenceView});
+    assertCombinedInput(bindingInput, context.binding);
+    if (context.policy.source === 'api')
+      throw Error('API combined review is not yet available through this host reservation surface');
+    return this.c.store.command(key, command, () => {
+      const current = this.c.store.get('goal', goalId),
+        ticket0 = this.c.store
+          .all('review_ticket')
+          .find(
+            ticket =>
+              ticket.goalId === goalId && ticket.subject === 'goal-combined' && ticket.status === 'reserved',
+          );
+      if (
+        current.hash !== context.g.hash ||
+        current.version !== context.g.version ||
+        digest(current.combined) !== digest(context.g.combined)
+      )
+        throw Error('Combined review target changed before reservation');
+      if (ticket0) {
+        if (digest(ticket0.binding) === digest(context.binding)) return ticket0.reservation;
+        ticket0.status = 'stale';
+        ticket0.reasonCode = 'binding_superseded';
+        ticket0.staleAt = this.c.now();
+        this.c.store.put('review_ticket', ticket0);
+      }
+      if (this.budget(current).remaining <= 0) throw Error('Original review budget exhausted');
+      const ticket = {
+        id: randomUUID(),
+        subject: 'goal-combined',
+        goalId,
+        binding: context.binding,
+        reviewer: reviewerIdentity(context.policy),
+        requestId: randomUUID(),
+        status: 'reserved',
+        createdAt: this.c.now(),
+        expiresAt: context.binding.expiresAt,
+        verdictHash: null,
+        result: null,
+      };
+      const reservation = {
+        ticketId: ticket.id,
+        subject,
+        goalId,
+        binding: ticket.binding,
+        disclosure: context.disclosure,
+        evidence: context.candidate.evidence,
+        reviewer: ticket.reviewer,
+        expiresAt: ticket.expiresAt,
+      };
+      ticket.reservation = reservation;
+      this.c.store.put('review_ticket', ticket);
+      this.c.emit('review.reserved', goalId, null, {
+        ticketId: ticket.id,
+        source: context.policy.source,
+        subject,
+      });
+      return reservation;
+    });
   }
   #reserveContext(input, key, context) {
     const command = {op: 'review.reserve', ...input},
@@ -323,6 +485,23 @@ export class ReviewService {
       return ticket;
     };
     const ticket = activeTicket();
+    if (ticket.subject === 'goal-combined') {
+      const context = await this.combinedContext(ticket.goalId, {
+        includeFiles: false,
+        lookupPaths: new Set([path]),
+        verifyLookup: identity => {
+          if (
+            identity.candidateHash !== ticket.binding.candidateHash ||
+            identity.checksHash !== ticket.binding.checksHash
+          )
+            throw Error('Stale combined review binding');
+        },
+      });
+      assertCombinedInput(context.binding, ticket.binding);
+      const file = context.candidate.evidence.files.find(item => item.path === path);
+      if (!file) throw Error('File is absent from the checked combined review snapshot');
+      return {ticketId, candidateHash: ticket.binding.candidateHash, file};
+    }
     let batch = this.#fileReads.get(ticketId);
     if (!batch || batch.started) {
       // Same-turn calls share one snapshot. Late arrivals queue behind its lock.
@@ -353,8 +532,9 @@ export class ReviewService {
     return {ticketId, candidateHash: ticket.binding.candidateHash, file};
   }
   async submit(input, key) {
-    keys(input, ['ticketId', 'verdict', ...bindingFields], 'review submission');
     const ticket = this.c.store.get('review_ticket', input.ticketId);
+    if (ticket.subject === 'goal-combined') return this.submitCombined(input, key, ticket);
+    keys(input, ['ticketId', 'verdict', ...bindingFields], 'review submission');
     if (ticket.reviewer.source === 'api')
       throw Error('API review verdict requires its persisted provider response');
     // The receipt already contains structured findings. Parsing a saved path
@@ -364,6 +544,127 @@ export class ReviewService {
         ? ticket.verdict
         : normalizeVerdict(input.verdict, this.c.getTask(ticket.taskId).spec.permissions);
     return this.#recordVerdict(input, key, ticket, verdict);
+  }
+  async submitCombined(input, key, ticket = this.c.store.get('review_ticket', input.ticketId)) {
+    const {subject, ...rest} = input;
+    if (subject !== 'goal-combined') throw Error('Combined review subject is required');
+    const command = {op: 'review.submit.combined', ...input};
+    const old = commandReplay(this.c, key, command);
+    if (old) return old.result;
+    const verdict =
+      ticket.status === 'completed' && isDeepStrictEqual(rest.verdict, ticket.verdict)
+        ? ticket.verdict
+        : normalizeVerdict(rest.verdict, {
+            readPaths: this.c.store.get('goal', ticket.goalId).manifest.project.readPaths,
+            writePaths: this.c.store.get('goal', ticket.goalId).manifest.project.writePaths,
+          });
+    const verdictHash = digest(verdict);
+    assertCombinedInput(rest, ticket.binding);
+    if (ticket.status === 'completed') {
+      if (ticket.verdictHash !== verdictHash) throw Error('Conflicting combined review replay');
+      return ticket.result;
+    }
+    if (ticket.status !== 'reserved' || this.c.now() >= ticket.expiresAt)
+      throw Error('Combined review ticket is unavailable; original reservation remains spent');
+    const context = await this.combinedContext(ticket.goalId, {includeFiles: false});
+    assertCombinedInput(context.binding, ticket.binding);
+    return this.c.store.command(key, command, () => {
+      const current = this.c.store.get('review_ticket', ticket.id),
+        goal = this.c.store.get('goal', ticket.goalId);
+      if (current.status === 'completed' && current.verdictHash === verdictHash) return current.result;
+      assertCombinedInput(context.binding, current.binding);
+      if (
+        goal.hash !== context.g.hash ||
+        goal.version !== context.g.version ||
+        digest(goal.combined) !== digest(context.g.combined)
+      )
+        throw Error('Combined review target changed before verdict');
+      const acceptance =
+        verdict.decision === 'accept'
+          ? {
+              ticketId: current.id,
+              binding: current.binding,
+              reviewer: current.reviewer,
+              source: current.reviewer.source,
+              verdictHash,
+              acceptedAt: this.c.now(),
+            }
+          : null;
+      goal.combinedReview = {
+        ticketId: current.id,
+        binding: current.binding,
+        verdict,
+        verdictHash,
+        ...(acceptance ? {acceptance} : {}),
+        at: this.c.now(),
+      };
+      this.c.store.put('goal', goal);
+      current.status = 'completed';
+      current.verdict = verdict;
+      current.verdictHash = verdictHash;
+      current.completedAt = this.c.now();
+      current.result = {goalId: goal.id, subject: 'goal-combined', decision: verdict.decision};
+      this.c.store.put('review_ticket', current);
+      this.c.emit('goal.combined_reviewed', goal.id, null, {
+        decision: verdict.decision,
+        ticketId: current.id,
+      });
+      return current.result;
+    });
+  }
+  assertCombinedAccepted(goal) {
+    const saved = goal.combinedReview,
+      accept = saved?.acceptance,
+      combined = goal.combined;
+    if (!accept || !combined) return false;
+    const checks = (combined.checkReceipts ?? []).map(x => ({
+      id: x.id,
+      passed: x.passed,
+      code: x.code,
+      stdout: (x.stdout ?? '').slice(0, 4096),
+      stderr: (x.stderr ?? '').slice(0, 4096),
+    }));
+    const tasks = this.c.store.tasksForGoal(goal.id),
+      currentTasks = tasks.filter(task => task.status === 'accepted' && task.integration?.commit);
+    if (
+      digest(currentTasks.map(task => task.id)) !== digest(combined.taskIds) ||
+      currentTasks.some((task, index) => task.integration.commit !== combined.pieceCommits?.[index]) ||
+      digest(combined.checkProof) !== combined.checkProofHash ||
+      combined.checkProof?.tree !== combined.tree
+    )
+      return false;
+    const expected = {
+      goalId: goal.id,
+      goalVersion: goal.version,
+      goalHash: goal.hash,
+      candidateHash: digest({
+        goalId: goal.id,
+        approvalHash: goal.hash,
+        version: goal.version,
+        combined,
+        pieceKeys: combined.pieceKeys,
+        taskIds: combined.taskIds,
+      }),
+      checksHash: digest(checks),
+      rubricHash: digest({acceptance: goal.manifest.acceptance, checks: goal.manifest.project.checks}),
+      reviewPolicyHash: goal.manifest.reviewPolicyHash,
+      generation: 1,
+      expiresAt: Math.min(goal.deadline, Number.MAX_SAFE_INTEGER),
+    };
+    try {
+      assertCombinedInput(accept.binding, expected);
+    } catch {
+      return false;
+    }
+    const ticket = this.c.store.maybe('review_ticket', accept.ticketId);
+    return (
+      !!ticket &&
+      ticket.subject === 'goal-combined' &&
+      ticket.status === 'completed' &&
+      ticket.verdict?.decision === 'accept' &&
+      ticket.verdictHash === accept.verdictHash &&
+      digest(ticket.binding) === digest(accept.binding)
+    );
   }
   async #recordVerdict(input, key, ticket, verdict) {
     const verdictHash = digest(verdict);

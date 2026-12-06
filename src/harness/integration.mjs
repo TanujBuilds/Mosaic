@@ -405,8 +405,9 @@ async function checkedDelivery(workspace, commit) {
 // journaled intent fixes the tree, parent, identity, date and message, so a
 // replay after a crash produces the same commit id.
 
-function pieceKey(goal, task) {
+function pieceKey(goal, task, index) {
   const pieces = goal.manifest.plan?.pieces ?? [];
+  if (Number.isInteger(index) && pieces[index]) return pieces[index].key;
   return pieces.find(piece => piece.objective === task.spec.objective)?.key ?? task.id;
 }
 
@@ -415,7 +416,7 @@ function combinedMessage(goal, tasks) {
   return [
     `Orchestrator ${goal.id} combined ${tasks.length} pieces`,
     '',
-    ...tasks.map(task => `- ${pieceKey(goal, task)}: ${firstLine(task.spec.objective)}`),
+    ...tasks.map((task, index) => `- ${pieceKey(goal, task, index)}: ${firstLine(task.spec.objective)}`),
   ].join('\n');
 }
 
@@ -1450,6 +1451,10 @@ export class Integration {
             };
             this.c.store.put('task', current);
             const goal = this.c.store.get('goal', g.id);
+            if (goal.combined?.taskIds?.includes(t.id)) {
+              goal.combined = null;
+              delete goal.combinedReview;
+            }
             goal.integrationPending = null;
             this.c.store.put('goal', goal);
             this.c.emit('task.integrated', g.id, t.id, current.integration);
@@ -1542,19 +1547,46 @@ export class Integration {
         const proof = combineChecksEvent(journal, goalId, intent.tree);
         if (!passedAll(target.g.manifest.project.checks, proof?.checks))
           throw Error('Combined commit has no passing check record; inspect the integration journal');
+        const reviewFiles = (
+          await git(
+            root,
+            'diff-tree',
+            '-r',
+            '--no-commit-id',
+            '--name-only',
+            '-z',
+            intent.parent,
+            intent.commit,
+          )
+        )
+          .split('\0')
+          .filter(
+            file =>
+              file &&
+              !secretPath(file) &&
+              !file.startsWith('dist/') &&
+              !file.startsWith('.overnight-output/'),
+          );
         return this.c.store.tx(() => {
           const goal = this.c.store.get('goal', goalId);
           if (!goal.combined) {
             goal.combined = {
               schema: 1,
               branch,
+              base: intent.parent,
               baseCommit: intent.parent,
               fromCommit: intent.from,
               commit: intent.commit,
               tree: intent.tree,
+              reviewFiles,
+              pieceKeys: tasks.map((task, index) => pieceKey(goal, task, index)),
               taskIds: tasks.map(task => task.id),
+              pieceCommits: tasks.map(task => task.integration.commit),
               checks: proof.checks.map(({id, passed}) => ({id, passed})),
+              checkReceipts: proof.checks,
+              checkProof: proof,
               checksFrom: proof.source,
+              checkProofHash: digest(proof),
               at: this.c.now(),
             };
             this.c.store.put('goal', goal);
@@ -1566,6 +1598,39 @@ export class Integration {
         await target.release();
       }
     });
+  }
+  // Recheck the durable combined target before reviewing it. This is a short
+  // read lock only; reviewer dispatch happens after the lock is released.
+  async assertCombinedReviewTarget(goalId) {
+    const goal = this.c.store.get('goal', goalId),
+      combined = goal.combined;
+    if (!combined) throw Error('Goal has not been combined');
+    const tasks = this.c.store.tasksForGoal(goalId),
+      ids = tasks.map(task => task.id),
+      pieceKeys = tasks.map((task, index) => pieceKey(goal, task, index));
+    if (
+      tasks.some(task => task.status !== 'accepted' || !task.integration?.commit) ||
+      digest(ids) !== digest(combined.taskIds) ||
+      digest(pieceKeys) !== digest(combined.pieceKeys) ||
+      digest(tasks.map(task => task.integration.commit)) !== digest(combined.pieceCommits)
+    )
+      throw Error('Combined review piece set changed');
+    const journal = await this.integrationJournal(goal),
+      release = await journal.lock();
+    try {
+      const proof = combineChecksEvent(journal, goalId, combined.tree);
+      if (
+        (await git(goal.manifest.project.repo, 'rev-parse', `${combined.commit}^{tree}`)) !== combined.tree ||
+        !proof ||
+        digest(proof) !== combined.checkProofHash ||
+        digest(proof) !== digest(combined.checkProof) ||
+        !passedAll(goal.manifest.project.checks, proof.checks)
+      )
+        throw Error('Combined commit or protected check proof changed');
+      return combined;
+    } finally {
+      await release();
+    }
   }
   // Every approved check must pass on the combined tree before the branch moves.
   // The combined tree is the last piece's tree, so when that piece's integration

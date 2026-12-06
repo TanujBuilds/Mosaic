@@ -383,6 +383,53 @@ export class Goals {
     });
   }
   finalize(input, key) {
+    const preview = this.c.store.get('goal', input.goalId),
+      previewTasks = this.c.store.tasksForGoal(preview.id),
+      requiresCombinedReview =
+        !input.partial &&
+        preview.manifest.plan?.pieces?.length >= 2 &&
+        !!preview.manifest.reviewPolicy &&
+        !!preview.combined &&
+        preview.manifest.project.checks.every(check =>
+          preview.combined.checks?.some(receipt => receipt.id === check.id && receipt.passed),
+        ) &&
+        previewTasks.length >= 2 &&
+        previewTasks.every(task => task.status === 'accepted' && task.integration?.commit);
+    if (requiresCombinedReview && !this.c.reviewService.assertCombinedAccepted(preview)) {
+      const status =
+        preview.combinedReview?.verdict?.decision === 'revise'
+          ? 'combined_review_revise'
+          : 'awaiting_combined_review';
+      const waitHash = digest({op: 'goal.finalize', ...input});
+      this.c.store.tx(() => {
+        const current = this.c.store.get('goal', preview.id),
+          previous = current.combinedFinalizeWait;
+        if (previous?.idempotencyKey === key && previous.inputHash !== waitHash)
+          throw Error('Idempotency key conflict');
+        current.combinedFinalizeWait = {idempotencyKey: key, inputHash: waitHash, status, at: this.c.now()};
+        this.c.store.put('goal', current);
+        if (previous?.status !== status || previous?.inputHash !== waitHash)
+          this.c.emit('goal.finalize_waiting', current.id, null, {
+            status,
+            pieceKeys: current.combined?.pieceKeys ?? [],
+          });
+      });
+      return {
+        goalId: preview.id,
+        status,
+        subject: 'goal-combined',
+        pieceKeys: preview.combined?.pieceKeys ?? preview.manifest.plan.pieces.map(piece => piece.key),
+        combinedCommit: preview.combined?.commit ?? null,
+        ticketId: preview.combinedReview?.ticketId ?? null,
+        ...(status === 'combined_review_revise'
+          ? {
+              feedback: preview.combinedReview.verdict.feedback,
+              findings: preview.combinedReview.verdict.findings,
+            }
+          : {}),
+        resumeWithIdempotencyKey: key,
+      };
+    }
     return this.c.store.command(key, {op: 'goal.finalize', ...input}, () => {
       const g = this.c.store.get('goal', input.goalId);
       text(input.summary, 'summary', 12000);
@@ -414,9 +461,14 @@ export class Goals {
           throw Error('Combine the pieces into one commit before finalizing');
         if (
           g.combined &&
-          !g.manifest.project.checks.every(check =>
-            g.combined.checks?.some(r => r.id === check.id && r.passed),
-          )
+          (digest(g.combined.checkProof) !== g.combined.checkProofHash ||
+            g.combined.checkProof?.tree !== g.combined.tree ||
+            !g.manifest.project.checks.every(check =>
+              g.combined.checks?.some(r => r.id === check.id && r.passed),
+            ) ||
+            !g.manifest.project.checks.every(check =>
+              g.combined.checkReceipts?.some(r => r.id === check.id && r.passed && r.code === 0),
+            ))
         )
           throw Error('The combined commit has not passed every approved check');
       }
@@ -439,8 +491,12 @@ export class Goals {
         nativeCodexUsage: 'host accounting; token totals unavailable',
         tasks: tasks.map(finalizedTaskReceipt),
         ...(g.combined ? {combined: g.combined} : {}),
+        ...(this.c.reviewService.assertCombinedAccepted(g)
+          ? {combinedReview: g.combinedReview.acceptance}
+          : {}),
       };
       g.status = unfinished.length || emptyStopped ? 'partial' : 'completed';
+      delete g.combinedFinalizeWait;
       g.receipt = receipt;
       g.receiptHash = digest(receipt);
       this.c.store.put('goal', g);

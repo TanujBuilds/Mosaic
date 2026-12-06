@@ -520,9 +520,15 @@ export class Dispatcher {
     const reviewBindingSchema = Object.fromEntries(
       bindingFields.map(field => [
         field,
-        ['goalVersion', 'generation', 'expiresAt'].includes(field) ? {...number, minimum: 1} : str,
+        field === 'taskId'
+          ? str
+          : ['goalVersion', 'generation', 'expiresAt'].includes(field)
+            ? {...number, minimum: 1}
+            : str,
       ]),
     );
+    reviewBindingSchema.subject = {...str, enum: ['goal-combined']};
+    const reviewBindingRequired = bindingFields.filter(field => field !== 'taskId');
     const reviewFinding = {
       type: 'object',
       properties: {path: str, line: {...number, minimum: 1}, message: {...str, maxLength: 2000}},
@@ -541,7 +547,7 @@ export class Dispatcher {
     };
     add(
       'review_inbox',
-      'Pull a bounded durable review inbox with the recipient, file paths and check output sizes for the bound candidate. A closed host is not automatically awakened.',
+      'Pull review items with recipient and evidence sizes; includes combined goals.',
       {goalId: str, cursor: str, limit: {...number, minimum: 1, maximum: 20}},
       [],
       false,
@@ -551,7 +557,7 @@ export class Dispatcher {
       'review_reserve',
       'Reserve a review of the exact candidate, protected checks and approved rubric. Show the owner the bound inbox disclosure before reserving evidence that the coding app may send to its cloud service. For Codex, request evidenceView adaptive when review_file is available. Large packets can then omit unchanged file contents.',
       {...reviewBindingSchema, evidenceView: {...str, enum: ['adaptive']}},
-      bindingFields,
+      reviewBindingRequired,
       true,
       (i, k) => c.reviewService.reserve(i, k),
     );
@@ -570,11 +576,12 @@ export class Dispatcher {
         : 'Submit a structured verdict for the exact reserved candidate. This does not integrate code.',
       {
         ...reviewBindingSchema,
+        subject: {...str, enum: ['goal-combined']},
         ticketId: str,
         verdict: reviewVerdict,
         ...(config.beta ? {view: {...str, enum: ['receipt']}} : {}),
       },
-      [...bindingFields, 'ticketId', 'verdict'],
+      [...reviewBindingRequired, 'ticketId', 'verdict'],
       true,
       (i, k) => submitHostReview(c.reviewService, i, k),
     );
