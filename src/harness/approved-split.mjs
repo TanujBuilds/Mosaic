@@ -9,7 +9,8 @@ import {matches, relativePath} from '../project/contracts.mjs';
 import {scopesOverlap} from './scheduling/write-scope.mjs';
 
 export const CODING_APP = 'coding_app';
-const PLAN_FIELDS = ['version', 'pieces'];
+const PLAN_FIELDS = ['version', 'pieces', 'width'];
+const MAX_WIDTH = 4;
 const PIECE_FIELDS = [
   'key',
   'objective',
@@ -70,7 +71,7 @@ export function planIssues(raw, goal) {
   const issues = [];
   const add = (code, field, message) => issues.push({code, field, message});
   if (!object(raw) || Object.keys(raw).some(name => !PLAN_FIELDS.includes(name))) {
-    add('invalid_input', 'plan', 'Provide a plan object with only version and pieces.');
+    add('invalid_input', 'plan', 'Provide a plan object with only version, pieces and width.');
     return issues;
   }
   if (raw.version !== 1) add('invalid_input', 'plan.version', 'Set plan.version to 1.');
@@ -92,6 +93,30 @@ export function planIssues(raw, goal) {
       `List 1–${max} pieces. The goal allows ${maxTasks} assignment(s) and one approval creates at most ${MAX_BACKLOG_ITEMS}.`,
     );
     return issues;
+  }
+  // Optional width (R34): how many pieces may run at the same time. The machine
+  // ceiling (the "Tasks at once" setting, pinned in the provider policy) wins.
+  if (Object.hasOwn(raw, 'width')) {
+    const {width} = raw;
+    const ceiling = goal.providerPolicy?.maxConcurrentTasks;
+    if (!Number.isInteger(width) || width < 1 || width > MAX_WIDTH)
+      add(
+        'invalid_input',
+        'plan.width',
+        `Set plan.width to a whole number from 1 to ${MAX_WIDTH}, or leave it out.`,
+      );
+    else if (width > pieces.length)
+      add(
+        'invalid_input',
+        'plan.width',
+        `The plan has ${pieces.length} piece${pieces.length === 1 ? '' : 's'}, so it cannot run ${width} at once. Set width to ${pieces.length} or lower.`,
+      );
+    else if (Number.isInteger(ceiling) && width > ceiling)
+      add(
+        'invalid_input',
+        'plan.width',
+        `The plan asks to run ${width} pieces at once, but this machine allows ${ceiling}. Set width to ${ceiling} or lower, or raise the limit with: mosaic config set max-tasks ${width}`,
+      );
   }
   // Every piece is reviewed separately, and the goal-wide review budget can only
   // shrink in a revision, so it must cover one review per piece from the start.
@@ -296,6 +321,8 @@ export function normalizePlan(raw, goal) {
     });
   return {
     version: 1,
+    // Absent stays absent, so plans approved before R34 keep their hashes.
+    ...(Object.hasOwn(raw, 'width') ? {width: raw.width} : {}),
     pieces: raw.pieces.map(piece => ({
       key: piece.key,
       objective: piece.objective,
