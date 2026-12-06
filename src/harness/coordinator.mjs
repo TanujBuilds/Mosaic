@@ -1,3 +1,4 @@
+// @ts-check
 import {requireCleanOriginExecution} from './project-origin.mjs';
 import {controlBinding} from './owner-inbox.mjs';
 import {ExecutionOwnership, executionHolds} from './execution-ownership.mjs';
@@ -160,11 +161,13 @@ function savedFailedGate(c, t, g) {
     !receipt.data.value.some(check => check.passed === false)
   )
     return false;
-  const verified = recordFailedGate({
-    attempt: cp.attempt,
-    snapshot: snapshot.data.snapshot,
-    results: receipt.data.value,
-  }).gate;
+  const verified = recordFailedGate(
+    /** @type {any} */ ({
+      attempt: cp.attempt,
+      snapshot: snapshot.data.snapshot,
+      results: receipt.data.value,
+    }),
+  ).gate;
   return (
     verified.candidateId === gate.candidateId &&
     verified.failureId === gate.failureId &&
@@ -172,6 +175,25 @@ function savedFailedGate(c, t, g) {
   );
 }
 export class Coordinator {
+  /**
+   * @param {{
+   *   root?: any,
+   *   now?: () => number,
+   *   registry?: Registry,
+   *   beta?: boolean,
+   *   workerProfile?: any,
+   *   verifyCurrentWorker?: () => void,
+   *   providerRegistry?: any,
+   *   selectedHost?: any,
+   *   hostRegistry?: any,
+   *   serviceMaxConcurrentTasks?: any,
+   *   executionPolicy?: any,
+   *   codexPath?: any,
+   *   defaultCodexPath?: any,
+   *   nativeCheckRuntime?: any,
+   *   configuredPolicies?: any,
+   * }} [options]
+   */
   constructor({
     root,
     now = Date.now,
@@ -215,7 +237,7 @@ export class Coordinator {
           : {}),
       };
       if (configuredPolicies.routingPolicy)
-        this.configuredPolicies.routingPolicy = normalizeRoutingPolicy(
+        /** @type {any} */ (this.configuredPolicies).routingPolicy = normalizeRoutingPolicy(
           configuredPolicies.routingPolicy,
           this.configuredPolicies.providerPolicy,
         );
@@ -555,6 +577,7 @@ export class Coordinator {
       return seq;
     });
   }
+  /** @param {{goalId?: string}} [filter] */
   notifications({goalId} = {}) {
     return this.store
       .all('notification')
@@ -571,6 +594,11 @@ export class Coordinator {
       return n;
     });
   }
+  /**
+   * @param {any} raw
+   * @param {{portable?: boolean}} [options]
+   * @returns {any}
+   */
   reviewPreparation(raw, {portable = false} = {}) {
     if (portable) {
       raw = this.configuredPreparation(raw);
@@ -601,14 +629,18 @@ export class Coordinator {
     }
     return raw;
   }
+  /**
+   * @param {any} raw
+   * @returns {any}
+   */
   configuredPreparation(raw) {
-    const defaults = this.configuredPolicies;
+    const defaults = /** @type {any} */ (this.configuredPolicies);
     if (!defaults) return raw;
     const mode = this.registry.mode(
         raw.mode ?? (defaults.providerPolicy ? 'collaborative' : 'codex_only'),
         raw.modeVersion,
       ),
-      next = {...raw};
+      next = /** @type {any} */ ({...raw});
     if (raw.mode === undefined) next.mode = mode.id;
     if (mode.actors.includes('deepseek') && !raw.providerPolicy && defaults.providerPolicy) {
       next.providerPolicy = defaults.providerPolicy;
@@ -632,6 +664,12 @@ export class Coordinator {
       throw Error('Legacy preparation cannot select portable policy');
     return this.prepareGoal(raw, key, {legacy: true});
   }
+  /**
+   * @param {any} raw
+   * @param {any} [providerRegistry]
+   * @param {{historic?: boolean, cachedApproval?: any}} [options]
+   * @returns {any}
+   */
   goalManifest(raw, providerRegistry = this.providerRegistry, {historic = false, cachedApproval} = {}) {
     if (!historic) raw = this.reviewPreparation(raw);
     if (this.beta && raw.researchPolicy) throw Error('Research is parked in Mosaic Beta');
@@ -642,7 +680,9 @@ export class Coordinator {
           modeVersion: raw.modeVersion ?? 1,
         }
       : raw;
-    const manifest = normalizeGoal(prepared, this.registry, providerRegistry, {cachedApproval});
+    const manifest = /** @type {any} */ (
+      normalizeGoal(prepared, this.registry, providerRegistry, {cachedApproval})
+    );
     if (manifest.projectOriginIdentity && !cachedApproval) requireCleanOriginExecution(manifest.project);
     if (!this.beta) return manifest;
     if (
@@ -672,6 +712,12 @@ export class Coordinator {
   providerBinding(goal, providerId) {
     return manifestProviderBinding(goal.manifest, providerId);
   }
+  /**
+   * @param {any} goal
+   * @param {any} [taskOrBinding]
+   * @param {{executionTaskId?: string}} [options]
+   * @returns {any}
+   */
   verifyWorkerBinding(goal, taskOrBinding, {executionTaskId} = {}) {
     const executionTaskIdBound = taskOrBinding?.goalId ? taskOrBinding.id : executionTaskId;
     if (
@@ -727,6 +773,10 @@ export class Coordinator {
         'Approved API worker profile changed. Prepare and approve a goal with the current worker profile.',
       );
   }
+  /**
+   * @param {any} goal
+   * @param {{taskId?: string}} [options]
+   */
   verifyGoalBinding(goal, {taskId} = {}) {
     if (executionHolds(this, {goalId: goal.id}).some(row => !taskId || !row.taskId || row.taskId === taskId))
       throw Error('Native execution ownership remains held; exact quiescence required');
@@ -877,7 +927,7 @@ export class Coordinator {
     const result = {goals: [], total, limit, truncated: total > 0};
     for (const row of rows) {
       const saved = Object.fromEntries(
-        Object.entries(row).map(([key, value]) => [key, JSON.parse(value ?? 'null')]),
+        Object.entries(row).map(([key, value]) => [key, JSON.parse(/** @type {string} */ (value) ?? 'null')]),
       );
       let objective = '',
         bytes = 2;
@@ -1039,7 +1089,7 @@ export class Coordinator {
     // Exact retries retain a started task's original routing policy, while
     // current mode/scope and submission identity remain authoritative.
     const manifest = existingTask ? taskRoutingManifest(this, g, existingTask) : g.manifest;
-    const spec = normalizeTask(raw, manifest, this.registry, {existingTask}),
+    const spec = normalizeTask(raw, manifest, this.registry, /** @type {any} */ ({existingTask})),
       hash = digest(spec);
     if (duplicate) {
       if (duplicate.hash !== hash) throw Error('Submission conflict');
@@ -1276,7 +1326,7 @@ export class Coordinator {
       const snapshot = capacitySnapshot(this);
       for (const t of candidates) {
         const g = this.store.get('goal', t.goalId);
-        const admission = canClaim({task: t, goal: g, snapshot});
+        const admission = canClaim(/** @type {any} */ ({task: t, goal: g, snapshot}));
         if (!admission.allowed) {
           this.lastCapacityWait = {taskId: t.id, ...admission};
           continue;
@@ -1436,7 +1486,7 @@ export class Coordinator {
   ownedRequest(id, owner) {
     const row = this.store.db.prepare('SELECT * FROM requests WHERE id=?').get(id);
     if (!row) throw Error('Unknown request');
-    const data = JSON.parse(row.data);
+    const data = JSON.parse(/** @type {string} */ (row.data));
     // Legacy review uses its separate reserved-review lifecycle.
     if (data.owner === undefined && row.kind === 'codexReview')
       return {row, data, t: this.store.get('task', row.task_id)};
@@ -1554,6 +1604,12 @@ export class Coordinator {
       );
     });
   }
+  /**
+   * @param {string} taskId
+   * @param {string} owner
+   * @param {boolean} available
+   * @param {{retryHint?: string}} [options]
+   */
   finishProviderProbe(taskId, owner, available, {retryHint} = {}) {
     return this.store.tx(() => {
       const t = this.owned(taskId, owner),
