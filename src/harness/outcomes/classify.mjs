@@ -1,3 +1,4 @@
+// @ts-check
 // Initialize the contracts module before its circular behavioral dependency.
 import {digest} from '../contracts.mjs';
 import {deriveBehavioralEvidence} from '../behavioral-validation.mjs';
@@ -98,7 +99,7 @@ function mappedChecks(evidence, project, checks, checkIds, snapshot) {
     return false;
   // The integration transaction persisted the verified commit binding. Recompute
   // the check coverage against the pinned map using the recorded receipt and IDs.
-  const expected = deriveBehavioralEvidence(project, {checks, checkIds, snapshot: {}});
+  const expected = deriveBehavioralEvidence(project, /** @type {any} */ ({checks, checkIds, snapshot: {}}));
   return same(evidence.criteria, expected.criteria);
 }
 
@@ -391,13 +392,16 @@ export function classifyTaskOutcome({task, goal, events = [], requests = [], evi
   row.reason = result.reason;
   if (row.usefulAccepted) {
     row.attempted = true;
-    row.evidenceRefs.push(...result.evidenceRefs, {
-      kind: 'approval',
-      id: task.goalId,
-      version: approval.version,
-      goalHash: approval.hash,
-      taskHash: task.hash,
-    });
+    row.evidenceRefs.push(
+      ...result.evidenceRefs,
+      /** @type {any} */ ({
+        kind: 'approval',
+        id: task.goalId,
+        version: approval.version,
+        goalHash: approval.hash,
+        taskHash: task.hash,
+      }),
+    );
   }
   return row;
 }

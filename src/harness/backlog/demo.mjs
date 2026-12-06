@@ -1,3 +1,4 @@
+// @ts-check
 import {randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, writeFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -20,11 +21,11 @@ export async function backlogDemo(output) {
   };
   let c, worker, dispatcher, owner;
   function open() {
-    c = new Coordinator({root});
+    c = new Coordinator(/** @type {any} */ ({root}));
     owner = randomUUID();
     c.acquireWorker(owner);
-    worker = new Worker({c, owner, config, provider});
-    dispatcher = new Dispatcher({c, worker, config});
+    worker = new Worker(/** @type {any} */ ({c, owner, config, provider}));
+    dispatcher = new Dispatcher(/** @type {any} */ ({c, worker, config}));
   }
   function close() {
     if (!c) return;

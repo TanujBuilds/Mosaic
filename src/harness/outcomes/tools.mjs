@@ -1,3 +1,4 @@
+// @ts-check
 import {readOutcomeSnapshotFromDatabase} from './snapshot.mjs';
 import {summarizeOutcomes} from './aggregate.mjs';
 import {buildScorecard, renderScorecard} from './scorecard.mjs';
