@@ -1,3 +1,4 @@
+// @ts-check
 import {DatabaseSync} from 'node:sqlite';
 import {
   mkdirSync,
@@ -151,6 +152,7 @@ const schema = `CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NULL,id TEXT NO
    CREATE TABLE IF NOT EXISTS blobs(hash TEXT PRIMARY KEY,size INTEGER NOT NULL,data BLOB NOT NULL) WITHOUT ROWID;`;
 
 export class Store {
+  /** @param {string} root @param {{migrationStep?: (step: string) => void, freeBytes?: (dir: any) => number}} [options] */
   // `migrationStep` is for tests only: it is called with 'backup' and 'commit'
   // during a version 1 migration, so a test can fail or kill it at that point.
   constructor(root, {migrationStep, freeBytes = diskFreeBytes} = {}) {
@@ -159,7 +161,7 @@ export class Store {
     const file = path.join(this.root, 'harness.sqlite3');
     this.db = new DatabaseSync(file);
     const version = this.db.prepare('PRAGMA user_version').get().user_version;
-    if (![0, 1, schemaVersion].includes(version)) {
+    if (![0, 1, schemaVersion].includes(/** @type {number} */ (version))) {
       this.db.close();
       this.db = null;
       throw Error(`Unsupported harness database schema version ${version}`);
@@ -286,7 +288,7 @@ export class Store {
         const {kind, data} = readRecord.get(rowid);
         let value;
         try {
-          value = JSON.parse(data);
+          value = JSON.parse(/** @type {string} */ (data));
         } catch {
           continue;
         }
@@ -310,7 +312,7 @@ export class Store {
         const {result} = readCommand.get(key);
         let value;
         try {
-          value = JSON.parse(result);
+          value = JSON.parse(/** @type {string} */ (result));
         } catch {
           continue;
         }
@@ -335,7 +337,7 @@ export class Store {
     if (!row) return;
     let lease = null;
     try {
-      lease = JSON.parse(row.data);
+      lease = JSON.parse(/** @type {string} */ (row.data));
     } catch {}
     if (lease?.host === os.hostname() && Number.isInteger(lease.pid) && lease.pid > 0) {
       if (lease.pid === process.pid) return;
@@ -364,17 +366,20 @@ export class Store {
   #saveBlob(text) {
     const bytes = Buffer.from(text, 'utf8'),
       hash = sha256(bytes);
-    this.hasBlob ??= this.db.prepare('SELECT 1 FROM blobs WHERE hash=?');
-    this.insertBlob ??= this.db.prepare('INSERT OR IGNORE INTO blobs(hash,size,data) VALUES(?,?,?)');
-    if (!this.hasBlob.get(hash)) this.insertBlob.run(hash, bytes.length, deflateRawSync(bytes));
+    /** @type {any} */ (this).hasBlob ??= this.db.prepare('SELECT 1 FROM blobs WHERE hash=?');
+    /** @type {any} */ (this).insertBlob ??= this.db.prepare(
+      'INSERT OR IGNORE INTO blobs(hash,size,data) VALUES(?,?,?)',
+    );
+    if (!(/** @type {any} */ (this).hasBlob.get(hash)))
+      /** @type {any} */ (this).insertBlob.run(hash, bytes.length, deflateRawSync(bytes));
     return hash;
   }
   // The verified text of a blob. Fails closed: a missing or damaged blob throws.
   #blobText(hash) {
     if (typeof hash !== 'string' || !blobHash.test(hash))
       throw Error('Saved result reference is not a sha256 hash; the harness database is damaged');
-    this.readBlob ??= this.db.prepare('SELECT size,data FROM blobs WHERE hash=?');
-    const row = this.readBlob.get(hash);
+    /** @type {any} */ (this).readBlob ??= this.db.prepare('SELECT size,data FROM blobs WHERE hash=?');
+    const row = /** @type {any} */ (this).readBlob.get(hash);
     if (!row) throw Error(`Saved result ${hash} is missing from the harness database`);
     let bytes = null;
     try {
@@ -458,22 +463,26 @@ export class Store {
   }
   waitForChange(revision, timeout, signal) {
     if (signal.aborted || this.revision() !== revision) return Promise.resolve();
-    return new Promise(resolve => {
-      const wake = () => {
-        clearTimeout(timer);
-        this.commitListeners.delete(wake);
-        signal.removeEventListener('abort', wake);
-        resolve();
-      };
-      const timer = setTimeout(wake, timeout);
-      this.commitListeners.add(wake);
-      signal.addEventListener('abort', wake, {once: true});
-    });
+    return new Promise(
+      /** @type {any} */ (
+        resolve => {
+          const wake = () => {
+            clearTimeout(timer);
+            this.commitListeners.delete(wake);
+            signal.removeEventListener('abort', wake);
+            resolve();
+          };
+          const timer = setTimeout(wake, timeout);
+          this.commitListeners.add(wake);
+          signal.addEventListener('abort', wake, {once: true});
+        }
+      ),
+    );
   }
   get(kind, id) {
     const row = this.db.prepare('SELECT data FROM records WHERE kind=? AND id=?').get(kind, id);
     if (!row) throw Error(`Unknown ${kind}: ${id}`);
-    return this.#expand(kind, JSON.parse(row.data));
+    return this.#expand(kind, JSON.parse(/** @type {string} */ (row.data)));
   }
   maybe(kind, id) {
     try {
@@ -489,7 +498,7 @@ export class Store {
     return this.db
       .prepare('SELECT data FROM records WHERE kind=? ORDER BY rowid')
       .all(kind)
-      .map(r => this.#expand(kind, JSON.parse(r.data), cache));
+      .map(r => this.#expand(kind, JSON.parse(/** @type {string} */ (r.data)), cache));
   }
   // Like all(), but saved replies are left out: no `result`, no `resultBlob`.
   // For read-only scans of operation and effect records that never need the
@@ -501,7 +510,7 @@ export class Store {
       .prepare('SELECT data FROM records WHERE kind=? ORDER BY rowid')
       .all(kind)
       .map(r => {
-        const {result, resultBlob, ...rest} = JSON.parse(r.data);
+        const {result, resultBlob, ...rest} = JSON.parse(/** @type {string} */ (r.data));
         // put() refuses this object, so its reply cannot be lost by accident.
         return Object.defineProperty(rest, readWithoutResult, {value: true});
       });
@@ -511,7 +520,7 @@ export class Store {
   tasksForGoal(goalId) {
     return this.readTasksForGoal
       .all(goalId)
-      .map(row => JSON.parse(row.data))
+      .map(row => JSON.parse(/** @type {string} */ (row.data)))
       .filter(task => task.goalId === goalId);
   }
   taskCount() {
@@ -521,12 +530,12 @@ export class Store {
     return Boolean(this.readHasTasksForGoal.get(goalId));
   }
   unfinishedTasks() {
-    return this.readUnfinishedTasks.all().map(row => JSON.parse(row.data));
+    return this.readUnfinishedTasks.all().map(row => JSON.parse(/** @type {string} */ (row.data)));
   }
   // Finished tasks that may still hold a native writer (see finishedWriterTask),
   // plus every task row with unreadable JSON or an escaped NUL. A superset.
   finishedWriterTaskCandidates() {
-    return this.readFinishedWriterTasks.all().map(row => JSON.parse(row.data));
+    return this.readFinishedWriterTasks.all().map(row => JSON.parse(/** @type {string} */ (row.data)));
   }
   // Store.put writes canonical JSON keyed by the value's own id, and SQLite's
   // JSON paths read such rows as JSON.parse does, except for escaped NUL keys
@@ -545,7 +554,7 @@ export class Store {
   verifyTaskRows() {
     for (const row of this.db.prepare("SELECT id,data FROM records WHERE kind='task'").iterate()) {
       try {
-        const value = JSON.parse(row.data);
+        const value = JSON.parse(/** @type {string} */ (row.data));
         if (!value || typeof value !== 'object' || Array.isArray(value) || value.id !== row.id) return false;
         if (canonical(value) !== row.data) return false;
       } catch {
@@ -577,7 +586,7 @@ export class Store {
     return this.db
       .prepare('SELECT * FROM events WHERE seq>? ORDER BY seq LIMIT ?')
       .all(after, Math.min(1000, limit))
-      .map(r => ({...r, data: JSON.parse(r.data)}));
+      .map(r => ({...r, data: JSON.parse(/** @type {string} */ (r.data))}));
   }
   command(key, input, fn) {
     identifier(key, 'idempotencyKey');
@@ -602,7 +611,14 @@ export class Store {
   savedCommand(key) {
     const row = this.db.prepare('SELECT hash,result,blob FROM commands WHERE key=?').get(key);
     if (!row) return null;
-    return {hash: row.hash, result: JSON.parse(row.blob === null ? row.result : this.#blobText(row.blob))};
+    return {
+      hash: row.hash,
+      result: JSON.parse(
+        /** @type {string} */ (
+          /** @type {any} */ (row.blob === null ? row.result : this.#blobText(row.blob))
+        ),
+      ),
+    };
   }
   submission(kind, scope, key, hash, create) {
     const old = this.db
@@ -619,7 +635,7 @@ export class Store {
   }
   request(taskId, key) {
     const row = this.db.prepare('SELECT * FROM requests WHERE task_id=? AND key=?').get(taskId, key);
-    return row ? {...row, ...JSON.parse(row.data)} : null;
+    return row ? {...row, ...JSON.parse(/** @type {string} */ (row.data))} : null;
   }
   requestOutcomes(taskId) {
     return this.db
