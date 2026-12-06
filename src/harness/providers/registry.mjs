@@ -144,7 +144,7 @@ export function ProviderRegistry({profiles, credentialResolver} = {}) {
           !ref ||
           typeof ref !== 'object' ||
           Array.isArray(ref) ||
-          Reflect.ownKeys(ref).some(key => !/** @type {any[]} */ (['id', 'revision']).includes(key)) ||
+          Reflect.ownKeys(ref).some(key => !(/** @type {any[]} */ (['id', 'revision']).includes(key))) ||
           !Object.hasOwn(ref, 'id') ||
           !Object.hasOwn(ref, 'revision')
         )
