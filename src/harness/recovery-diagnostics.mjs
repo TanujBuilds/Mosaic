@@ -1,3 +1,4 @@
+// @ts-check
 import {closeSync, constants, fstatSync, openSync, readSync} from 'node:fs';
 import path from 'node:path';
 
@@ -30,6 +31,18 @@ const placeholders = entries =>
     .join(',');
 const next = (instruction, tool = null) => ({instruction, tool});
 
+/**
+ * @param {any} store
+ * @param {any} goal
+ * @param {any} tasks
+ * @param {any} planning
+ * @param {any} state
+ * @param {any} previous
+ * @param {number} after
+ * @param {number} through
+ * @param {number} now
+ * @returns {any}
+ */
 export function firstRecoveryBlocker(store, goal, tasks, planning, state, previous, after, through, now) {
   if (previous) return previous;
   // Row order breaks timestamp ties and also retains answered questions and resolved failures.
@@ -102,6 +115,22 @@ function unresolvedRequest(store, taskId) {
     .get(taskId);
 }
 
+/**
+ * @param {any} store
+ * @param {any} goal
+ * @param {any} tasks
+ * @param {any} planning
+ * @param {any} state
+ * @returns {any}
+ */
+/**
+ * @param {any} store
+ * @param {any} goal
+ * @param {any} tasks
+ * @param {any} planning
+ * @param {any} state
+ * @returns {any}
+ */
 export function recoveryDetails(store, goal, tasks, planning, state) {
   const uncertain = tasks.find(task => task.status === 'uncertain');
   const interruptedReview = tasks.find(
@@ -123,7 +152,7 @@ export function recoveryDetails(store, goal, tasks, planning, state) {
       : state.code;
   const task = tasks.find(task => task.id === state.taskId);
   const outcome = unknown ? 'unknown' : state.providerWait ? 'not_dispatched' : null;
-  const details = {
+  const details = /** @type {any} */ ({
     code,
     taskId: state.taskId,
     reason: state.reason ?? null,
@@ -135,7 +164,7 @@ export function recoveryDetails(store, goal, tasks, planning, state) {
         ? {requestId: state.providerWait.requestId, requestKind: 'model'}
         : {}),
     ...(state.providerWait ? {reconnectUntil: state.providerWait.until} : {}),
-  };
+  });
   switch (code) {
     case 'provider_unavailable':
       details.nextStep = next(

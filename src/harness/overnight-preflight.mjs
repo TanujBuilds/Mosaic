@@ -1,3 +1,4 @@
+// @ts-check
 import {nativeDependencyInventory} from '../project/check-backends/darwin-seatbelt-v2.mjs';
 import os from 'node:os';
 import {executionBootId} from './execution-ownership.mjs';
@@ -154,11 +155,19 @@ export function assertOvernightPreflight(c, g) {
     throw Error('Preflight inputs or runtime changed; rerun exact preflight before activation');
 }
 export class OvernightPreflight {
+  /**
+   * @param {{c: any, checksFactory: any, config?: any}} args
+   */
   constructor({c, checksFactory, config = {}}) {
     this.c = c;
     this.checksFactory = checksFactory;
     this.config = config;
   }
+  /**
+   * @param {{goalId: string, hash: string}} param0
+   * @param {any} key
+   * @returns {Promise<any>}
+   */
   async run({goalId, hash}, key) {
     this.c.verifyCurrentWorker?.();
     const c = this.c,

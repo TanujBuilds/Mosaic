@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {readFileSync} from 'node:fs';
 import {isOvernightV2, effectiveIntegrationChecks, infrastructureCheckFailure} from './overnight.mjs';
@@ -22,6 +23,11 @@ const freshReadRequired = 'Stale edit context requires fresh read_files before s
 const codeKey = cp => `code-${cp.attempt}-${cp.exchange}`;
 const checkKey = cp => `harness-attempt-${cp.attempt}/checks`;
 
+/**
+ * @param {any} c
+ * @param {any} task
+ * @returns {any}
+ */
 function codingPermissions(c, task, goal) {
   return {
     readPaths: task.spec.permissions.readPaths,
@@ -71,7 +77,7 @@ export function codingModelReplayEligible(c, task) {
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
-    events = raw
+    events = /** @type {any} */ (raw)
       .slice(0, raw.lastIndexOf('\n') + 1)
       .split('\n')
       .filter(Boolean)

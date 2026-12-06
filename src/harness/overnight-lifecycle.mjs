@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {mkdir, writeFile, rename} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
@@ -7,6 +8,13 @@ import {digest} from './contracts.mjs';
 import {isOvernightV2, overnightCompletionReady} from './overnight.mjs';
 import {firstRecoveryBlocker, recoveryDetails, retainedProgress} from './recovery-diagnostics.mjs';
 
+/**
+ * @param {any} g
+ * @param {any} tasks
+ * @param {any} planning
+ * @param {number} now
+ * @returns {any}
+ */
 export function deriveOvernightState(g, tasks, planning, now) {
   const first = predicate => tasks.find(predicate);
   const state = (phase, t, reason, code = phase, details = {}) => ({
@@ -221,6 +229,9 @@ function renderMarkdown(report) {
   ].join('\n');
 }
 export class OvernightLifecycle {
+  /**
+   * @param {{c?: any, notify?: (kind: any) => Promise<{status: string, visibility: string}>, power?: any}} [options]
+   */
   constructor({c, notify = localOvernightAlert, power = new IdleSleepAssertion()} = {}) {
     this.c = c;
     this.notify = notify;
@@ -347,7 +358,7 @@ export class OvernightLifecycle {
         }),
         nativeUsage: 'Host token accounting unavailable',
         receiptHash: g.receiptHash ?? null,
-        continuation: recovery.nextStep.instruction,
+        continuation: /** @type {any} */ (recovery).nextStep.instruction,
       };
       const reportHash = digest(report);
       run.reportHash = reportHash;

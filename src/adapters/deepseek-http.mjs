@@ -1,3 +1,4 @@
+// @ts-check
 import http from 'node:http';
 import https from 'node:https';
 import {workerEndpoint} from '../harness/worker-profile.mjs';
@@ -34,7 +35,7 @@ const diagnosticCategories = new Set([
   'model_not_advertised',
 ]);
 function requestError(message, url, status, metadata = {}) {
-  const error = new Error(message);
+  const error = /** @type {any} */ (new Error(message));
   error.requestOutcome =
     url?.pathname.endsWith('/chat/completions') && (status === undefined || status >= 500)
       ? 'unknown'
@@ -234,6 +235,9 @@ function requestWithoutHeaderDeadline(url, options, signal) {
 export class DeepSeekHttpAdapter {
   #jsonApiKey;
 
+  /**
+   * @param {{baseUrl?: string, model?: string, timeoutMs?: number, apiKey?: string, openAICompatible?: boolean, fetchImpl?: (url: any, options: any, signal: any) => Promise<any>}} [options]
+   */
   constructor({
     baseUrl,
     model,
@@ -449,13 +453,13 @@ export class DeepSeekHttpAdapter {
     const answer = choice?.message?.content;
     if (typeof answer !== 'string' || !answer.trim())
       throw new Error('DeepSeek returned an empty or unsupported answer');
-    const result = {
+    const result = /** @type {any} */ ({
       status: choice.finish_reason === 'length' ? 'failed' : 'completed',
       answer: this.redact(answer),
       model: this.redactData(body.model ?? model),
       finishReason: this.redactData(choice.finish_reason ?? null),
       ...(body.usage ? {usage: this.redactData(body.usage)} : {}),
-    };
+    });
     if (result.status === 'failed') result.summary = 'DeepSeek answer was truncated';
     return result;
   }
