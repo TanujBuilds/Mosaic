@@ -1,3 +1,4 @@
+// @ts-check
 import {createHash} from 'node:crypto';
 import {canonical, digest, identifier} from '../contracts.mjs';
 import {LocalProvider} from '../provider.mjs';
@@ -12,7 +13,7 @@ const fingerprint = value =>
     .update(value ?? '')
     .digest('hex');
 function failure(message) {
-  const error = Error(message);
+  const error = /** @type {any} */ (Error(message));
   error.requestOutcome = 'not_dispatched';
   return error;
 }
@@ -82,6 +83,7 @@ class RegistryClient extends LocalProvider {
   execute(input) {
     return this.#invoke('execute', [input]);
   }
+  /** @returns {Promise<any>} */
   request() {
     throw failure('Direct registry provider requests are unsupported');
   }
@@ -94,6 +96,7 @@ export function isRegistryClient(value) {
 }
 
 /** An immutable catalog of private settings. Public reads return detached identities. */
+/** @param {{profiles?: any, credentialResolver?: any}} [options] */
 export function ProviderRegistry({profiles, credentialResolver} = {}) {
   if (
     !Array.isArray(profiles) ||
@@ -141,7 +144,7 @@ export function ProviderRegistry({profiles, credentialResolver} = {}) {
           !ref ||
           typeof ref !== 'object' ||
           Array.isArray(ref) ||
-          Reflect.ownKeys(ref).some(key => !['id', 'revision'].includes(key)) ||
+          Reflect.ownKeys(ref).some(key => !(/** @type {any[]} */ (['id', 'revision']).includes(key))) ||
           !Object.hasOwn(ref, 'id') ||
           !Object.hasOwn(ref, 'revision')
         )

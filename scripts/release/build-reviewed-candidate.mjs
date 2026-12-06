@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // Local, explicit composition. Does not download, install, sign or publish.
 import {lstat, realpath, open, mkdir, mkdtemp, writeFile} from 'node:fs/promises';
 import {constants} from 'node:fs';
@@ -14,7 +15,7 @@ const MiB = 1024 * 1024,
   hash = b => createHash('sha256').update(b).digest('hex');
 const requiredAssets = ['THIRD_PARTY_NOTICES.md', 'docs/DISTRIBUTION_PROVENANCE.md'];
 const fail = code => {
-  const e = new Error('staging_' + code);
+  const e = /** @type {any} */ (new Error('staging_' + code));
   e.code = 'staging_' + code;
   throw e;
 };

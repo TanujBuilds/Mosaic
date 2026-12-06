@@ -1,3 +1,4 @@
+// @ts-check
 import {mkdir, cp, readFile, writeFile, copyFile} from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
@@ -42,7 +43,7 @@ export async function probeHost(target, token) {
       if (data.length > 256) finish({passed: false, code: 'OVERSIZED'});
     });
     socket.on('end', () => finish({passed: data === token, payload: data}));
-    socket.on('error', e => finish({passed: false, code: e.code ?? null}));
+    socket.on('error', e => finish({passed: false, code: /** @type {any} */ (e).code ?? null}));
     socket.setTimeout(2000, () => finish({passed: false, code: 'ETIMEDOUT'}));
   });
 }
@@ -57,14 +58,19 @@ export async function canary({kind, root, execute}) {
   try {
     if (endpoint.path && Buffer.byteLength(endpoint.path) > 100)
       return {state: 'inconclusive', detail: 'Owned Unix socket path exceeds portable macOS bound'};
-    await new Promise((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(endpoint, () => {
-        listening = true;
-        resolve();
-      });
-    });
-    const target = kind === 'tcp' ? {host: '127.0.0.1', port: server.address().port} : endpoint;
+    await new Promise(
+      /** @type {any} */ (
+        (resolve, reject) => {
+          server.once('error', reject);
+          server.listen(endpoint, () => {
+            listening = true;
+            resolve();
+          });
+        }
+      ),
+    );
+    const target =
+      kind === 'tcp' ? {host: '127.0.0.1', port: /** @type {any} */ (server.address()).port} : endpoint;
     const before = await probeHost(target, token);
     // An unhealthy fixture never becomes a denial claim; keep independent lanes running.
     let result = null,
@@ -260,11 +266,13 @@ export async function runQualification(options) {
       const checks = [
         {id: 'handler', argv: [runtime.runtime.executable, 'checks/handler.mjs'], timeoutMs: 10000},
       ];
-      c = new Coordinator({
-        root: path.join(root, 'ownership-state'),
-        selectedHost: 'codex',
-        nativeCheckRuntime: nativeConfig,
-      });
+      c = new Coordinator(
+        /** @type {any} */ ({
+          root: path.join(root, 'ownership-state'),
+          selectedHost: 'codex',
+          nativeCheckRuntime: nativeConfig,
+        }),
+      );
       const goal = c.preparePortableGoal(
         {
           submissionId: 'native-feasibility',
@@ -394,11 +402,15 @@ export async function runQualification(options) {
         });
       else {
         const reservation = net.createServer();
-        await new Promise((resolve, reject) => {
-          reservation.once('error', reject);
-          reservation.listen(0, '127.0.0.1', resolve);
-        });
-        const port = reservation.address().port;
+        await new Promise(
+          /** @type {any} */ (
+            (resolve, reject) => {
+              reservation.once('error', reject);
+              reservation.listen(0, '127.0.0.1', resolve);
+            }
+          ),
+        );
+        const port = /** @type {any} */ (reservation.address()).port;
         await new Promise(resolve => reservation.close(resolve));
         const result = await execute('postgres', [
           JSON.stringify({

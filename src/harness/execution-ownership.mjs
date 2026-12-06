@@ -1,3 +1,4 @@
+// @ts-check
 import {capacitySnapshot, canClaim, CapacityWaitError} from './scheduling/capacity.mjs';
 import {validateQuiescenceReceipt} from '../project/check-backends/native-supervisor.mjs';
 import {randomUUID} from 'node:crypto';
@@ -36,13 +37,17 @@ export function executionBootId() {
   } catch {}
   return null;
 }
+/**
+ * @param {any} c
+ * @param {{goalId?: string, taskId?: string}} opts
+ */
 export function executionHolds(c, {goalId, taskId} = {}) {
   return c.store
     .all('execution_owner')
     .filter(row => held(row) && (!goalId || row.goalId === goalId) && (!taskId || row.taskId === taskId));
 }
 function unknown(message) {
-  const error = new Pause(message, 'isolation');
+  const error = /** @type {any} */ (new Pause(message, 'isolation'));
   error.executionOutcome = 'unknown';
   return error;
 }
@@ -109,6 +114,11 @@ function adoptStartupIdentity(row, receipt) {
     row.physicalIdentitySource = 'private-startup-receipt';
   } else exactReceipt(row, receipt);
 }
+/**
+ * @param {any} c
+ * @param {any} opts
+ * @param {{ignoreRequestId?: string}} ignoreOpts
+ */
 export function executionApproval(c, {goalId, revisionId}, {ignoreRequestId} = {}) {
   const goal = c.store.get('goal', goalId);
   if (!revisionId) return goal;
@@ -234,6 +244,9 @@ export class ExecutionOwnership {
   holds(input = {}) {
     return executionHolds(this.c, input);
   }
+  /**
+   * @param {{goalId?: string, taskId?: string, workspaceRoot?: string}} input
+   */
   assertClear({goalId, taskId, workspaceRoot} = {}) {
     if (
       this.holds().some(
@@ -298,7 +311,7 @@ export class ExecutionOwnership {
           permissions: {writePaths: g.manifest.project?.writePaths ?? []},
         },
       };
-    const wait = canClaim({
+    const wait = /** @type {any} */ (canClaim)({
       task: admissionTask,
       goal: g,
       snapshot: {...snapshot, activeTasks: snapshot.activeTasks.filter(task => task.id !== t?.id)},
@@ -317,7 +330,7 @@ export class ExecutionOwnership {
     privateDirectory(parent);
     const dir = path.join(parent, requestId);
     privateDirectory(dir);
-    const row = {
+    const row = /** @type {any} */ ({
       id: requestId,
       schema: 1,
       status: 'starting',
@@ -354,7 +367,7 @@ export class ExecutionOwnership {
       receiptPath: path.join(dir, 'completion.json'),
       createdAt: c.now(),
       priorTaskStatus: t?.status ?? null,
-    };
+    });
     if (candidateBinding) row.integrationCandidateBinding = candidateBinding;
     if (context.resumeBinding) row.resumeBinding = context.resumeBinding;
     c.store.tx(() => {

@@ -1,3 +1,4 @@
+// @ts-check
 import {readFile} from 'node:fs/promises';
 import {isEntry} from './entry.mjs';
 import {Registry} from './contracts.mjs';
@@ -9,6 +10,9 @@ export const registryTool = {
   inputSchema: {type: 'object', properties: {}, additionalProperties: false},
   annotations: {readOnlyHint: true},
 };
+/**
+ * @param {any} [options]
+ */
 export async function startMcp({
   invoke,
   tools = [registryTool],

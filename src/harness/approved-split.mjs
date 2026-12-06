@@ -1,3 +1,4 @@
+// @ts-check
 // Approved split (roadmap R33). A goal draft may carry a plan: the pieces the
 // coding app proposes and which worker takes each one. The plan is a proposal
 // until the owner approves the goal hash that covers it. Activation then creates

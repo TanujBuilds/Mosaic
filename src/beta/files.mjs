@@ -1,3 +1,4 @@
+// @ts-check
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID, createHash} from 'node:crypto';
 import {lstat, mkdir, open, realpath, rename, rm, writeFile} from 'node:fs/promises';
@@ -102,11 +103,16 @@ export async function fileBytes(file, {max = 1024 * 1024, privateFile = false} =
   }
 }
 
+/**
+ * @param {string} file
+ * @param {{max?: number, privateFile?: boolean}} [options]
+ * @returns {Promise<any>}
+ */
 export async function jsonFile(file, options) {
   const data = await fileBytes(file, options);
   if (!data) return null;
   try {
-    return JSON.parse(data);
+    return JSON.parse(/** @type {any} */ (data));
   } catch {
     throw Error('Invalid JSON file at ' + file);
   }

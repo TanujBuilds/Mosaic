@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {rm} from 'node:fs/promises';
 import {canonical} from '../harness/contracts.mjs';
@@ -35,6 +36,10 @@ const stagedCredentialsFile = paths => path.join(paths.configDir, 'setup-credent
 const stagedCredentials = raw => (raw ? normalizeCredentials(raw) : null);
 const checkExecution = settings =>
   assertExecutionAvailable({executionPolicy: {version: 1, ...settings.execution}}, settings);
+/**
+ * @param {any} paths
+ * @param {{codexRegistrations?: any, codexPath?: any} | any} [options]
+ */
 async function hostIo(paths, {codexRegistrations, codexPath} = {}) {
   const cli = codexRegistrations;
   return {
@@ -43,6 +48,11 @@ async function hostIo(paths, {codexRegistrations, codexPath} = {}) {
         throw Error('Real host registration is manual; no conditional host mutation is available');
       return cli ? {registration: await cli.get(codexPath)} : ((await jsonFile(target)) ?? {});
     },
+    /**
+     * @param {any} next
+     * @param {any} target
+     * @param {{expectedHash?: any, remove?: boolean} | any} [options]
+     */
     async compareAndSwap(next, target, {expectedHash, remove} = {}) {
       if (!paths.isolated)
         throw Error('Real host registration is manual; no conditional host mutation is available');
@@ -65,6 +75,11 @@ async function hostIo(paths, {codexRegistrations, codexPath} = {}) {
     removeReceipt: file => rm(file, {force: true}),
   };
 }
+/**
+ * @param {any} paths
+ * @param {any} receipt
+ * @param {{codexRegistrations?: any, codexPath?: any} | any} [options]
+ */
 async function portableBindingMatches(paths, receipt, {codexRegistrations, codexPath} = {}) {
   if (!receipt?.complete) return false;
   if (receipt.manualHost || !paths.isolated) return true;
@@ -207,6 +222,11 @@ export async function resumePortableSetup(paths, pending, options = {}) {
   return plan;
 }
 
+/**
+ * @param {any} paths
+ * @param {any} output
+ * @param {{codexRegistrations?: any, codexPath?: any} | any} [options]
+ */
 export async function removePortableBindings(
   paths,
   output,
@@ -243,6 +263,11 @@ export async function removePortableBindings(
   }
   return found;
 }
+/**
+ * @param {any} paths
+ * @param {any} intent
+ * @param {{afterStep?: (key: any) => any, codexRegistrations?: any, verifyExecution?: any, lifecycle?: any, repairAlreadyStopped?: boolean} | any} [options]
+ */
 async function apply(
   paths,
   intent,
@@ -378,6 +403,11 @@ async function portableReady(paths, intent, options = {}) {
     throw error;
   }
 }
+/**
+ * @param {any} paths
+ * @param {any} intent
+ * @param {{lifecycle?: any, codexRegistrations?: any} | any} [options]
+ */
 async function finishPortable(paths, intent, {lifecycle, codexRegistrations} = {}) {
   const service = await import('./service.mjs'),
     controls = {...service, ...lifecycle};
@@ -405,6 +435,10 @@ async function finishPortable(paths, intent, {lifecycle, codexRegistrations} = {
     return true;
   });
 }
+/**
+ * @param {any} paths
+ * @param {{ask?: any, choose?: any, output?: any, settings?: any, execution?: any, nativeCheckRuntime?: any, afterStep?: any, verifyExecution?: any, codexRegistrations?: any, lifecycle?: any, signal?: any, retryEndpoint?: boolean, approvedChange?: any} | any} [options]
+ */
 export async function setupPortable(
   paths,
   {

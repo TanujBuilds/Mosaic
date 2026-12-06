@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {chmod, copyFile, lstat, mkdir, readFile, realpath, rm, writeFile} from 'node:fs/promises';

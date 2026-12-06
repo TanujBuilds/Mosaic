@@ -1,3 +1,4 @@
+// @ts-check
 import {executionHolds} from '../execution-ownership.mjs';
 import {
   finalizedTaskSetMatches,
@@ -209,7 +210,11 @@ export function configureServiceCapacity(c, requested) {
   if (requested !== undefined) c.store.put('capacity_config', {id: 'service', limit});
   return limit;
 }
-export function assertCapacityConfiguration(c, manifest, {excludeGoalId} = {}) {
+export function assertCapacityConfiguration(
+  c,
+  manifest,
+  {excludeGoalId} = /** @type {{excludeGoalId?: string}} */ ({}),
+) {
   if (!manifest.providerPolicy && !manifest.reviewPolicy?.reviewer) return;
   const held = new Set(
     c.store.db

@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {runRehearsal, inspectRehearsal} from './fixtures/three-worker-rehearsal.mjs';
 

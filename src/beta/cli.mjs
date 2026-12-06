@@ -1,3 +1,4 @@
+// @ts-check
 import {rm} from 'node:fs/promises';
 import {createInterface} from 'node:readline/promises';
 import {isEntry} from '../harness/entry.mjs';
@@ -186,7 +187,7 @@ export async function main(args = process.argv.slice(2)) {
   }
 
   const runOwnerCommand = async (name, args, options = {}) => {
-    const commandArgs = [paths, args, options];
+    const commandArgs = /** @type {[any, any, any]} */ ([paths, args, options]);
     if (name === 'act') return (await import('./owner-actions.mjs')).runOwnerAction(...commandArgs);
     if (name === 'repair') {
       if (!(await (await import('./connection-repair.mjs')).runConnectionRepair(...commandArgs)))

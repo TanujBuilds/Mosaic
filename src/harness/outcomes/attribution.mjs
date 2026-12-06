@@ -1,3 +1,4 @@
+// @ts-check
 import {digest, providerBinding} from '../contracts.mjs';
 import {selectRoute} from '../routing/router.mjs';
 
@@ -6,6 +7,7 @@ const short = value => (typeof value === 'string' ? value.slice(0, 2000) : null)
 
 // Saved provider pins are execution identity. Preferences and readiness choices
 // are deliberately not inputs to attribution, including for old unrouted work.
+/** @param {any} task @param {any} approval @param {(version: any) => any} [approvalForVersion] */
 export function workerAttribution(task, approval, approvalForVersion = () => null) {
   if (!task?.providerBinding) return null;
   const unknown = {

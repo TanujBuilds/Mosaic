@@ -1,3 +1,4 @@
+// @ts-check
 import {matches, protectedPath} from '../project/contracts.mjs';
 import {executionHolds} from './execution-ownership.mjs';
 import {executionFields, assertExecutionAvailable} from './execution.mjs';

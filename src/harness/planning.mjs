@@ -1,3 +1,4 @@
+// @ts-check
 import {assertInferenceCapacity, CapacityWaitError, inferenceWait} from './scheduling/capacity.mjs';
 import {randomUUID} from 'node:crypto';
 import {keys, identifier, normalizeTask, digest, LEARNING_REMOVED, RESEARCH_REMOVED} from './contracts.mjs';
@@ -154,6 +155,9 @@ export class Planner {
     if (saved) return true;
     return !inferenceWait(c, goal, p?.providerBinding ?? goal.manifest.plannerBinding);
   }
+  /**
+   * @param {{goalId?: string}} opts
+   */
   async tick({goalId} = {}) {
     const {c} = this,
       owner = this.worker.owner;
@@ -595,6 +599,12 @@ export class Planner {
       if (this.inflight.get(g.id) === token) this.inflight.delete(g.id);
     }
   }
+  /**
+   * @param {any} p
+   * @param {string} reason
+   * @param {boolean} uncertain
+   * @param {{block?: boolean, g?: any, lease?: any}} opts
+   */
   fail(p, reason, uncertain, {block = false, g, lease} = {}) {
     const c = this.c;
     return c.store.tx(() => {

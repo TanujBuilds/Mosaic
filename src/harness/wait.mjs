@@ -1,3 +1,4 @@
+// @ts-check
 import {setTimeout as delay} from 'node:timers/promises';
 
 // Baseline coordinator/native/legacy task lifecycle; unknown additions fail closed.
@@ -32,6 +33,9 @@ const safeInteger = n => Number.isSafeInteger(n) && n >= 0;
 const fault = code => Object.assign(Error(code), {waitReason: code});
 
 /** Observation only. invoke(name,input,{signal,timeoutMs}) must use the selected read client. */
+/**
+ * @param {any} options
+ */
 export async function waitForState({
   invoke,
   target,

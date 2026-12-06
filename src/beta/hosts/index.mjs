@@ -1,3 +1,4 @@
+// @ts-check
 import {codex} from './codex.mjs';
 import {claudeCode} from './claude-code.mjs';
 import {cursor} from './cursor.mjs';
@@ -129,6 +130,10 @@ export function hostWorkflowDiagnosis(settings, credentials) {
 }
 
 // A bridge call is historical evidence for the saved settings.
+/**
+ * @param {any} hostId
+ * @param {any} [options]
+ */
 export function formatHostReadiness(
   hostId,
   {

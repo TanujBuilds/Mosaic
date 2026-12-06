@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // The Mac release steps from docs/RELEASE_CHECKLIST.md, as commands.
 //
 //   node scripts/release.mjs build   --version NNN --out DIR   Build the candidate from this clean checkout

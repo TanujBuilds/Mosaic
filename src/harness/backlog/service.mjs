@@ -1,3 +1,4 @@
+// @ts-check
 import {digest, identifier, keys, normalizeTask, LEARNING_REMOVED, RESEARCH_REMOVED} from '../contracts.mjs';
 import {isOvernightV2} from '../overnight.mjs';
 import {validateBacklogIdentity, validateBacklogInput} from './contract.mjs';
@@ -182,7 +183,7 @@ export class Backlog {
   }
 
   inspect(input = {}) {
-    return inspectBacklog({...input, c: this.c, worker: this.worker});
+    return inspectBacklog(/** @type {any} */ ({...input, c: this.c, worker: this.worker}));
   }
 
   control(input, key) {

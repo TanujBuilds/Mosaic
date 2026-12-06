@@ -1,3 +1,4 @@
+// @ts-check
 import {clearScreenDown, cursorTo, emitKeypressEvents, moveCursor} from 'node:readline';
 import {PassThrough} from 'node:stream';
 
@@ -182,6 +183,11 @@ export function terminalSetupInput(input, output, signal, interrupt) {
       input.setRawMode(true);
       input.resume();
     },
+    /**
+     * @param {string} title
+     * @param {any[]} options
+     * @param {{value?: any, back?: boolean, stage?: any}} [menuOptions]
+     */
     choose(title, options, {value = options[0].value, back = false, stage} = {}) {
       if (signal.aborted) return Promise.resolve(null);
       return new Promise(resolve => {

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 import {readFile, writeFile, mkdir, rename} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -15,15 +16,30 @@ import {startMcp} from './mcp.mjs';
 import {openObserver} from './personal.mjs';
 
 const defaultRoot = path.join(os.homedir(), 'Library', 'Application Support', 'Frontier Harness');
+/**
+ * @param {string} file
+ * @param {any} value
+ * @returns {Promise<void>}
+ */
 async function atomic(file, value) {
   await mkdir(path.dirname(file), {recursive: true, mode: 0o700});
   const tmp = file + '.' + randomUUID() + '.tmp';
   await writeFile(tmp, JSON.stringify(value, null, 2), {mode: 0o600});
   await rename(tmp, file);
 }
+/**
+ * @param {string} root
+ * @returns {Promise<any>}
+ */
 async function connection(root) {
   return JSON.parse(await readFile(path.join(root, 'connection.json'), 'utf8'));
 }
+/**
+ * @param {string} root
+ * @param {string} name
+ * @param {any} input
+ * @returns {Promise<any>}
+ */
 async function invoke(root, name, input) {
   const cfg = await connection(root),
     url = new URL(cfg.url);
@@ -40,6 +56,10 @@ async function invoke(root, name, input) {
   return result;
 }
 const idleProbeMs = 5000;
+/**
+ * @param {{c: any, signal: AbortSignal, step: (startedAt: number) => Promise<number>, onError: (error: any) => void, refresh?: (() => number) | undefined}} options
+ * @returns {Promise<void>}
+ */
 async function runStateLoop({c, signal, step, onError, refresh}) {
   let revision,
     nextAt = 0;
@@ -64,6 +84,10 @@ async function runStateLoop({c, signal, step, onError, refresh}) {
     await c.store.waitForChange(revision, Math.min(probeMs, Math.max(1, nextAt - c.now())), signal);
   }
 }
+/**
+ * @param {{root: string, configFile?: string, port?: number, runtimeConfig?: any, headless?: boolean, canStop?: (c: any) => void, verifyCurrentWorker?: () => void, startupGuard?: (construct: () => any) => Promise<any>}} options
+ * @returns {Promise<void>}
+ */
 export async function serve({
   root,
   configFile,
@@ -75,28 +99,30 @@ export async function serve({
   startupGuard,
 }) {
   const raw = runtimeConfig ?? (configFile ? JSON.parse(await readFile(configFile, 'utf8')) : {}),
-    config = {
+    config = /** @type {any} */ ({
       ...raw,
       deepseekBaseUrl: raw.deepseekBaseUrl ?? raw.DEEPSEEK_BASE_URL,
       deepseekModelId: raw.deepseekModelId ?? raw.DEEPSEEK_MODEL_ID,
-    },
+    }),
     owner = randomUUID();
   const construct = () => {
-    const coordinator = new Coordinator({
-      root,
-      beta: config.beta,
-      workerProfile: config.workerProfile,
-      providerRegistry: config.providerRegistry,
-      configuredPolicies: config.configuredPolicies,
-      selectedHost: config.hostId,
-      hostRegistry: config.hostRegistry,
-      serviceMaxConcurrentTasks: config.serviceMaxConcurrentTasks,
-      executionPolicy: config.executionPolicy,
-      codexPath: config.codexPath,
-      nativeCheckRuntime: config.nativeCheckRuntime,
-      defaultCodexPath: 'codex',
-      verifyCurrentWorker,
-    });
+    const coordinator = new Coordinator(
+      /** @type {any} */ ({
+        root,
+        beta: config.beta,
+        workerProfile: config.workerProfile,
+        providerRegistry: config.providerRegistry,
+        configuredPolicies: config.configuredPolicies,
+        selectedHost: config.hostId,
+        hostRegistry: config.hostRegistry,
+        serviceMaxConcurrentTasks: config.serviceMaxConcurrentTasks,
+        executionPolicy: config.executionPolicy,
+        codexPath: config.codexPath,
+        nativeCheckRuntime: config.nativeCheckRuntime,
+        defaultCodexPath: 'codex',
+        verifyCurrentWorker,
+      }),
+    );
     try {
       coordinator.acquireWorker(owner);
       return coordinator;
@@ -116,8 +142,8 @@ export async function serve({
           }),
         }
       : undefined;
-  const worker = new Worker({c, owner, config, provider}),
-    dispatcher = new Dispatcher({c, worker, config});
+  const worker = new Worker(/** @type {any} */ ({c, owner, config, provider})),
+    dispatcher = new Dispatcher(/** @type {any} */ ({c, worker, config}));
   const stopWorker = new AbortController();
   for (const task of c.store.all('task').filter(t => t.status === 'uncertain')) {
     try {
@@ -140,9 +166,9 @@ export async function serve({
   };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
-  dispatcher.onStop = () => {
+  /** @type {any} */ (dispatcher).onStop = () => {
     canStop?.(c);
-    if (canStop) dispatcher.quiescing = true;
+    if (canStop) /** @type {any} */ (dispatcher).quiescing = true;
     stop();
   };
   let old;
@@ -246,6 +272,10 @@ export async function serve({
     process.removeListener('SIGINT', stop);
   }
 }
+/**
+ * @param {string[]} [argv]
+ * @returns {Promise<any>}
+ */
 export async function main(argv = process.argv.slice(2)) {
   if (Number(process.versions.node.split('.')[0]) < 24) throw Error('Harness requires Node24 or newer');
   if (!argv.length || argv.includes('--help')) {
@@ -301,14 +331,16 @@ export async function main(argv = process.argv.slice(2)) {
     process.once('SIGINT', cancel);
     process.once('SIGTERM', cancel);
     try {
-      const result = await waitForState({
-        invoke: waitClient(root),
-        target: flags.task ? 'task' : 'operation',
-        id: flags.task ?? flags.operation,
-        cursor: flags.cursor === undefined ? undefined : Number(flags.cursor),
-        timeoutMs: flags['timeout-ms'] === undefined ? 30000 : Number(flags['timeout-ms']),
-        signal: controller.signal,
-      });
+      const result = await waitForState(
+        /** @type {any} */ ({
+          invoke: waitClient(root),
+          target: flags.task ? 'task' : 'operation',
+          id: flags.task ?? flags.operation,
+          cursor: flags.cursor === undefined ? undefined : Number(flags.cursor),
+          timeoutMs: flags['timeout-ms'] === undefined ? 30000 : Number(flags['timeout-ms']),
+          signal: controller.signal,
+        }),
+      );
       process.stdout.write(JSON.stringify(result) + '\n');
       process.exitCode =
         result.outcome === 'ready'
@@ -331,7 +363,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
   if (action === 'mcp') {
     const tools = await invoke(root, 'tools_list', {});
-    await startMcp({tools, invoke: (name, input) => invoke(root, name, input)});
+    await startMcp(/** @type {any} */ ({tools, invoke: (name, input) => invoke(root, name, input)}));
     return;
   }
   if (action === 'status') {

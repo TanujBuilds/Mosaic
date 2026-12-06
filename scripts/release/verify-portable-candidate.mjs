@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // Offline data verification only. Never extract/import/execute candidate bytes.
 import {lstat, realpath, open} from 'node:fs/promises';
 import {constants} from 'node:fs';

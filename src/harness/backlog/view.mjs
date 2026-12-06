@@ -1,3 +1,4 @@
+// @ts-check
 import {identifier} from '../contracts.mjs';
 import {isOvernightV2} from '../overnight.mjs';
 import {retainedProgress} from '../recovery-diagnostics.mjs';

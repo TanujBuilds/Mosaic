@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {canonical, identifier} from '../harness/contracts.mjs';
 import {isLoopbackProvider, workerEndpoint} from '../harness/worker-profile.mjs';
@@ -156,6 +157,9 @@ function uniqueId(settings, base) {
 /**
  * Add one worker. Returns the new settings and, when the worker needs a key,
  * the private reference its key is saved under. The key itself is never here.
+ * @param {any} current
+ * @param {{preset?: string, id?: string, model?: string, url?: string, name?: string, key?: boolean, credentialRefs?: string[]}} [options]
+ * @returns {any}
  */
 export function addWorker(current, {preset = 'custom', id, model, url, name, key, credentialRefs = []} = {}) {
   const settings = structuredClone(normalizeSettings(current));
@@ -254,7 +258,12 @@ const keyStatus = {
   isolated: 'private test file (isolated home)',
 };
 
-/** A plain-words view of the settings file. */
+/**
+ * A plain-words view of the settings file.
+ * @param {any} settings
+ * @param {{file?: any, keys?: any}} [options]
+ * @returns {string}
+ */
 export function formatConfig(settings, {file, keys} = {}) {
   if (!settings) return 'Mosaic is not set up yet. Run mosaic setup to choose your coding app.\n';
   if (settings.schema !== 2) return 'These settings use the old format. Run mosaic migrate to update them.\n';
@@ -378,19 +387,28 @@ Types: ${Object.keys(workerPresets).join(', ')}
 /**
  * Save a changed settings object through the guarded setup journal.
  * Injectable pieces keep the tests on disposable homes.
+ * @param {any} paths
+ * @param {any} before
+ * @param {any} after
+ * @param {any} entries
+ * @param {any} io
+ * @returns {Promise<any>}
  */
 async function saveChange(paths, before, after, entries, io) {
   const {readCredentials} = await import('./settings.mjs');
   const {setupPortable} = await import('./portable-setup.mjs');
   const previousCredentials = await readCredentials(paths);
-  return setupPortable(paths, {
-    output: io.output,
-    settings: after,
-    ...(io.verifyExecution ? {verifyExecution: io.verifyExecution} : {}),
-    ...(io.lifecycle ? {lifecycle: io.lifecycle} : {}),
-    ...(io.codexRegistrations ? {codexRegistrations: io.codexRegistrations} : {}),
-    approvedChange: {previousSettings: before, previousCredentials, entries},
-  });
+  return setupPortable(
+    /** @type {any} */ (paths),
+    /** @type {any} */ ({
+      output: io.output,
+      settings: after,
+      ...(io.verifyExecution ? {verifyExecution: io.verifyExecution} : {}),
+      ...(io.lifecycle ? {lifecycle: io.lifecycle} : {}),
+      ...(io.codexRegistrations ? {codexRegistrations: io.codexRegistrations} : {}),
+      approvedChange: {previousSettings: before, previousCredentials, entries},
+    }),
+  );
 }
 
 async function confirmAndSave(paths, before, after, entries, flags, io) {
@@ -417,7 +435,12 @@ async function readCurrent(paths) {
   return settings;
 }
 
-/** `mosaic config ...`. io: {output, ask(prompt, {secret}), readStdin, ...setup overrides}. */
+/** `mosaic config ...`. io: {output, ask(prompt, {secret}), readStdin, ...setup overrides}.
+ * @param {any} paths
+ * @param {string[]} args
+ * @param {any} io
+ * @returns {Promise<boolean>}
+ */
 export async function runConfig(paths, args, io) {
   const {flags, rest} = parseFlags(args, ['json', 'yes']);
   const [sub, ...more] = rest;
@@ -463,7 +486,12 @@ export async function runConfig(paths, args, io) {
   throw Error('Use mosaic config [set KEY VALUE | apply FILE | path | help]');
 }
 
-/** `mosaic worker ...`. */
+/** `mosaic worker ...`.
+ * @param {any} paths
+ * @param {string[]} args
+ * @param {any} io
+ * @returns {Promise<boolean>}
+ */
 export async function runWorker(paths, args, io) {
   const {flags, rest} = parseFlags(args, ['model', 'id', 'name', 'url', 'no-key', 'key-stdin', 'yes']);
   const [sub, ...more] = rest;

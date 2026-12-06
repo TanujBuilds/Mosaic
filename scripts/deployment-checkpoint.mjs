@@ -1,3 +1,4 @@
+// @ts-check
 // Narrow local binding checkpoint. No subprocesses, services, MCP edits, remote
 // operations or state restoration. Call only from reviewed supervisor code after
 // the separate activation decision. Receipts and safety declarations grant none.

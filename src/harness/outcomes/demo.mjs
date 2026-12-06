@@ -1,3 +1,4 @@
+// @ts-check
 import {mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {Coordinator} from '../coordinator.mjs';
@@ -22,7 +23,7 @@ export async function createOutcomeDemo(root, {firstTask = false} = {}) {
   await git(repo, 'config', '--local', 'user.email', 'fixture@example.invalid');
   await git(repo, 'add', '.');
   await git(repo, 'commit', '-qm', 'Fixture baseline');
-  const c = new Coordinator({root: stateRoot});
+  const c = new Coordinator(/** @type {any} */ ({root: stateRoot}));
   try {
     const goal = c.prepareGoal(
       {
@@ -88,7 +89,9 @@ export async function createOutcomeDemo(root, {firstTask = false} = {}) {
         };
       },
     };
-    const worker = new Worker({c, provider, checksFactory, config: {environment: 'fixture'}});
+    const worker = new Worker(
+      /** @type {any} */ ({c, provider, checksFactory, config: {environment: 'fixture'}}),
+    );
     await worker.drain();
     if (!firstTask) {
       c.review(
@@ -97,7 +100,7 @@ export async function createOutcomeDemo(root, {firstTask = false} = {}) {
       );
       await worker.drain();
     }
-    await new Integration({c, checksFactory}).accept(
+    await new Integration(/** @type {any} */ ({c, checksFactory})).accept(
       {taskId: candidate.id, feedback: 'Fixture operator accepted the candidate and protected checks'},
       'demo-integrate',
     );

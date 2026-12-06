@@ -1,3 +1,4 @@
+// @ts-check
 import {mkdir, writeFile, readFile, readdir, lstat, open} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
@@ -102,7 +103,7 @@ export async function inspectReport(root) {
     }
   };
   const indexBytes = await bounded('evidence-index.json'),
-    index = JSON.parse(indexBytes);
+    index = JSON.parse(/** @type {any} */ (indexBytes));
   if (index.schema !== 1 || !Array.isArray(index.entries) || index.entries.length > 1002)
     throw Error('Invalid evidence index');
   const seen = new Set();

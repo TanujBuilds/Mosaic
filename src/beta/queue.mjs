@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {createInterface} from 'node:readline/promises';
 import {client} from './client.mjs';
@@ -63,6 +64,10 @@ function showQueue(goal, backlog, groupOnly) {
   return lines.join('\n') + '\n';
 }
 
+/**
+ * @param {any} goal
+ * @param {{input?: any, output: any, ask?: any}} options
+ */
 async function guidedBatch(goal, {input = process.stdin, output, ask}) {
   if (!ask && (!input.isTTY || !output.isTTY))
     throw Error('Open an interactive terminal, or use --preview BATCH.json.');

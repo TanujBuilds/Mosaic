@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 import {readdir, stat, lstat, access} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';

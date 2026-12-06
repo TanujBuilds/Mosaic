@@ -1,3 +1,4 @@
+// @ts-check
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {readFile} from 'node:fs/promises';
@@ -5,6 +6,9 @@ import path from 'node:path';
 import {sha} from './beta-archive.mjs';
 import {CURRENT_NODE_RELEASE} from '../../src/project/check-backends/native-node-releases.mjs';
 const exec = promisify(execFile);
+/**
+ * @param {{repo: string, version: string, archiveName: string, archiveHash: string, manifest: any, manifestBytes: Uint8Array, fixture: any, nativeProof: any, verificationRef?: string}} options
+ */
 export async function candidateManifest({
   repo,
   version,

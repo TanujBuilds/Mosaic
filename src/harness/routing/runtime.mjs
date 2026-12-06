@@ -1,3 +1,4 @@
+// @ts-check
 import {
   canClaim,
   capacitySnapshot,
@@ -99,10 +100,15 @@ export function previewRoute(c, {goalId, task}) {
   const goal = c.store.get('goal', goalId);
   assertRoutingApproval(goal);
   const saved = c.store.tasksForGoal(goalId).find(t => t.spec.submissionId === task.submissionId);
-  const spec = normalizeTask(task, saved ? taskRoutingManifest(c, goal, saved) : goal.manifest, c.registry, {
-    checkRoutingEligibility: false,
-    existingTask: saved,
-  });
+  const spec = normalizeTask(
+    task,
+    saved ? taskRoutingManifest(c, goal, saved) : goal.manifest,
+    c.registry,
+    /** @type {any} */ ({
+      checkRoutingEligibility: false,
+      existingTask: saved,
+    }),
+  );
   if (isStartedLegacyTask(saved)) {
     // Validate the proposed current scope and exact old provider without updating
     // its saved version. Preview never grants the explicit rebind still required.
@@ -265,7 +271,7 @@ export async function claimAvailable(worker) {
   for (const task of tasks) {
     const goal = c.store.get('goal', task.goalId);
     if (!isRoutedTask(goal, task) || task.providerBinding) continue;
-    if (!canClaim({task, goal, snapshot: capacitySnapshot(c)}).allowed) continue;
+    if (!canClaim(/** @type {any} */ ({task, goal, snapshot: capacitySnapshot(c)})).allowed) continue;
     const snapshot = {
       taskId: task.id,
       taskHash: task.hash,
