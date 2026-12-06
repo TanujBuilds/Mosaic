@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {canonical} from '../../harness/contracts.mjs';
@@ -102,6 +103,9 @@ export function createHostAdapter({
   const adapter = {
     ...descriptor,
     connectionHelp: Object.freeze(connectionHelp),
+    /**
+     * @param {{paths?: any, launcher?: string, existing?: any}} [options]
+     */
     previewRegistration({paths, launcher, existing} = {}) {
       if (!object(paths)) throw Error('Host paths are required');
       const home = absolute(paths.home, 'host home'),
@@ -142,6 +146,10 @@ export function createHostAdapter({
       };
       return {...value, previewHash: fingerprint(value)};
     },
+    /**
+     * @param {any} preview
+     * @param {{io?: any}} [options]
+     */
     async applyRegistration(preview, {io} = {}) {
       validatePreview(preview);
       ioContract(io);
@@ -200,6 +208,9 @@ export function createHostAdapter({
       await io.writeReceipt(complete, preview.receiptFile);
       return copy(complete);
     },
+    /**
+     * @param {{io?: any, receiptFile?: string}} [options]
+     */
     async removeRegistration({io, receiptFile} = {}) {
       ioContract(io);
       const receipt = await io.readReceipt(receiptFile);

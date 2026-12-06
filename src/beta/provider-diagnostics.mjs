@@ -1,3 +1,4 @@
+// @ts-check
 import {validModelId} from '../adapters/deepseek-http.mjs';
 
 export const SETUP_PROBE_MESSAGE = 'Mosaic setup connectivity probe. Reply with setup ok.';
@@ -71,6 +72,10 @@ export function createProviderDiagnostic(profile, {secrets = []} = {}) {
     failed: false,
   };
 }
+/**
+ * @param {any} profile
+ * @param {{previous?: any, secrets?: any[]}} options
+ */
 function reportFor(profile, {previous, secrets = []}) {
   // Prior reports belong to the same validated snapshot; never retain them across
   // profiles. Clone so a later observation cannot rewrite an already shown one.
