@@ -12,7 +12,7 @@ import {
   repositoryLockId,
   sharedBaseJournalId,
 } from './scheduling/capacity.mjs';
-import {effectiveIntegrationChecks, isOvernightV2} from './overnight.mjs';
+import {effectiveIntegrationChecks, infrastructureCheckFailure, isOvernightV2} from './overnight.mjs';
 import {repairIntegration, assertPendingRepair} from './integration-repair.mjs';
 import {NativeCandidates} from './native-candidates.mjs';
 import {Journal} from '../project/journal.mjs';
@@ -432,6 +432,13 @@ async function combineStart(root, tip, commits) {
     throw Error('Another goal changed the integration branch; combine the pieces by hand');
   return git(root, 'rev-parse', '--verify', `${top.at(-1)}^1`);
 }
+
+const combineChecksEvent = (journal, goalId, tree) =>
+  journal.events.findLast(
+    e => e.type === 'integration.combine.checks' && e.data.goalId === goalId && e.data.tree === tree,
+  )?.data;
+const passedAll = (checkSpecs, checks) =>
+  checkSpecs.every(check => checks?.some(r => r.id === check.id && r.passed));
 
 export class Integration {
   constructor({c, checksFactory, config = {}, signal}) {
@@ -1486,9 +1493,11 @@ export class Integration {
         if (!applied && intent && tip !== intent.from && tip !== intent.commit) intent = null;
         if (!applied && !intent) {
           const start = await combineStart(root, tip, commits),
-            [name, email] = (await git(root, 'log', '-1', '--format=%an%x00%ae', tip)).split('\0'),
+            tree = await git(root, 'rev-parse', '--verify', `${tip}^{tree}`);
+          await this.combinedTreeChecks(target, tasks, tip, tree);
+          const [name, email] = (await git(root, 'log', '-1', '--format=%an%x00%ae', tip)).split('\0'),
             inputs = {
-              tree: await git(root, 'rev-parse', '--verify', `${tip}^{tree}`),
+              tree,
               parent: start,
               message: combinedMessage(target.g, tasks),
               name,
@@ -1521,6 +1530,9 @@ export class Integration {
           e => e.type === 'integration.combine.intent' && e.data.commit === applied.commit,
         )?.data;
         if (!intent) throw Error('Combined commit has no recorded intent');
+        const proof = combineChecksEvent(journal, goalId, intent.tree);
+        if (!passedAll(target.g.manifest.project.checks, proof?.checks))
+          throw Error('Combined commit has no passing check record; inspect the integration journal');
         return this.c.store.tx(() => {
           const goal = this.c.store.get('goal', goalId);
           if (!goal.combined) {
@@ -1532,6 +1544,8 @@ export class Integration {
               commit: intent.commit,
               tree: intent.tree,
               taskIds: tasks.map(task => task.id),
+              checks: proof.checks.map(({id, passed}) => ({id, passed})),
+              checksFrom: proof.source,
               at: this.c.now(),
             };
             this.c.store.put('goal', goal);
@@ -1543,6 +1557,66 @@ export class Integration {
         await target.release();
       }
     });
+  }
+  // Every approved check must pass on the combined tree before the branch moves.
+  // The combined tree is the last piece's tree, so when that piece's integration
+  // already passed every approved check, its record is the proof. Otherwise the
+  // checks run here. Either way the proof is journaled before the intent.
+  async combinedTreeChecks(target, tasks, tip, tree) {
+    const {journal, workspace, g} = target,
+      checkSpecs = g.manifest.project.checks,
+      saved = combineChecksEvent(journal, g.id, tree);
+    if (saved && passedAll(checkSpecs, saved.checks)) {
+      assertBehavioralChecks(saved.behavioralEvidence);
+      return saved;
+    }
+    const last = tasks.find(task => task.integration.commit === tip);
+    if (last && passedAll(checkSpecs, last.integration.checks)) {
+      const proof = {
+        goalId: g.id,
+        tree,
+        source: 'integration',
+        taskId: last.id,
+        checks: checkSpecs.map(check => last.integration.checks.find(r => r.id === check.id)),
+      };
+      await journal.append('integration.combine.checks', proof);
+      return proof;
+    }
+    if (await git(workspace.root, 'diff', 'HEAD', '--name-only'))
+      throw Error('Integration has uncommitted imported edits; recover integration first');
+    const snapshot = await workspace.snapshot(),
+      modes = await checkedFileModes(workspace, snapshot),
+      runner = this.checks(workspace, {goalId: g.id, operationKey: 'combine-checks:' + g.id});
+    await runner.verify(this.signal);
+    const checks = await runner.run(checkSpecs, combineStage(g.id), this.signal);
+    await workspace.assertSnapshot(snapshot);
+    await assertCheckedModes(workspace, snapshot, modes);
+    if ((await git(workspace.root, 'rev-parse', 'HEAD^{tree}')) !== tree)
+      throw Error('Integration tree changed during the combined checks');
+    const behavioralEvidence = behavioralEvidenceFor(g.manifest.project, checkSpecs, checks, snapshot, modes),
+      proof = {
+        goalId: g.id,
+        tree,
+        source: 'combined',
+        snapshot,
+        checks,
+        ...(behavioralEvidence ? {behavioralEvidence} : {}),
+      };
+    await journal.append('integration.combine.checks', proof);
+    if (infrastructureCheckFailure(checks))
+      throw Object.assign(
+        Error(
+          'Protected-check infrastructure failed on the combined tree; inspect the saved check evidence, then retry',
+        ),
+        {retryable: true},
+      );
+    const failed = checks.filter(r => !r.passed).map(r => r.id);
+    if (failed.length)
+      throw Error(
+        `Combined tree failed approved checks: ${failed.join(', ')}. The branch was not moved; inspect the saved check evidence, then combine again`,
+      );
+    assertBehavioralChecks(behavioralEvidence);
+    return proof;
   }
   async startNative(input, key) {
     return this.effect(key, {op: 'native.start', ...input}, () =>
