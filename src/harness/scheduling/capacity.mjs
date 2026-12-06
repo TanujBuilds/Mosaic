@@ -454,16 +454,27 @@ export function canClaim({task, goal, route, snapshot}) {
       reasonCode: 'service_task_capacity',
       explanation: 'Private service task capacity is occupied',
     };
+  // Only pool-worker pieces hold task slots (holdsTaskSlot); coding-app pieces
+  // never do, so the approved plan width counts pool pieces alone.
+  const goalLimit = policy?.maxConcurrentTasks ?? 1,
+    width = goal.manifest.plan?.width,
+    limit = Number.isInteger(width) ? Math.min(goalLimit, width) : goalLimit;
   if (
     active.filter(t => t.goalId === goal.id).length +
       extra.filter(owner => owner.goalId === goal.id).length >=
-    (policy?.maxConcurrentTasks ?? 1)
+    limit
   )
-    return {
-      allowed: false,
-      reasonCode: 'goal_task_capacity',
-      explanation: 'Approved goal task capacity is occupied',
-    };
+    return limit < goalLimit
+      ? {
+          allowed: false,
+          reasonCode: 'plan_width',
+          explanation: `The approved plan runs ${limit} piece${limit === 1 ? '' : 's'} at once`,
+        }
+      : {
+          allowed: false,
+          reasonCode: 'goal_task_capacity',
+          explanation: 'Approved goal task capacity is occupied',
+        };
   const scopeWait = writeScopeWait({task, goal, snapshot});
   if (scopeWait) return scopeWait;
   return {allowed: true, reasonCode: 'capacity_available', explanation: 'Task runner capacity available'};

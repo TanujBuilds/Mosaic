@@ -36,7 +36,13 @@ export function planSummary(manifest) {
   const pool = manifest.providerPolicy?.workers ?? [];
   const checks = manifest.project.checks.map(check => check.id),
     reads = manifest.project.readPaths;
+  // The plan width when it sets one, otherwise the goal's own limit, never above the piece count.
+  const width = Math.min(
+    manifest.plan.width ?? manifest.providerPolicy?.maxConcurrentTasks ?? 1,
+    manifest.plan.pieces.length,
+  );
   return {
+    width,
     pieces: manifest.plan.pieces.map(piece => {
       const profile = pool.find(worker => worker.id === piece.worker);
       const skips = piece.checkIds ? checks.filter(id => !piece.checkIds.includes(id)) : [];
@@ -61,10 +67,12 @@ export function planSummary(manifest) {
   };
 }
 
+export const widthLine = width => `Runs up to ${width} piece${width === 1 ? '' : 's'} at once`;
+
 const paths = (shown, total) =>
   shown.join(', ') + (total > shown.length ? ` and ${total - shown.length} more` : '');
 
-/** One line per piece: the piece, then its worker, then its files. Empty without a plan. */
+/** One line per piece (the piece, then its worker, then its files), then how many run at once. Empty without a plan. */
 export function splitLines(plan) {
   if (!plan?.pieces?.length) return [];
   return [
@@ -79,6 +87,7 @@ export function splitLines(plan) {
           : '') +
         (piece.after ? ` · after ${piece.after.join(', ')}` : ''),
     ),
+    widthLine(plan.width),
   ];
 }
 
