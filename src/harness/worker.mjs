@@ -1,3 +1,4 @@
+// @ts-check
 import {claimAvailable, holdPinnedResource} from './routing/runtime.mjs';
 import {digest} from './contracts.mjs';
 import {
@@ -19,6 +20,9 @@ import {isRegistryClient} from './providers/registry.mjs';
 import {providedRetryHint, terminalProviderFailure} from '../adapters/retry-after.mjs';
 
 export class Worker {
+  /**
+   * @param {{c: any, coordinator?: any, provider?: any, reviewer?: any, checksFactory?: any, owner?: string, config?: any, adapters?: Record<string, any>}} options
+   */
   constructor({
     c,
     coordinator = c,
@@ -45,12 +49,14 @@ export class Worker {
     this.legacyReview = new LegacyReview(this);
     this.integration = new Integration({c: this.c, checksFactory, config, signal: this.shutdown.signal});
     this.planner = new Planner(this);
-    this.overnight = new OvernightLifecycle({
-      c: this.c,
-      ...(config.environment === 'fixture'
-        ? {notify: async () => ({fixture: true}), power: {sync() {}, close() {}}}
-        : {}),
-    });
+    this.overnight = new OvernightLifecycle(
+      /** @type {any} */ ({
+        c: this.c,
+        ...(config.environment === 'fixture'
+          ? {notify: async () => ({fixture: true}), power: {sync() {}, close() {}}}
+          : {}),
+      }),
+    );
     this.adapters = {
       coding: new CodingAdapter(this),
       ...adapters,
@@ -149,14 +155,14 @@ export class Worker {
         try {
           this.c.verifyWorkerBinding(this.c.store.get('goal', current.goalId), current);
         } catch (error) {
-          error.requestOutcome = 'not_dispatched';
-          error.bindingChanged = true;
+          /** @type {any} */ (error).requestOutcome = 'not_dispatched';
+          /** @type {any} */ (error).bindingChanged = true;
           throw error;
         }
       }
       if (current.providerModel && current.providerModel !== model) {
         const e = Error('DeepSeek model differs from pinned task model');
-        e.requestOutcome = 'completed';
+        /** @type {any} */ (e).requestOutcome = 'completed';
         throw e;
       }
       if (!current.providerModel) {
@@ -413,16 +419,18 @@ export class Worker {
         ['queued', 'suspended'].includes(t.status) &&
         t.spec.actor === 'deepseek' &&
         t.executionActor !== 'codex' &&
-        canClaim({
-          task: t,
-          goal,
-          snapshot: {
-            ...(snapshot ??= capacitySnapshot(c)),
-            activeTasks: [],
-            planning: [],
-            autonomousParallelBusy: false,
-          },
-        }).allowed
+        canClaim(
+          /** @type {any} */ ({
+            task: t,
+            goal,
+            snapshot: {
+              ...(snapshot ??= capacitySnapshot(c)),
+              activeTasks: [],
+              planning: [],
+              autonomousParallelBusy: false,
+            },
+          }),
+        ).allowed
       );
     });
   }
@@ -548,7 +556,10 @@ export class Worker {
           current.owner = null;
           current.capacityWait = {
             reasonCode: error.reasonCode,
-            ...(error.requestKey ? {requestKey: error.requestKey} : {}),
+            // prettier-ignore
+            ...((/** @type {any} */ (error)).requestKey
+              ? {requestKey: (/** @type {any} */ (error)).requestKey}
+              : {}),
           };
           this.c.store.put('task', current);
           return {waiting: true, reasonCode: error.reasonCode};
@@ -570,7 +581,7 @@ export class Worker {
   notify() {
     const wake = this.wake;
     this.wake = Promise.withResolvers();
-    wake.resolve();
+    /** @type {any} */ (wake).resolve();
   }
   launch(map, key, action, {task = false} = {}) {
     const entry = {key, promise: null};
@@ -579,7 +590,8 @@ export class Worker {
       .then(action)
       .then(
         result => {
-          if (task || (result && !result.waiting)) {
+          // prettier-ignore
+          if (task || ((/** @type {any} */ (result)) && !(/** @type {any} */ (result)).waiting)) {
             this.finished.push({result});
             this.notify();
           }

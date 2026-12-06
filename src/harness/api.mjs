@@ -1,3 +1,4 @@
+// @ts-check
 import http from 'node:http';
 import {readRequestBody as body} from './http-body.mjs';
 import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
@@ -34,6 +35,10 @@ export function redactPaths(message, {full = false} = {}) {
   return text;
 }
 
+/**
+ * @param {{dispatcher?: any, token?: string, viewerToken?: string, trustedOrigins?: string[], port?: number, host?: string, headless?: boolean}} [options]
+ * @returns {Promise<any>}
+ */
 export async function startApi({
   dispatcher,
   token,
@@ -283,15 +288,15 @@ export async function startApi({
   server.keepAliveTimeout = 1000;
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, host, resolve);
+    /** @type {any} */ (server).listen(port, host, resolve);
   });
-  url = `http://${host}:${server.address().port}`;
+  url = `http://${host}:${/** @type {any} */ (server.address()).port}`;
   return {
     url,
     server,
     close: () =>
       new Promise((resolve, reject) => {
-        server.close(e => (e ? reject(e) : resolve()));
+        server.close(e => (e ? reject(e) : /** @type {() => void} */ (resolve)()));
         server.closeIdleConnections();
       }),
   };

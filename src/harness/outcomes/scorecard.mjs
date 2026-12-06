@@ -1,3 +1,4 @@
+// @ts-check
 import {summarizeOutcomes} from './aggregate.mjs';
 
 // Job scorecard (roadmap R21). One row per coding job, built only from saved

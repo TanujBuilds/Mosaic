@@ -1,3 +1,4 @@
+// @ts-check
 import {controlBinding, ownerInbox} from './owner-inbox.mjs';
 import {createHash} from 'node:crypto';
 import {keys, identifier, integer, canonical, digest} from './contracts.mjs';
@@ -745,13 +746,15 @@ export class Observer {
       goalArgs = q.goalId ? [q.goalId] : [];
     // Sort row IDs, then fetch payloads in the requested order. Saved checks
     // and model output can make each payload larger than SQLite's sort buffer.
-    const tasks = Array.from(
-      db
-        .prepare(
-          `SELECT rowid FROM records WHERE kind='task'${goalFilter} AND (? IS NULL OR COALESCE(json_extract(data,'$.executionActor'),json_extract(data,'$.spec.actor'))=?) ORDER BY json_extract(data,'$.status') NOT IN ('accepted','failed','partial','cancelled') DESC,rowid DESC LIMIT 501`,
-        )
-        .iterate(...goalArgs, q.actor, q.actor),
-      row => JSON.parse(readRecord.get(row.rowid).data),
+    const tasks = /** @type {any} */ (
+      Array.from(
+        db
+          .prepare(
+            `SELECT rowid FROM records WHERE kind='task'${goalFilter} AND (? IS NULL OR COALESCE(json_extract(data,'$.executionActor'),json_extract(data,'$.spec.actor'))=?) ORDER BY json_extract(data,'$.status') NOT IN ('accepted','failed','partial','cancelled') DESC,rowid DESC LIMIT 501`,
+          )
+          .iterate(...goalArgs, q.actor, q.actor),
+        row => JSON.parse(readRecord.get(row.rowid).data),
+      )
     );
     const selected = tasks.slice(0, 500);
     const agents = this.c.store.db

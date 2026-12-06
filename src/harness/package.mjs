@@ -1,3 +1,4 @@
+// @ts-check
 import {mkdir, readFile, writeFile, readdir, lstat, open, opendir} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
@@ -262,7 +263,7 @@ export async function verifyPackage(destination) {
   const manifest = parseVerificationJson(
     await readVerificationFile(
       path.join(destination, 'package-manifest.json'),
-      {metadataLimit: verificationLimits.manifest, label: 'package manifest'},
+      /** @type {any} */ ({metadataLimit: verificationLimits.manifest, label: 'package manifest'}),
       buffer,
     ),
     'manifest',
@@ -368,7 +369,7 @@ export async function verifyPackage(destination) {
   if (manifest.dependenciesInstalled) {
     const metadata = file => {
       if (!dependencyMetadata.has(file)) {
-        const error = Error('ENOENT: Missing inventoried runtime dependency metadata');
+        const error = /** @type {any} */ (Error('ENOENT: Missing inventoried runtime dependency metadata'));
         error.code = 'ENOENT';
         throw error;
       }
@@ -398,7 +399,7 @@ export function renderLaunchAgent({node, entry, root, config, port = 4332, logs}
 }
 async function main() {
   const args = process.argv.slice(2),
-    options = {};
+    options = /** @type {any} */ ({});
   while (args.length) {
     const flag = args.shift();
     if (['--dependencies', '--offline'].includes(flag)) options[flag.slice(2)] = true;

@@ -1,3 +1,4 @@
+// @ts-check
 import {isDeepStrictEqual} from 'node:util';
 import {digest} from '../contracts.mjs';
 import {classifyTaskOutcome} from './classify.mjs';

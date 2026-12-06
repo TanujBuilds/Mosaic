@@ -1,3 +1,4 @@
+// @ts-check
 import {
   assertInferenceCapacity,
   CapacityWaitError,
@@ -98,6 +99,10 @@ export class LegacyReview {
       profileHash: digest(reviewer),
     });
   }
+  /**
+   * @param {{taskId?: string, legacyOnly?: boolean}} [options]
+   * @returns {Promise<any>}
+   */
   async tick({taskId, legacyOnly = false} = {}) {
     if (taskId ? this.inflight.has(taskId) : this.inflight.size) return null;
     const parallel = serviceCapacity(this.c) > 1;
