@@ -1,5 +1,7 @@
 # Publish Mosaic Desktop 0.1.2
 
+> **Not yet runnable on `main`.** Step 2 edits the installer's `$desktop_release` pin, and the installer on `main` does not have the desktop choice yet. Add that choice (and its `test/release-bootstrap.test.mjs` cases) in a separate, reviewed installer change first. The packager and the Mac app build and test without it.
+
 Use an Apple silicon Mac running macOS 26 or later. The release owner needs the project’s Developer ID Application identity, its independently known Apple Team ID and a configured `notarytool` Keychain profile. Keep the identity’s private key and profile credentials in Keychain. Use a reviewed source checkout and the portable archive pinned in the packager.
 
 1. Build the public disk image in a new output directory. The packager signs, notarizes and staples the app and the final disk image. A local build can exercise the app but cannot activate the public installer.
