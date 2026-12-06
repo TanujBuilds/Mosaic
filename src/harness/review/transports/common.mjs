@@ -1,3 +1,4 @@
+// @ts-check
 import {profileIdentity} from '../../providers/contracts.mjs';
 import {validModelId} from '../../../adapters/deepseek-http.mjs';
 
@@ -29,7 +30,7 @@ export const verdictSchema = {
   required: ['decision', 'feedback', 'findings'],
 };
 export function fail(message, outcome = 'completed', status) {
-  const error = Error(message);
+  const error = /** @type {any} */ (Error(message));
   error.requestOutcome = outcome;
   if (status !== undefined) error.httpStatus = status;
   return error;
@@ -122,7 +123,11 @@ async function boundedBody(response, limit, signal) {
   }
   return Buffer.concat(chunks).toString('utf8');
 }
-/** One request, never a retry, discovery probe, executable tool or alternate endpoint. */
+/**
+ * One request, never a retry, discovery probe, executable tool or alternate endpoint.
+ * @param {{profile?: any, apiKey?: string, fetchImpl?: any, timeoutMs?: number, maxResponseBytes?: number}} options
+ * @param {any} protocol
+ */
 export function reviewerTransport(
   {
     profile: raw,
@@ -166,6 +171,7 @@ export function reviewerTransport(
   } catch {
     throw fail('Reviewer request configuration is invalid', 'not_dispatched');
   }
+  /** @param {{evidence?: any, profile?: any, signal?: AbortSignal, maxOutputTokens?: any, beforeDispatch?: any}} [request] */
   const review = async ({
     evidence,
     profile: requestedProfile,

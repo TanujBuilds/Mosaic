@@ -1,3 +1,4 @@
+// @ts-check
 import http from 'node:http';
 import https from 'node:https';
 import {StringDecoder} from 'node:string_decoder';
@@ -9,7 +10,7 @@ const MAX_WIRE = 8 * 1024 * 1024,
   MAX_RESPONSE = 512 * 1024,
   MAX_CAPTURE = 128 * 1024;
 function failure(message, outcome = 'unknown', status, category = 'protocol') {
-  const e = new Error(message);
+  const e = /** @type {any} */ (new Error(message));
   e.requestOutcome = outcome;
   e.requestOperation = 'inference';
   if (status !== undefined) e.httpStatus = status;
@@ -246,7 +247,7 @@ export function streamCompletion(
         ? label + ' call interrupted'
         : timeout.aborted
           ? `${label} call timed out after ${timeoutMs} ms`
-          : `${label} stream connection failed: ${e.code ?? 'connection error'}`;
+          : `${label} stream connection failed: ${/** @type {any} */ (e).code ?? 'connection error'}`;
       fail(
         failure(
           message,
