@@ -42,6 +42,8 @@ Honest note on cost: matched benchmarks against plain Codex have not shown a gen
 
 ## Install on an Apple Silicon Mac
 
+<!-- mosaic-desktop-release -->
+
 You need macOS 26 or later. Paste this into Terminal from any folder. It installs the [Mosaic Beta .297 release](https://github.com/TanujBuilds/Mosaic/releases/tag/v0.1.0-beta.297) for your Mac account and guides you to your first task.
 
 ```sh

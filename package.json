@@ -6,6 +6,7 @@
   "description": "Mosaic: take a coding request from your project chat to one checked, independently reviewed Git commit",
   "scripts": {
     "test": "node scripts/test-source.mjs portable",
+    "test:desktop": "node --test 'desktop/**/*.test.mjs'",
     "test:observer": "node checks/observer-ui.mjs",
     "test:source": "node scripts/test-source.mjs portable",
     "test:darwin": "node scripts/test-source.mjs darwin-required",
