@@ -406,6 +406,13 @@ export class Goals {
           (!g.combined || !integrated.every(t => g.combined.taskIds.includes(t.id)))
         )
           throw Error('Combine the pieces into one commit before finalizing');
+        if (
+          g.combined &&
+          !g.manifest.project.checks.every(check =>
+            g.combined.checks?.some(r => r.id === check.id && r.passed),
+          )
+        )
+          throw Error('The combined commit has not passed every approved check');
       }
       const spending = {model: this.c.store.spent(g.id).model ?? 0, search: 0, download: 0, codexReview: 0};
       for (const t of tasks)
