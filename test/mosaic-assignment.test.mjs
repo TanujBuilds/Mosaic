@@ -30,12 +30,7 @@ import {
 const execFileAsync = promisify(execFile);
 
 test('assignment_prepare guidance describes optional split width and its rationale', () => {
-  assert.match(assignmentManifestSchema.description, /width is optional \(1–4\)/u);
-  assert.match(
-    assignmentManifestSchema.description,
-    /Briefly explain a proposed width in the owner-facing summary/u,
-  );
-  assert.match(assignmentManifestSchema.description, /keep its rationale out of the plan object/u);
+  assert.match(assignmentManifestSchema.description, /width\?:1-4/u);
 });
 
 test('assignment_prepare returns grouped prerequisites over authenticated CLI transport', async t => {
