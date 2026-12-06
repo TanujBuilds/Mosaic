@@ -178,6 +178,8 @@ export class Store {
       if (version === 1 || (version === 0 && this.db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()))
         this.#migrateFromV1(file, version, migrationStep, freeBytes);
       this.db.exec(`${schema}\nPRAGMA user_version=${schemaVersion};`);
+      // The removed learning feature's search table. Older builds create it again on their own if needed.
+      this.db.exec('DROP TABLE IF EXISTS memory_fts');
     } catch (error) {
       this.db.close();
       this.db = null;

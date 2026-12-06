@@ -662,3 +662,36 @@ test('scans that never need a saved reply skip it and never touch blobs', t => {
   assert.equal(store.allWithoutResults('operation').length, 2);
   assert.throws(() => store.allWithoutResults('task'), /reads only/);
 });
+
+test('the removed learning search table is dropped on open and lesson rows stay', t => {
+  const dir = stateRoot(t);
+  const opened = new Store(dir);
+  opened.close();
+
+  // A database made by an older build: the removed learning feature's FTS5
+  // search table still exists, alongside saved lesson records.
+  const db = new DatabaseSync(databaseFile(dir));
+  try {
+    db.exec('CREATE VIRTUAL TABLE memory_fts USING fts5(lesson_id UNINDEXED, content)');
+    db.prepare("INSERT INTO memory_fts VALUES('l1', 'some lesson content')").run();
+    db.prepare("INSERT INTO records(kind,id,data) VALUES('lesson','l1','{\"id\":\"l1\"}')").run();
+  } finally {
+    db.close();
+  }
+
+  const store = new Store(dir);
+  try {
+    // The search table is gone on open; every shadow table goes with it.
+    const leftover = store.db.prepare("SELECT name FROM sqlite_schema WHERE name LIKE 'memory_fts%'").all();
+    assert.deepEqual(leftover, []);
+    // The saved lesson record is untouched.
+    const lesson = store.db.prepare("SELECT data FROM records WHERE kind='lesson' AND id='l1'").get();
+    assert.equal(lesson.data, '{"id":"l1"}');
+  } finally {
+    store.close();
+  }
+
+  // Reopening is safe: a database without the table drops nothing.
+  const again = new Store(dir);
+  again.close();
+});
