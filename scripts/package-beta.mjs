@@ -317,17 +317,19 @@ async function build(opts) {
     await writeFile(archive + '.sha256', checksum + '  ' + archiveName + '\n');
     await rename(archive, path.join(output, archiveName));
     await rename(archive + '.sha256', path.join(output, archiveName + '.sha256'));
-    const candidate = await candidateManifest({
-      repo,
-      version: opts.version,
-      archiveName,
-      archiveHash: checksum,
-      manifest,
-      manifestBytes: /** @type {any} */ (manifestBytes),
-      fixture: !!opts.fixture,
-      nativeProof,
-      verificationRef: opts['verification-ref'],
-    });
+    const candidate = await candidateManifest(
+      /** @type {any} */ ({
+        repo,
+        version: opts.version,
+        archiveName,
+        archiveHash: checksum,
+        manifest,
+        manifestBytes,
+        fixture: !!opts.fixture,
+        nativeProof,
+        verificationRef: opts['verification-ref'],
+      }),
+    );
     await writeFile(path.join(output, stem + '.candidate.json'), JSON.stringify(candidate, null, 2) + '\n', {
       flag: 'wx',
       mode: 0o644,
