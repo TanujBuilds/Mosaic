@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {rm} from 'node:fs/promises';
 import {openSync, closeSync, fstatSync, lstatSync, readSync, realpathSync, constants} from 'node:fs';
@@ -534,6 +535,12 @@ async function saveMigrationStep(paths, snapshot, key, value) {
   snapshot[key] = structuredClone(value);
   assertMigrationSnapshot(paths, snapshot);
 }
+/**
+ * @param {any} paths
+ * @param {any} intent
+ * @param {any} snapshot
+ * @param {{afterStep?: (key: any) => any} | any} [options]
+ */
 async function applyMigration(paths, intent, snapshot, {afterStep = async () => {}} = {}) {
   assertMigrationSnapshot(paths, snapshot);
   assertApprovedMigration(intent, snapshot);
@@ -581,6 +588,11 @@ export async function assertMigrationStartupReady(paths, settings) {
     throw Error('Settings migration is incomplete; resume it before coordinator startup.');
   return true;
 }
+/**
+ * @param {any} paths
+ * @param {any} intent
+ * @param {{options?: {lifecycle?: any, afterStep?: (key: any) => any} | any, create?: boolean} | any} [input]
+ */
 async function migrationPhase(paths, intent, {options = {}, create = false} = {}) {
   const snapshot = migrationSnapshot(paths);
   assertApprovedMigration(intent, snapshot, {create});

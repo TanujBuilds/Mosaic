@@ -1,3 +1,4 @@
+// @ts-check
 import {constants} from 'node:fs';
 import {lstat, open, realpath, link, unlink} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
@@ -185,6 +186,10 @@ async function stat(file) {
 }
 const inside = (parent, file) => file === parent || file.startsWith(parent + path.sep);
 // Check each component rather than letting realpath silently accept an alias.
+/**
+ * @param {string} directory
+ * @param {{home?: any, privateRoot?: any}} [options]
+ */
 async function directories(directory, {home, privateRoot} = {}) {
   let current = path.parse(directory).root;
   for (const part of directory.slice(current.length).split(path.sep).filter(Boolean)) {
@@ -328,7 +333,9 @@ async function localMetadata(paths, bundle) {
       },
     ],
   ];
-  for (const [key, name, prefix, project] of specs) {
+  for (const [key, name, prefix, project] of /** @type {Array<[any, any, any, (raw: any) => any]>} */ (
+    specs
+  )) {
     try {
       const value = await metadata(paths, name);
       if (value) bundle.local[key] = {state: 'reported', ...project(value)};
@@ -444,6 +451,10 @@ async function request(invoke, name, input, ms) {
     controller.abort();
   }
 }
+/**
+ * @param {string} home
+ * @param {{invoke?: any, viewerTimeoutMs: number, deadlineMs: number}} options
+ */
 async function collectDirect(home, {invoke, viewerTimeoutMs, deadlineMs}) {
   const start = performance.now(),
     bundle = emptyBundle();
@@ -491,7 +502,10 @@ async function collectDirect(home, {invoke, viewerTimeoutMs, deadlineMs}) {
     }
     bundle.collection.viewerCalls++;
     try {
-      project(await request(invoke, name, input, Math.min(viewerTimeoutMs, remaining)), bundle);
+      /** @type {(value: any, bundle: any) => void} */ (project)(
+        await request(invoke, name, input, Math.min(viewerTimeoutMs, remaining)),
+        bundle,
+      );
     } catch (cause) {
       diagnostic(bundle, cause?.supportCode === 'VIEWER_TIMEOUT' ? 'VIEWER_TIMEOUT' : 'VIEWER_UNAVAILABLE');
     }
@@ -546,6 +560,10 @@ function collectInChild(home, options) {
 }
 
 /** Fixture invoke is trusted: it replaces connection access and must be read-only. */
+/**
+ * @param {{home?: string} | any} [input]
+ * @param {any} [options]
+ */
 export async function collectSupportBundle({home} = {}, options = {}) {
   if (!absolute(home)) throw error('INVALID_HOME');
   const controls = {
@@ -615,6 +633,11 @@ function parseArgs(argv) {
   if (!result.home) throw error('USAGE');
   return result;
 }
+/**
+ * @param {any} stream
+ * @param {string} bytes
+ * @returns {Promise<void>}
+ */
 const print = (stream, bytes) =>
   new Promise((resolve, reject) => {
     let settled = false;
@@ -682,18 +705,21 @@ if (
   process.argv[2] === '--collect-worker' &&
   process.send
 ) {
-  process.once('message', async message => {
-    let bundle;
-    try {
-      if (!absolute(message?.home)) throw error('INVALID_HOME');
-      bundle = await collectDirect(message.home, {
-        viewerTimeoutMs: limit(message.viewerTimeoutMs, L.viewerTimeoutMs),
-        deadlineMs: limit(message.deadlineMs, L.deadlineMs),
-      });
-    } catch {
-      bundle = emptyBundle();
-      diagnostic(bundle, 'COLLECTOR_FAILED');
-    }
-    process.send(bundle, () => process.disconnect());
-  });
+  process.once(
+    'message',
+    /** @param {any} message */ async message => {
+      let bundle;
+      try {
+        if (!absolute(message?.home)) throw error('INVALID_HOME');
+        bundle = await collectDirect(message.home, {
+          viewerTimeoutMs: limit(message.viewerTimeoutMs, L.viewerTimeoutMs),
+          deadlineMs: limit(message.deadlineMs, L.deadlineMs),
+        });
+      } catch {
+        bundle = emptyBundle();
+        diagnostic(bundle, 'COLLECTOR_FAILED');
+      }
+      process.send(bundle, () => process.disconnect());
+    },
+  );
 }

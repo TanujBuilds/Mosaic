@@ -1,3 +1,4 @@
+// @ts-check
 import {cp, rename, rm} from 'node:fs/promises';
 import {createInterface} from 'node:readline/promises';
 import {fileURLToPath} from 'node:url';
@@ -525,6 +526,10 @@ async function recoverLocked(paths, lifecycle) {
   await rm(transactionFile(paths));
   return {recovered: true};
 }
+/**
+ * @param {any} paths
+ * @param {{lifecycle?: any}} [options]
+ */
 export async function recoverInstallation(paths, {lifecycle: injected} = {}) {
   const lifecycle = lifecycleFor(paths, injected),
     outcome = await withLock(paths, () => recoverLocked(paths, lifecycle));
@@ -532,6 +537,11 @@ export async function recoverInstallation(paths, {lifecycle: injected} = {}) {
   return outcome.recovered;
 }
 
+/**
+ * @param {any} paths
+ * @param {string} payload
+ * @param {{noPath?: boolean, service?: boolean, afterStep?: (event: any) => any, lifecycle?: any}} [options]
+ */
 export async function install(
   paths,
   payload,
