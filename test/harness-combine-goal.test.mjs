@@ -122,6 +122,38 @@ const head = async f => {
   return git(goal.integration.worktree, 'rev-parse', goal.integration.branch);
 };
 
+// Drop the last piece's check record, as if its integration ran only some of
+// the approved checks, so combining has to run them on the combined tree.
+function narrowLastProof(f, tip) {
+  f.c.store.tx(() => {
+    const task = f.c.store.tasksForGoal(f.g.id).find(t => t.integration.commit === tip);
+    task.integration.checks = [];
+    f.c.store.put('task', task);
+  });
+}
+
+// A check runner that records each run's key and reports `outcome` for every check.
+function scriptedChecks(outcome = {code: 0}) {
+  const keys = [];
+  return {
+    keys,
+    factory: () => ({
+      verify: async () => ({fixture: true}),
+      run: async (checks, key) => {
+        keys.push(key);
+        return checks.map(check => ({
+          id: check.id,
+          stdout: '',
+          stderr: '',
+          screenshots: [],
+          ...outcome,
+          passed: outcome.code === 0,
+        }));
+      },
+    }),
+  };
+}
+
 // Make the next matching journal append fail once, like a crash at that point.
 function crashOn(t, match, {after = false} = {}) {
   const append = Journal.prototype.append;
@@ -167,6 +199,9 @@ test('three accepted pieces combine into one commit on the start commit', async 
   );
   assert.deepEqual(f.c.store.get('goal', f.g.id).combined, combined);
   assert.equal(f.c.store.events(0, 1000).filter(event => event.type === 'goal.combined').length, 1);
+  // The last piece's integration already passed every approved check on this tree.
+  assert.deepEqual(combined.checks, [{id: 'verify', passed: true}]);
+  assert.equal(combined.checksFrom, 'integration');
 });
 
 test('combining twice returns the same commit and adds none', async t => {
@@ -280,4 +315,93 @@ test('a goal on a base that contains the combined commit does not need the piece
   await git(f.repo, 'merge', '--ff-only', combined.commit);
   const next = plainGoal(f, 'next', {project: {baseCommit: combined.commit}});
   assert.equal(await f.integration.executionBase(next.id), combined.commit);
+});
+
+test('combining runs every approved check when the last piece did not cover them', async t => {
+  const f = await fixture(t);
+  await acceptAll(f);
+  const tip = await head(f),
+    keys = [];
+  narrowLastProof(f, tip);
+  const integration = new Integration({
+    c: f.c,
+    checksFactory: checksFactory((w, checks, key) => keys.push(key)),
+  });
+  const combined = await integration.combineGoal(f.g.id, 'combine');
+  assert.deepEqual(keys, [`combine-${f.g.id}`]);
+  assert.deepEqual(combined.checks, [{id: 'verify', passed: true}]);
+  assert.equal(combined.checksFrom, 'combined');
+  assert.notEqual(await head(f), tip);
+});
+
+test('a failing check on the combined tree refuses and leaves the branch alone', async t => {
+  const f = await fixture(t);
+  await acceptAll(f);
+  const tip = await head(f);
+  narrowLastProof(f, tip);
+  const failing = scriptedChecks({code: 1, stderr: 'assertion failed'});
+  await assert.rejects(
+    new Integration({c: f.c, checksFactory: failing.factory}).combineGoal(f.g.id, 'combine'),
+    /Combined tree failed approved checks: verify\. The branch was not moved/,
+  );
+  assert.equal(await head(f), tip);
+  assert.equal(f.c.store.get('goal', f.g.id).combined, undefined);
+  assert.throws(
+    () => new Goals(f.c).finalize({goalId: f.g.id, summary: 'Done'}, 'final'),
+    /Combine the pieces into one commit before finalizing/,
+  );
+  // Once the checks pass, the same key combines: a failure is not saved as the result.
+  const passing = scriptedChecks();
+  const combined = await new Integration({c: f.c, checksFactory: passing.factory}).combineGoal(
+    f.g.id,
+    'combine',
+  );
+  assert.deepEqual(passing.keys, [`combine-${f.g.id}`]);
+  assert.equal(await head(f), combined.commit);
+});
+
+test('an infrastructure failure on the combined tree is retryable and moves nothing', async t => {
+  const f = await fixture(t);
+  await acceptAll(f);
+  const tip = await head(f);
+  narrowLastProof(f, tip);
+  const broken = scriptedChecks({code: null, stopped: true});
+  await assert.rejects(
+    new Integration({c: f.c, checksFactory: broken.factory}).combineGoal(f.g.id, 'combine'),
+    error => error.retryable === true && /infrastructure failed on the combined tree/.test(error.message),
+  );
+  assert.equal(await head(f), tip);
+});
+
+test('a crash after the combined checks reuses their record instead of running them again', async t => {
+  const f = await fixture(t);
+  await acceptAll(f);
+  narrowLastProof(f, await head(f));
+  const runs = scriptedChecks(),
+    integration = new Integration({c: f.c, checksFactory: runs.factory});
+  const restore = crashOn(t, type => type === 'integration.combine.intent');
+  await assert.rejects(integration.combineGoal(f.g.id, 'combine'), /Simulated crash/);
+  restore();
+  const combined = await integration.combineGoal(f.g.id, 'combine');
+  assert.equal(runs.keys.length, 1);
+  assert.equal(combined.checksFrom, 'combined');
+  const journal = await f.integration.integrationJournal(f.c.store.get('goal', f.g.id)),
+    saved = journal.events.filter(e => e.type === 'integration.combine.checks');
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].data.tree, combined.tree);
+});
+
+test('finalize refuses a combined commit without passing checks', async t => {
+  const f = await fixture(t);
+  await acceptAll(f);
+  await f.integration.combineGoal(f.g.id, 'combine');
+  f.c.store.tx(() => {
+    const goal = f.c.store.get('goal', f.g.id);
+    goal.combined.checks = [{id: 'verify', passed: false}];
+    f.c.store.put('goal', goal);
+  });
+  assert.throws(
+    () => new Goals(f.c).finalize({goalId: f.g.id, summary: 'Done'}, 'final'),
+    /The combined commit has not passed every approved check/,
+  );
 });
