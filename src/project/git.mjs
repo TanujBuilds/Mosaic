@@ -1,3 +1,4 @@
+// @ts-check
 import {execFile, spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync} from 'node:fs';
@@ -123,6 +124,11 @@ export function gitInvocation(
   };
 }
 
+/**
+ * @param {string} cwd
+ * @param {string[]} args
+ * @param {any} [options]
+ */
 function argumentsFor(cwd, args, {timeout = 60_000, ...policy} = {}) {
   const invocation = gitInvocation(args, policy);
   return [
@@ -139,8 +145,13 @@ function argumentsFor(cwd, args, {timeout = 60_000, ...policy} = {}) {
   ];
 }
 
+/**
+ * @param {string} cwd
+ * @param {string[]} args
+ * @param {any} [options]
+ */
 async function invoke(cwd, args, {input, ...options} = {}) {
-  const [file, argv, {env, timeout, maxBuffer}] = argumentsFor(cwd, args, options);
+  const [file, argv, {env, timeout, maxBuffer}] = /** @type {any} */ (argumentsFor(cwd, args, options));
   const result = await command([file, ...argv], {cwd, env, timeoutMs: timeout, maxBuffer, input, raw: true});
   if (!result.stopped && result.code === 0) return result.stdout;
   const stderr = result.stderr.toString('utf8').trim();
@@ -151,8 +162,13 @@ async function invoke(cwd, args, {input, ...options} = {}) {
   });
 }
 
+/**
+ * @param {string} cwd
+ * @param {string[]} args
+ * @param {any} [options]
+ */
 function invokeSync(cwd, args, {input, ...options} = {}) {
-  const [file, argv, opts] = argumentsFor(cwd, args, options);
+  const [file, argv, opts] = /** @type {any} */ (argumentsFor(cwd, args, options));
   const result = spawnSync(file, argv, {
     ...opts,
     input,
@@ -160,7 +176,7 @@ function invokeSync(cwd, args, {input, ...options} = {}) {
   });
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    const stderr = result.stderr.toString('utf8');
+    const stderr = /** @type {any} */ (result.stderr).toString('utf8');
     throw Object.assign(Error(`git ${args[0]} failed: ${stderr.trim()}`), {code: result.status, stderr});
   }
   return result.stdout;
@@ -174,6 +190,7 @@ function stat(file) {
   }
 }
 
+/** @returns {any} */
 function unsupportedConfig() {
   return Object.assign(
     Error(
@@ -277,7 +294,9 @@ function configResult(bytes) {
   if (configResults.has(key)) return configResults.get(key);
   let names;
   try {
-    names = invokeSync('/', configArgs, {...configOptions, input: bytes}).toString('utf8');
+    names = /** @type {any} */ (invokeSync('/', configArgs, {...configOptions, input: bytes})).toString(
+      'utf8',
+    );
   } catch (error) {
     if (error.code !== 1 || error.stderr) throw unsupportedConfig();
     names = '';
@@ -340,7 +359,7 @@ async function commitIdentity(keys) {
     xdg = process.env.XDG_CONFIG_HOME;
   if (!path.isAbsolute(home)) return [];
   const query = ['config', '--global', '--no-includes', '--null', '--get-regexp', userIdentityPattern];
-  const [file, argv, options] = argumentsFor('/', query, configOptions);
+  const [file, argv, options] = /** @type {any} */ (argumentsFor('/', query, configOptions));
   const env = {...options.env, HOME: home, ...(xdg && path.isAbsolute(xdg) ? {XDG_CONFIG_HOME: xdg} : {})};
   delete env.GIT_CONFIG_GLOBAL;
   try {
@@ -371,7 +390,7 @@ export async function checkoutGit(cwd, args, options = {}) {
 
 export function gitSync(cwd, ...args) {
   const {repo} = launchMetadata(cwd, args, {});
-  const stdout = invokeSync(repo, args, {timeout: 3000}).toString('utf8');
+  const stdout = /** @type {any} */ (invokeSync(repo, args, {timeout: 3000})).toString('utf8');
   return args.includes('-z') ? stdout : stdout.trim();
 }
 

@@ -1,3 +1,4 @@
+// @ts-check
 import path from 'node:path';
 import {elicitResult, ErrorCode} from '../harness/mcp-protocol.mjs';
 import {keys} from '../harness/contracts.mjs';
