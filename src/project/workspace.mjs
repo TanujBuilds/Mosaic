@@ -146,7 +146,23 @@ export class Workspace {
         (await git(this.root, 'log', '-1', '--format=%s')) ===
           `Orchestrator ${this.journal.id} stage ${stageId}` &&
         (await git(this.root, 'rev-parse', 'HEAD^')) === expected;
-      if (!ownCheckpoint)
+      // A combine (R34) may stop after moving the branch and before recording it.
+      // The journaled intent names both ends and the unchanged tree, so finish it.
+      const combine = this.journal.last('integration.combine.intent');
+      const ownCombine =
+        !ownCheckpoint &&
+        combine?.from === expected &&
+        combine.commit === head &&
+        (await git(this.root, 'rev-parse', 'HEAD^{tree}')) === combine.tree;
+      if (ownCombine) {
+        await this.assertSnapshot();
+        await this.journal.append('stage.accepted', {
+          stageId: combine.stageId,
+          commit: head,
+          snapshot: await this.snapshot(),
+          combinedGoalId: combine.goalId,
+        });
+      } else if (!ownCheckpoint)
         throw new Pause('Worktree HEAD changed outside the recorded checkpoints', 'workspace_changed');
     }
     const intents = this.journal.events.filter(event => event.type === 'edits.intent');

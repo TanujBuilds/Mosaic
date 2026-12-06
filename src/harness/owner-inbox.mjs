@@ -2,6 +2,7 @@ import {
   currentSavedReview,
   currentSavedTask,
   hasDeliveryProject,
+  savedBranch,
   savedDelivery,
   withDeliveryRecords,
 } from './delivery-records.mjs';
@@ -131,6 +132,9 @@ function readActionContext(c, goalId, taskId, records) {
   scope.taskDeadline = task.deadline;
   const delivery = hasDeliveryProject(goal) ? savedDelivery(goal, task) : null;
   if (delivery) scope.delivery = delivery;
+  // A combined split goal reports its one combined commit instead of each piece.
+  if (goal.combined && hasDeliveryProject(goal))
+    scope.combinedDelivery = {branch: savedBranch(goal.combined.branch), commit: goal.combined.commit};
   if (task.status !== 'ready_to_integrate' && task.controlReturnStatus !== 'ready_to_integrate') return scope;
   const {binding, reason} = currentIntegration(c, goal, task);
   if (reason) scope.integrationUnavailable = reason;
