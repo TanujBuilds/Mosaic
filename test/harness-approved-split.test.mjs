@@ -15,6 +15,7 @@ import {scopesOverlap} from '../src/harness/scheduling/write-scope.mjs';
 import {prepareAssignment} from '../src/harness/assignment-intake.mjs';
 import {assignmentSummary, splitLines} from '../src/harness/assignment-summary.mjs';
 import {ownerInbox} from '../src/harness/owner-inbox.mjs';
+import {canClaim} from '../src/harness/scheduling/capacity.mjs';
 import {runOwnerAction} from '../src/beta/owner-actions.mjs';
 import {profile} from './fixtures/mosaic-pb13/public-fixture.mjs';
 
@@ -156,7 +157,7 @@ test('the goal contract rejects each invalid split with the field at fault', () 
   rejects(
     planned(registry, plan => ({...plan, extra: true})),
     'plan',
-    /only version and pieces/,
+    /only version, pieces and width/,
   );
   rejects(
     planned(
@@ -512,6 +513,8 @@ test('the owner sees the split before approving it', async t => {
     '  1. api: Add the export endpoint · worker: Worker b · files: src/api/ · reads: src/, package.json · checks: unit (skips lint)',
     '  2. ui: Show the export button · worker: your coding app · files: src/ui/ · reads: src/ · after api',
     '  3. tests: Cover the export · worker: Worker a · files: test/ · reads: src/, test/',
+    // No plan width: the goal's own limit (2 here) applies.
+    'Runs up to 2 pieces at once',
   ]);
   // A piece that reads the whole project and runs every check says nothing extra.
   const whole = normalizeGoal(
@@ -525,6 +528,7 @@ test('the owner sees the split before approving it', async t => {
   assert.deepEqual(splitLines(assignmentSummary(whole).plan), [
     'Split you approve with this goal (1 piece):',
     '  1. tests: Cover the export · worker: Worker a · files: test/',
+    'Runs up to 1 piece at once',
   ]);
   assert.equal(Object.hasOwn(assignmentSummary(normalizeGoal(plain, new Registry())), 'plan'), false);
   assert.deepEqual(splitLines(undefined), []);
@@ -533,7 +537,7 @@ test('the owner sees the split before approving it', async t => {
   assert.equal(item.action, 'activate');
   assert.equal(
     item.detail,
-    'Review the prepared goal, scope, limits and its split: api (Worker b; skips lint), ui (your coding app), tests (Worker a).',
+    'Review the prepared goal, scope, limits and its split: api (Worker b; skips lint), ui (your coding app), tests (Worker a). Runs up to 2 pieces at once.',
   );
 
   // mosaic act shows the split lines right before asking, then activates it.
@@ -555,6 +559,159 @@ test('the owner sees the split before approving it', async t => {
     output.text,
     /Split you approve with this goal \(3 pieces\):\n {2}1\. api: Add the export endpoint · worker: Worker b · files: src\/api\/ · reads: src\/, package\.json · checks: unit \(skips lint\)\n/,
   );
+  assert.match(output.text, /\n {2}3\. tests: .*\nRuns up to 2 pieces at once\n/);
   assert.equal(c.store.get('goal', draft.id).status, 'active');
   assert.equal(c.store.tasksForGoal(draft.id).length, 3);
+});
+
+test('the plan may set a width from 1 to the pieces and the machine ceiling', () => {
+  const registry = providers();
+  const width = value => planned(registry, plan => ({...plan, width: value}));
+  for (const ok of [1, 2]) assert.equal(normalizeGoal(width(ok), new Registry(), registry).plan.width, ok);
+  for (const bad of [1.5, '2', 0, -1, 5, null]) rejects(width(bad), 'plan.width', /whole number from 1 to 4/);
+  // Three pieces cannot run four at once, and the machine ceiling here is 2.
+  rejects(
+    width(3),
+    'plan.width',
+    /allows 2\. Set width to 2 or lower, or raise the limit with: mosaic config set max-tasks 3/,
+  );
+  rejects(width(4), 'plan.width', /3 pieces, so it cannot run 4 at once\. Set width to 3 or lower/);
+  rejects(
+    planned(registry, plan => ({...plan, pieces: plan.pieces.slice(0, 1), width: 2})),
+    'plan.width',
+    /has 1 piece, so it cannot run 2 at once\. Set width to 1 or lower/,
+  );
+  // Raising the ceiling makes the same width valid.
+  const roomy = planned(registry, plan => ({...plan, width: 3}));
+  roomy.providerPolicy = {...roomy.providerPolicy, maxConcurrentTasks: 3};
+  assert.equal(normalizeGoal(roomy, new Registry(), registry).plan.width, 3);
+});
+
+test('an absent width is never added, and a set width changes the approval hash', () => {
+  const registry = providers();
+  const bare = normalizeGoal(planned(registry), new Registry(), registry);
+  assert.equal(Object.hasOwn(bare.plan, 'width'), false);
+  // Pinned from main before R34 (checked on both): a plan without width keeps its hash.
+  const before = digest(bare);
+  assert.equal(before, '18e914838e820c97027fa3d3701eab923edc413af0816266bae7a41ad34458c0');
+  const wide = normalizeGoal(
+    planned(registry, plan => ({...plan, width: 2})),
+    new Registry(),
+    registry,
+  );
+  assert.deepEqual(wide.plan, {version: 1, width: 2, pieces: pieces()});
+  assert.notEqual(digest(wide), before);
+});
+
+test('assignment_prepare checks the plan width against the pinned worker pool', async t => {
+  const {root, c} = await coordinator(t);
+  const repo = await realpath(await mkdtemp(path.join(root, 'repo-')));
+  for (const file of ['src/api/index.mjs', 'src/ui/index.mjs', 'test/export.test.mjs', 'checks/unit.mjs']) {
+    await mkdir(path.dirname(path.join(repo, file)), {recursive: true});
+    await writeFile(path.join(repo, file), 'export {};\n');
+  }
+  await writeFile(path.join(repo, 'package.json'), '{"private":true}\n');
+  const git = (...args) => execFileSync('git', args, {cwd: repo, encoding: 'utf8'}).trim();
+  git('init', '-q');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'base');
+  const draft = width => ({
+    ...planned(c.providerRegistry),
+    project: {
+      repo,
+      readPaths: ['src/', 'test/', 'package.json', 'checks/'],
+      writePaths: ['src/', 'test/'],
+      checks: [
+        {id: 'unit', argv: ['node', 'checks/unit.mjs']},
+        {id: 'lint', argv: ['node', 'checks/unit.mjs']},
+      ],
+    },
+    plan: {version: 1, width, pieces: pieces()},
+  });
+  const needs = await prepareAssignment(c, draft(3), 'too-wide');
+  assert.equal(needs.status, 'needs_input');
+  assert.deepEqual(
+    needs.issues.map(({code, field}) => [code, field]),
+    [['invalid_input', 'plan.width']],
+  );
+  assert.match(needs.issues[0].message, /mosaic config set max-tasks 3/);
+  // The tool schema must let a plan width through to the same check.
+  const dispatcher = new Dispatcher({c, config: {beta: true}});
+  const prepared = await dispatcher.invoke('assignment_prepare', {
+    idempotencyKey: 'fits',
+    manifest: draft(2),
+  });
+  assert.equal(prepared.status, 'prepared', JSON.stringify(prepared.issues));
+  assert.equal(c.store.get('goal', prepared.goalId).manifest.plan.width, 2);
+  assert.equal(prepared.summary.plan.width, 2);
+});
+
+test('the approved plan width limits pool pieces at once, below the goal limit', () => {
+  const registry = providers();
+  const goalWith = (width, maxConcurrentTasks) => {
+    const raw = planned(registry, plan => (width ? {...plan, width} : plan));
+    raw.providerPolicy = {...raw.providerPolicy, maxConcurrentTasks};
+    return {id: 'goal-1', manifest: normalizeGoal(raw, new Registry(), registry)};
+  };
+  const task = id => ({
+    id,
+    goalId: 'goal-1',
+    status: 'running',
+    spec: {kind: 'coding', actor: 'deepseek', permissions: {writePaths: ['test/']}},
+  });
+  const claim = (goal, running) =>
+    canClaim({
+      task: task('next'),
+      goal,
+      snapshot: {
+        serviceLimit: 4,
+        executionOwners: [],
+        activeTasks: running.map(task),
+        tasks: [],
+        goals: [goal],
+        planning: [],
+        requests: [],
+      },
+    });
+  // Width 1 holds the second pool piece back even though the machine allows 2.
+  assert.deepEqual(claim(goalWith(1, 2), ['first']), {
+    allowed: false,
+    reasonCode: 'plan_width',
+    explanation: 'The approved plan runs 1 piece at once',
+  });
+  assert.equal(claim(goalWith(1, 2), []).allowed, true);
+  // Width 2 with room for 2 starts a second piece, and holds back a third.
+  assert.equal(claim(goalWith(2, 2), ['first']).allowed, true);
+  const full = claim(goalWith(2, 3), ['first', 'second']);
+  assert.equal(full.reasonCode, 'plan_width');
+  assert.match(full.explanation, /runs 2 pieces at once/);
+  // No width: the goal limit alone decides, with its own reason.
+  assert.equal(claim(goalWith(0, 2), ['first']).allowed, true);
+  assert.equal(claim(goalWith(0, 2), ['first', 'second']).reasonCode, 'goal_task_capacity');
+  // A width equal to the goal limit is not the binding limit.
+  assert.equal(claim(goalWith(2, 2), ['first', 'second']).reasonCode, 'goal_task_capacity');
+  // Pieces your coding app takes hold no slot, so they never count against the width.
+  const app = {...task('app'), spec: {...task('app').spec, actor: 'codex'}};
+  const goal = goalWith(1, 2);
+  const snapshot = {
+    serviceLimit: 4,
+    executionOwners: [],
+    activeTasks: [],
+    tasks: [app],
+    goals: [goal],
+    planning: [],
+    requests: [],
+  };
+  assert.equal(canClaim({task: task('next'), goal, snapshot}).allowed, true);
+});
+
+test('the owner sees the plan width before approving', async t => {
+  const {c} = await coordinator(t, {beta: true});
+  const draft = c.prepareGoal(
+    planned(c.providerRegistry, plan => ({...plan, width: 1})),
+    'prepare',
+  );
+  assert.equal(assignmentSummary(draft.manifest).plan.width, 1);
+  assert.equal(splitLines(assignmentSummary(draft.manifest).plan).at(-1), 'Runs up to 1 piece at once');
+  assert.match(ownerInbox(c).items[0].detail, /tests \(Worker a\)\. Runs up to 1 piece at once\.$/);
 });

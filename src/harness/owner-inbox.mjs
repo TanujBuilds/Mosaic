@@ -8,7 +8,7 @@ import {
 import {stripVTControlCharacters} from 'node:util';
 import {digest, identifier} from './contracts.mjs';
 import {takeoversLeft} from './takeovers.mjs';
-import {planSummary} from './assignment-summary.mjs';
+import {planSummary, widthLine} from './assignment-summary.mjs';
 
 export function terminalText(value) {
   return stripVTControlCharacters(typeof value === 'object' ? '' : String(value ?? '')).replace(
@@ -273,7 +273,7 @@ function renderInboxItem(c, goal, task) {
                     ')',
                 )
                 .join(', ') +
-              '.'
+              `. ${widthLine(plan.width)}.`
           : 'Review the prepared goal, scope and limits.',
         'activate',
         goal.hash,
