@@ -398,6 +398,15 @@ export class Goals {
         throw Error('Goal has unfinished tasks; accepted work is required');
       if (unfinished.some(t => ['queued', 'suspended', 'running', 'codex_ready'].includes(t.status)))
         throw Error('Stop unfinished work before partial finalization');
+      // A split goal lands its pieces as one combined commit (R34).
+      if (!input.partial && g.manifest.plan) {
+        const integrated = tasks.filter(t => t.status === 'accepted' && t.integration?.commit);
+        if (
+          integrated.length >= 2 &&
+          (!g.combined || !integrated.every(t => g.combined.taskIds.includes(t.id)))
+        )
+          throw Error('Combine the pieces into one commit before finalizing');
+      }
       const spending = {model: this.c.store.spent(g.id).model ?? 0, search: 0, download: 0, codexReview: 0};
       for (const t of tasks)
         for (const [kind, n] of Object.entries(this.c.getTask(t.id).spent))
@@ -416,6 +425,7 @@ export class Goals {
         spending,
         nativeCodexUsage: 'host accounting; token totals unavailable',
         tasks: tasks.map(finalizedTaskReceipt),
+        ...(g.combined ? {combined: g.combined} : {}),
       };
       g.status = unfinished.length || emptyStopped ? 'partial' : 'completed';
       g.receipt = receipt;

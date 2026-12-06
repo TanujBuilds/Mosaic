@@ -332,7 +332,20 @@ export class Dispatcher {
       {goalId: str, summary: str, partial: bool},
       ['goalId', 'summary'],
       true,
-      (i, k) => this.goals.finalize(i, k),
+      async (i, k) => {
+        const g = c.store.get('goal', i.goalId);
+        // A split goal lands its accepted pieces as one combined commit first (R34),
+        // under the same condition as the finalize gate. The key is per goal, so a
+        // retried finalize resumes the same combine.
+        if (
+          !i.partial &&
+          g.manifest.plan &&
+          !g.combined &&
+          c.store.tasksForGoal(g.id).filter(t => t.status === 'accepted' && t.integration?.commit).length >= 2
+        )
+          await this.worker.integration.combineGoal(g.id, `combine-${g.id}`);
+        return this.goals.finalize(i, k);
+      },
     );
     add(
       'task_submit',
@@ -647,7 +660,7 @@ export class Dispatcher {
         'task_integrate',
         'accept',
         config.beta
-          ? 'Land a reviewed candidate. Read owner_action_context with goalId and taskId first. Mosaic itself asks the user before landing (an approval form in this app, a Mac pop-up, or mosaic act in Terminal), so do not ask again in chat; follow the returned status and next. On completion tell the user integration.branch and integration.commit together in chat.'
+          ? 'Land a reviewed candidate. Read owner_action_context with goalId and taskId first. Mosaic itself asks the user before landing (an approval form in this app, a Mac pop-up, or mosaic act in Terminal), so do not ask again in chat; follow the returned status and next. On completion tell the user integration.branch and integration.commit together in chat; for an approved split goal report combinedDelivery instead, the one combined commit.'
           : 'Main operator integrates a reviewed, checked candidate.',
         {
           feedback: str,
