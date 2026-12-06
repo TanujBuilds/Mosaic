@@ -383,6 +383,13 @@ export const goalDispatchInputSchema = {
       ...objectSchema(
         {
           version: {type: 'integer', enum: [1]},
+          width: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 4,
+            description:
+              'Optional. How many pieces may run at once: no more than the pieces or the approved Tasks at once limit. Omit to use that limit.',
+          },
           pieces: {
             type: 'array',
             minItems: 1,
