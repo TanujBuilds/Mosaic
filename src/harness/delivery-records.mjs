@@ -186,7 +186,7 @@ export function savedCommit(task) {
 }
 
 // Validate the saved literal branch spelling without resolving HEAD or running Git in a historical checkout.
-function savedBranch(name) {
+export function savedBranch(name) {
   if (
     typeof name !== 'string' ||
     !name.isWellFormed() ||

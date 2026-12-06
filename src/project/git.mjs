@@ -46,6 +46,7 @@ const gitCommands = new Set([
   'check-attr',
   'check-ignore',
   'commit',
+  'commit-tree',
   'config',
   'diff',
   'diff-index',
@@ -62,6 +63,7 @@ const gitCommands = new Set([
   'rev-parse',
   'show',
   'status',
+  'update-ref',
   'worktree',
 ]);
 
@@ -104,6 +106,11 @@ export function gitInvocation(
   };
   if (subcommand === 'commit') {
     for (const key of identityKeys) if (inherited[key]) env[key] = inherited[key];
+  }
+  // commitTree passes a complete identity and both dates, so the id is reproducible.
+  if (subcommand === 'commit-tree') {
+    for (const key of [...identityKeys, 'GIT_AUTHOR_DATE', 'GIT_COMMITTER_DATE'])
+      if (inherited[key]) env[key] = inherited[key];
   }
   return {
     executable,
@@ -385,6 +392,27 @@ export async function gitBytes(cwd, ...args) {
     setting => !current.identityKeys.has(setting.slice(0, setting.indexOf('='))),
   );
   return invoke(repo, args, {identity});
+}
+
+// Build one commit object from a tree and parent with a fixed identity and date.
+// The same inputs always give the same id, so a journaled intent can be replayed.
+export async function commitTree(cwd, {tree, parent, message, name, email, date}) {
+  for (const value of [tree, parent]) if (!/^[0-9a-f]{40}$/.test(value)) throw Error('Invalid commit input');
+  for (const value of [name, email, date, message])
+    if (typeof value !== 'string' || !value || value.includes('\0')) throw Error('Invalid commit input');
+  const args = ['commit-tree', '--no-gpg-sign', tree, '-p', parent, '-m', message];
+  const {repo} = launchMetadata(cwd, args, {});
+  const inherited = {
+    GIT_AUTHOR_NAME: name,
+    GIT_AUTHOR_EMAIL: email,
+    GIT_AUTHOR_DATE: date,
+    GIT_COMMITTER_NAME: name,
+    GIT_COMMITTER_EMAIL: email,
+    GIT_COMMITTER_DATE: date,
+  };
+  const id = (await invoke(repo, args, {inherited})).toString('utf8').trim();
+  if (!/^[0-9a-f]{40}$/.test(id)) throw Error('Git did not return a commit id');
+  return id;
 }
 
 export async function git(cwd, ...args) {

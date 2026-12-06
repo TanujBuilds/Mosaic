@@ -26,7 +26,7 @@ import {
   digest as fileDigest,
   Pause,
 } from '../project/contracts.mjs';
-import {git, gitBytes} from '../project/process.mjs';
+import {commitTree, git, gitBytes} from '../project/process.mjs';
 import {CodingAdapter} from './coding.mjs';
 import {digest, identifier, text} from './contracts.mjs';
 import {
@@ -398,6 +398,39 @@ async function checkedDelivery(workspace, commit) {
   if ((await git(workspace.root, 'rev-parse', '--verify', 'refs/heads/' + workspace.branch)) !== commit)
     throw Error('Delivery branch does not point to the checked integration commit');
   return {branch: workspace.branch, commit};
+}
+
+// Approved split (R34): one goal's accepted pieces become one commit. The
+// journaled intent fixes the tree, parent, identity, date and message, so a
+// replay after a crash produces the same commit id.
+
+function pieceKey(goal, task) {
+  const pieces = goal.manifest.plan?.pieces ?? [];
+  return pieces.find(piece => piece.objective === task.spec.objective)?.key ?? task.id;
+}
+
+function combinedMessage(goal, tasks) {
+  const firstLine = objective => objective.split('\n')[0].trim().slice(0, 200);
+  return [
+    `Orchestrator ${goal.id} combined ${tasks.length} pieces`,
+    '',
+    ...tasks.map(task => `- ${pieceKey(goal, task)}: ${firstLine(task.spec.objective)}`),
+  ].join('\n');
+}
+
+const combineStage = goalId => `combine-${goalId}`;
+
+// The goal's accepted commits must be exactly the top first-parent commits of
+// the branch, so no other goal's commit sits inside or above them. Returns the
+// commit below them.
+async function combineStart(root, tip, commits) {
+  const top = (await git(root, 'rev-list', '--first-parent', `--max-count=${commits.length}`, tip))
+    .split('\n')
+    .filter(Boolean);
+  const own = new Set(commits);
+  if (top.length !== commits.length || top.some(id => !own.has(id)))
+    throw Error('Another goal changed the integration branch; combine the pieces by hand');
+  return git(root, 'rev-parse', '--verify', `${top.at(-1)}^1`);
 }
 
 export class Integration {
@@ -808,9 +841,15 @@ export class Integration {
     for (const task of tasks)
       if (task.native?.layout === 'candidate_v1' && task.result?.savedNative)
         await this.assertPreservedPartial(task);
+    // A combined split goal (R34) delivers its one combined commit; the piece
+    // commits it replaced are no longer on any branch. The receipt copy is hash-bound.
+    const combined = new Set(receipt.combined?.taskIds ?? []);
     const heads = [
       prior.manifest.project.baseCommit,
-      ...tasks.flatMap(t => (t.status === 'accepted' && t.integration?.commit ? [t.integration.commit] : [])),
+      ...(receipt.combined ? [receipt.combined.commit] : []),
+      ...tasks.flatMap(t =>
+        t.status === 'accepted' && t.integration?.commit && !combined.has(t.id) ? [t.integration.commit] : [],
+      ),
     ];
     if (prior.integration) {
       const id = prior.integration.journalId ?? prior.id,
@@ -1410,6 +1449,100 @@ export class Integration {
   }
   async repair(input, key) {
     return this.effect(key, {op: 'integration.repair', ...input}, () => repairIntegration(this, input, key));
+  }
+  // Combine a split goal's accepted pieces into one commit on the shared
+  // integration branch. The intent is journaled before the branch moves and the
+  // move is a compare-and-swap, so a replay after a crash finishes the same
+  // commit id. An already-combined goal returns its saved record.
+  async combineGoal(goalId, key) {
+    return this.effect(key, {op: 'integration.combine', goalId}, async () => {
+      const saved = this.c.store.get('goal', goalId).combined;
+      if (saved) return saved;
+      const tasks = this.c.store.tasksForGoal(goalId),
+        commits = tasks.map(task => task.integration?.commit);
+      if (
+        tasks.length < 2 ||
+        tasks.some(task => task.status !== 'accepted' || !task.integration?.commit) ||
+        new Set(commits).size !== commits.length
+      )
+        throw Error('Every piece must be accepted before combining');
+      // Recovery inside lockedGoal records a branch move that already happened.
+      const target = await this.lockedGoal(goalId, {refuseLegacy: true, wait: true});
+      try {
+        const {journal, workspace} = target,
+          root = workspace.root,
+          branch = workspace.branch,
+          stageId = combineStage(goalId),
+          tip = await git(root, 'rev-parse', '--verify', `refs/heads/${branch}`);
+        if (target.g.integration?.branch !== branch)
+          throw Error('Goal integration branch changed; inspect it before combining');
+        let applied = journal.events.find(
+          e => e.type === 'stage.accepted' && e.data.stageId === stageId,
+        )?.data;
+        let intent = journal.events.findLast(
+          e => e.type === 'integration.combine.intent' && e.data.goalId === goalId,
+        )?.data;
+        // An intent whose branch move never happened and can no longer happen is stale.
+        if (!applied && intent && tip !== intent.from && tip !== intent.commit) intent = null;
+        if (!applied && !intent) {
+          const start = await combineStart(root, tip, commits),
+            [name, email] = (await git(root, 'log', '-1', '--format=%an%x00%ae', tip)).split('\0'),
+            inputs = {
+              tree: await git(root, 'rev-parse', '--verify', `${tip}^{tree}`),
+              parent: start,
+              message: combinedMessage(target.g, tasks),
+              name,
+              email,
+              date: new Date(this.c.now()).toISOString(),
+            };
+          intent = {key, goalId, stageId, from: tip, ...inputs, commit: await commitTree(root, inputs)};
+          await journal.append('integration.combine.intent', intent);
+        }
+        if (!applied) {
+          // Rebuild from the journaled inputs: the same inputs must give the same id.
+          const {tree, parent, message, name, email, date} = intent;
+          if ((await commitTree(root, {tree, parent, message, name, email, date})) !== intent.commit)
+            throw Error('Combined commit is not reproducible; inspect the integration branch');
+          if (tip === intent.from)
+            await git(root, 'update-ref', `refs/heads/${branch}`, intent.commit, intent.from);
+          if ((await git(root, 'rev-parse', 'HEAD^{tree}')) !== intent.tree)
+            throw Error('Integration worktree no longer matches the combined tree');
+          await checkedDelivery(workspace, intent.commit);
+          await workspace.assertSnapshot();
+          applied = {
+            stageId,
+            commit: intent.commit,
+            snapshot: await workspace.snapshot(),
+            combinedGoalId: goalId,
+          };
+          await journal.append('stage.accepted', applied);
+        }
+        intent ??= journal.events.findLast(
+          e => e.type === 'integration.combine.intent' && e.data.commit === applied.commit,
+        )?.data;
+        if (!intent) throw Error('Combined commit has no recorded intent');
+        return this.c.store.tx(() => {
+          const goal = this.c.store.get('goal', goalId);
+          if (!goal.combined) {
+            goal.combined = {
+              schema: 1,
+              branch,
+              baseCommit: intent.parent,
+              fromCommit: intent.from,
+              commit: intent.commit,
+              tree: intent.tree,
+              taskIds: tasks.map(task => task.id),
+              at: this.c.now(),
+            };
+            this.c.store.put('goal', goal);
+            this.c.emit('goal.combined', goalId, null, goal.combined);
+          }
+          return goal.combined;
+        });
+      } finally {
+        await target.release();
+      }
+    });
   }
   async startNative(input, key) {
     return this.effect(key, {op: 'native.start', ...input}, () =>
