@@ -323,7 +323,7 @@ async function build(opts) {
       archiveName,
       archiveHash: checksum,
       manifest,
-      manifestBytes,
+      manifestBytes: /** @type {any} */ (manifestBytes),
       fixture: !!opts.fixture,
       nativeProof,
       verificationRef: opts['verification-ref'],
