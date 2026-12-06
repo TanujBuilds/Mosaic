@@ -1,3 +1,4 @@
+// @ts-check
 import {randomUUID} from 'node:crypto';
 import {digest} from './contracts.mjs';
 import {
@@ -36,10 +37,17 @@ function nativeModelConfig(config) {
 }
 
 export class Agents {
+  /**
+   * @param {any} options
+   */
   constructor({c, config = {}}) {
     this.c = c;
     this.config = config;
   }
+  /**
+   * @param {any} input
+   * @param {any} key
+   */
   register(input, key) {
     return this.c.store.command(key, {op: 'agent.register', ...input}, () => {
       const caller = normalizeAgentRegistration(input);
@@ -135,9 +143,16 @@ export class Agents {
       return agent;
     });
   }
+  /**
+   * @param {{goalId?: any}} [options]
+   */
   list({goalId} = {}) {
     return this.c.store.all('agent').filter(a => !goalId || a.goalId === goalId);
   }
+  /**
+   * @param {any} input
+   * @param {any} key
+   */
   linkHelp(input, key) {
     return this.c.store.command(key, {op: 'help.link', ...input}, () => {
       const link = normalizeHelpRequest(input),

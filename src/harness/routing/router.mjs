@@ -1,3 +1,4 @@
+// @ts-check
 import {digest, identifier} from '../contracts.mjs';
 import {normalizeProviderPolicy, profileIdentity} from '../providers/contracts.mjs';
 import {normalizeRoutingPolicy, normalizeTaskRouting} from './contracts.mjs';
@@ -122,6 +123,9 @@ function observationFor(availability, profile, profileHash) {
 /** Pure preview/claim decision over approved snapshots; no provider or clock is consulted.
  * Waiting carries the statically eligible identity, allowing the caller to probe only
  * that selected provider. Persisting it still requires the coordinator's atomic claim. */
+/**
+ * @param {any} [options]
+ */
 export function selectRoute({task, goal, availability} = {}) {
   const manifest = goal?.manifest ?? goal,
     spec = task?.spec ?? task;

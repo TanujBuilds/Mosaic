@@ -1,10 +1,11 @@
+// @ts-check
 import {DeepSeekHttpAdapter, validModelId} from '../adapters/deepseek-http.mjs';
 import {normalizeProviderCapabilities} from './provider-capabilities.mjs';
 import {streamCompletion, redactStream, validCompletionMetadata} from './stream.mjs';
 import {providedRetryHint} from '../adapters/retry-after.mjs';
 
 function failure(message, outcome, status, details = {}) {
-  const error = new Error(message);
+  const error = /** @type {any} */ (new Error(message));
   error.requestOutcome = outcome;
   if (Number.isInteger(status) && status >= 300 && status <= 599) error.httpStatus = status;
   const observed = details.observedHttpStatus ?? status;
@@ -25,6 +26,9 @@ function failure(message, outcome, status, details = {}) {
 }
 
 export class LocalProvider extends DeepSeekHttpAdapter {
+  /**
+   * @param {{streaming?: boolean, capabilities?: any, [k: string]: any}} [options]
+   */
   constructor({streaming = false, capabilities, ...options} = {}) {
     super(options);
     if (typeof streaming !== 'boolean')
@@ -50,6 +54,10 @@ export class LocalProvider extends DeepSeekHttpAdapter {
     return true;
   }
 
+  /**
+   * @param {any} messages
+   * @param {any} [options]
+   */
   async complete(
     messages,
     {

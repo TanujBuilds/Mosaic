@@ -1,3 +1,4 @@
+// @ts-check
 import {CodexCliAdapter} from '../adapters/codex-cli.mjs';
 import {DeepSeekHttpAdapter} from '../adapters/deepseek-http.mjs';
 import {AttemptError, Pause} from './contracts.mjs';

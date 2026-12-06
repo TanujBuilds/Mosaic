@@ -1,3 +1,4 @@
+// @ts-check
 import {canonical, digest, identifier} from '../contracts.mjs';
 import {workerProfile} from '../worker-profile.mjs';
 import {STRUCTURED_WORKER_PROTOCOL} from '../provider-capabilities.mjs';

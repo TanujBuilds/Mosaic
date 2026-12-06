@@ -1,3 +1,4 @@
+// @ts-check
 import {git} from '../project/process.mjs';
 import {digest, text} from './contracts.mjs';
 

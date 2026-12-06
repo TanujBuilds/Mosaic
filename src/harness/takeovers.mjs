@@ -1,3 +1,4 @@
+// @ts-check
 // Takeover limit (roadmap R25). A takeover is recorded only as a
 // task.taken_over event on the stuck task, so count those for the goal's tasks.
 // The type!='model.output' term lets SQLite use the events_task_activity index.

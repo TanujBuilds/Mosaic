@@ -1,3 +1,4 @@
+// @ts-check
 import {createHash} from 'node:crypto';
 import {realpathSync, statSync} from 'node:fs';
 import path from 'node:path';
@@ -123,6 +124,11 @@ function isPathOnly(manifest) {
   );
 }
 
+/**
+ * @param {string} repo
+ * @param {any} manifestHash
+ * @param {{identity?: any, missingBases?: Set<any>}} [options]
+ */
 export function projectMembership(repo, manifestHash, {identity, missingBases = new Set()} = {}) {
   return goal => {
     const manifest = goal.manifest;
