@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // Offline only. Candidate code is never imported. No installer or service controls.
 import {lstat, realpath, open, mkdir, writeFile} from 'node:fs/promises';
 import {constants} from 'node:fs';
