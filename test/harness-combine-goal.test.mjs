@@ -9,6 +9,7 @@ import {Journal} from '../src/project/journal.mjs';
 import {Integration} from '../src/harness/integration.mjs';
 import {Goals} from '../src/harness/goals.mjs';
 import {Dispatcher} from '../src/harness/tools.mjs';
+import {ownerInbox} from '../src/harness/owner-inbox.mjs';
 import {
   fixture as baseFixture,
   goal as plainGoal,
@@ -55,7 +56,7 @@ function splitGoal(f) {
         maxConcurrentTasks: 2,
         capacityGroups: [{id: 'fixture', limit: 2}],
       },
-      limits: {hours: 2, maxTasks: 3, reviewAgentRuns: 3},
+      limits: {hours: 2, maxTasks: 3, reviewAgentRuns: 4},
       plan: {
         version: 1,
         pieces: pieces.map(({key, objective, file}) => ({
@@ -110,6 +111,58 @@ async function acceptAll(f) {
     await land(f, task, piece.file, `export const x='${piece.key}';\n`);
   }
   return f.c.store.tasksForGoal(f.g.id);
+}
+
+async function acceptCombinedReview(f, key = 'combined-review', decision = 'accept') {
+  const item = (await f.c.reviewService.inbox({goalId: f.g.id, limit: 20})).items.find(
+    row => row.subject === 'goal-combined',
+  );
+  assert.ok(item, 'combined review is available');
+  const d = new Dispatcher({c: f.c, config: {}}),
+    reservation = await d.invoke('review_reserve', {
+      subject: 'goal-combined',
+      ...item.binding,
+      idempotencyKey: `${key}-reserve`,
+    });
+  assert.equal(
+    reservation.evidence.baseCommit,
+    f.g.combined?.base ?? f.c.store.get('goal', f.g.id).combined.base,
+  );
+  assert.deepEqual(
+    reservation.evidence.pieces.map(piece => piece.key),
+    f.c.store.get('goal', f.g.id).combined.pieceKeys,
+  );
+  assert.deepEqual(
+    reservation.evidence.checks.map(check => check.id),
+    ['verify'],
+  );
+  assert.ok(reservation.evidence.files.some(file => file.path === 'src/alpha.mjs'));
+  assert.deepEqual(
+    await d.invoke('review_reserve', {
+      subject: 'goal-combined',
+      ...item.binding,
+      idempotencyKey: `${key}-reserve`,
+    }),
+    reservation,
+  );
+  const submitted = await d.invoke('review_submit', {
+    subject: 'goal-combined',
+    ticketId: reservation.ticketId,
+    ...item.binding,
+    verdict: {decision, feedback: 'Combined tree checked', findings: []},
+    idempotencyKey: `${key}-submit`,
+  });
+  assert.deepEqual(
+    await d.invoke('review_submit', {
+      subject: 'goal-combined',
+      ticketId: reservation.ticketId,
+      ...item.binding,
+      verdict: {decision, feedback: 'Combined tree checked', findings: []},
+      idempotencyKey: `${key}-submit`,
+    }),
+    submitted,
+  );
+  return submitted;
 }
 
 // A second goal on the same repository and base shares the integration branch.
@@ -254,6 +307,7 @@ test('a later goal lands on top of the combined commit', async t => {
   const f = await fixture(t);
   await acceptAll(f);
   const combined = await f.integration.combineGoal(f.g.id, 'combine');
+  await acceptCombinedReview(f, 'prior-goal');
   new Goals(f.c).finalize({goalId: f.g.id, summary: 'Done'}, 'final');
   const done = await land(f, otherGoal(f), 'src/a.mjs', 'export const a=1;\n');
   assert.equal(
@@ -283,6 +337,11 @@ test('finalize of a split goal requires the combined commit', async t => {
     /Combine the pieces into one commit before finalizing/,
   );
   const combined = await f.integration.combineGoal(f.g.id, 'combine');
+  assert.equal(
+    new Goals(f.c).finalize({goalId: f.g.id, summary: 'Done'}, 'final-2').status,
+    'awaiting_combined_review',
+  );
+  await acceptCombinedReview(f);
   const receipt = new Goals(f.c).finalize({goalId: f.g.id, summary: 'Done'}, 'final-2').receipt;
   assert.deepEqual(receipt.combined, combined);
 });
@@ -292,9 +351,62 @@ test('goal_finalize combines the pieces before finalizing', async t => {
   await acceptAll(f);
   const d = new Dispatcher({c: f.c, config: {}}),
     result = await d.invoke('goal_finalize', {goalId: f.g.id, summary: 'Done', idempotencyKey: 'final'});
-  assert.equal(result.status, 'completed');
-  assert.ok(result.receipt.combined?.commit);
-  assert.equal(await head(f), result.receipt.combined.commit);
+  assert.equal(result.status, 'awaiting_combined_review');
+  await acceptCombinedReview(f, 'tool-combined');
+  const completed = await d.invoke('goal_finalize', {
+    goalId: f.g.id,
+    summary: 'Done',
+    idempotencyKey: 'final',
+  });
+  assert.equal(completed.status, 'completed');
+  assert.ok(completed.receipt.combined?.commit);
+  assert.ok(completed.receipt.combinedReview?.ticketId);
+  assert.equal(await head(f), completed.receipt.combined.commit);
+  assert.equal(
+    ownerInbox(f.c, {goalId: f.g.id}).items.some(row => row.kind === 'combined-review'),
+    false,
+  );
+});
+
+test('a combined revise verdict blocks finalize and the same finalize key resumes', async t => {
+  const f = await fixture(t);
+  await acceptAll(f);
+  const d = new Dispatcher({c: f.c, config: {}}),
+    input = {goalId: f.g.id, summary: 'Done', idempotencyKey: 'resume-final'};
+  const waiting = await d.invoke('goal_finalize', input);
+  assert.equal(waiting.status, 'awaiting_combined_review');
+  assert.equal(f.c.store.savedCommand('resume-final'), null);
+  const before = f.c.store.tasksForGoal(f.g.id).map(task => task.reviews);
+  await acceptCombinedReview(f, 'revise-combined', 'revise');
+  const blocked = await d.invoke('goal_finalize', input);
+  assert.equal(blocked.status, 'combined_review_revise');
+  assert.deepEqual(
+    f.c.store.tasksForGoal(f.g.id).map(task => task.reviews),
+    before,
+  );
+  assert.equal(f.c.store.savedCommand('resume-final'), null);
+});
+
+test('combined review is disclosed in the owner inbox and stale tickets remain visible', async t => {
+  const f = await fixture(t);
+  await acceptAll(f);
+  await f.integration.combineGoal(f.g.id, 'combine');
+  const item = ownerInbox(f.c, {goalId: f.g.id}).items.find(row => row.kind === 'combined-review');
+  assert.equal(item.id, `combined-review-${f.g.id}`);
+  assert.equal(item.disclosure.recipient.hostId, f.g.manifest.reviewPolicy.hostId);
+  assert.ok(item.disclosure.files.includes('src/alpha.mjs'));
+  const review = (await f.c.reviewService.inbox({goalId: f.g.id})).items.find(
+      row => row.subject === 'goal-combined',
+    ),
+    ticket = await f.c.reviewService.reserve({subject: 'goal-combined', ...review.binding}, 'stale-reserve');
+  f.c.store.tx(() => {
+    const goal = f.c.store.get('goal', f.g.id);
+    goal.combined.base = 'f'.repeat(40);
+    f.c.store.put('goal', goal);
+  });
+  const stale = ownerInbox(f.c, {goalId: f.g.id}).items.find(row => row.kind === 'combined-review');
+  assert.equal(stale.status, 'stale');
+  assert.equal(stale.staleTicketId, ticket.ticketId);
 });
 
 test('a single-task goal finalizes exactly as before', async t => {
@@ -310,6 +422,7 @@ test('a goal on a base that contains the combined commit does not need the piece
   const f = await fixture(t);
   await acceptAll(f);
   const combined = await f.integration.combineGoal(f.g.id, 'combine');
+  await acceptCombinedReview(f, 'prior-goal-review');
   new Goals(f.c).finalize({goalId: f.g.id, summary: 'Done'}, 'final');
   // The owner lands the one combined commit on their branch.
   await git(f.repo, 'merge', '--ff-only', combined.commit);

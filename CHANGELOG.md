@@ -4,6 +4,7 @@ This file tracks source checkpoints. Local archive version labels are not publis
 
 ## Unreleased
 
+- Split goals with an independent reviewer now reserve one extra goal-level review for the combined commit. Finalize waits for an accepted review of the combined diff and receipts its binding; revise blocks finalization until the affected piece is repaired, recombined, checked and reviewed again.
 - Mosaic Desktop, the Mac app, is back on `main`, ported from the old desktop branch onto the current code. It shows your coding app's handoffs and projects and edits the same host and worker connections as `mosaic config`. It bundles the Mosaic Beta .297 runtime unchanged and builds with an ad-hoc signature only: `node desktop/macos/package.mjs --archive <beta.297 archive> --output <new folder>`. It is not signed, notarized or published, and the installer does not offer it yet. Its tests run with `npm run test:desktop`; set `MOSAIC_DESKTOP_TEST_APP` and `MOSAIC_DESKTOP_TEST_ARCHIVE` to include the packaged-runtime tests.
 - More of the Node sources opt into `// @ts-check` so `npm run typecheck` covers the coordinator, store, worker, tools, beta modules and most scripts (R43). Comment-only JSDoc; frozen project/sandbox/check-backend files stay unchecked on purpose.
 

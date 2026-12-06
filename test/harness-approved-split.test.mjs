@@ -91,7 +91,7 @@ const planned = (registry, change = plan => plan, extra = {}) =>
       submissionId: 'split',
       ...pool(registry),
       // Each piece is reviewed separately, so the budget covers one review per piece.
-      limits: {hours: 2, maxTasks: 3, reviewAgentRuns: 3},
+      limits: {hours: 2, maxTasks: 3, reviewAgentRuns: 4},
       plan: change({version: 1, pieces: pieces()}),
       ...extra,
     }).filter(([, value]) => value !== undefined),
@@ -248,8 +248,8 @@ test('the goal contract rejects each invalid split with the field at fault', () 
   );
   rejects(
     planned(registry, plan => plan, {limits: {hours: 2, maxTasks: 3, reviewAgentRuns: 2}}),
-    'plan.pieces',
-    /This split has 3 pieces but the plan allows 2 review\(s\)\. Set reviewAgentRuns to at least 3/,
+    'limits.reviewAgentRuns',
+    /This split requires 4 review\(s\) \(3 piece reviews plus the combined review\), but the plan allows 2\. Set reviewAgentRuns to at least 4/,
   );
   // A Mac disk usually ignores case, so these name the same files.
   assert.equal(scopesOverlap(['src/API/x.mjs'], ['src/api/']), true);
@@ -348,7 +348,7 @@ test('assignment_prepare lists every plan problem with its field, then saves a v
   assert.deepEqual(
     needs.issues.map(({code, field}) => [code, field]),
     [
-      ['review_budget', 'plan.pieces'],
+      ['review_budget', 'limits.reviewAgentRuns'],
       ['worker_unavailable', 'plan.pieces.0.worker'],
       ['unknown_check', 'plan.pieces.2.checkIds'],
       ['unknown_dependency', 'plan.pieces.2.dependsOnKeys'],
@@ -593,7 +593,7 @@ test('an absent width is never added, and a set width changes the approval hash'
   assert.equal(Object.hasOwn(bare.plan, 'width'), false);
   // Pinned from main before R34 (checked on both): a plan without width keeps its hash.
   const before = digest(bare);
-  assert.equal(before, '18e914838e820c97027fa3d3701eab923edc413af0816266bae7a41ad34458c0');
+  assert.equal(before, 'b10970ddc5bc190e3652054723c205368deb1334d11a068326a4a4dba4092288');
   const wide = normalizeGoal(
     planned(registry, plan => ({...plan, width: 2})),
     new Registry(),
