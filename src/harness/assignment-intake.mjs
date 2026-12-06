@@ -1,3 +1,4 @@
+// @ts-check
 import {originIssue} from './project-origin.mjs';
 import {bindNativeCheckCommands} from './draft-checks.mjs';
 import {isNativeExecution, nativeRuntime} from './execution.mjs';
@@ -597,6 +598,11 @@ function inspectPlan(raw, mode, c, legacy) {
   }).map(({code, field, message}) => issue(code, field, message));
 }
 
+/**
+ * @param {any} raw
+ * @param {any} c
+ * @param {{legacy?: boolean, literalPaths?: any}} opts
+ */
 async function resolveAssignment(raw, c, {legacy = false, literalPaths} = {}) {
   const {issues, mode} = inspectInput(raw, c.registry, c);
   issues.push(...inspectPlan(raw, mode, c, legacy));
@@ -724,6 +730,12 @@ async function resolveAssignment(raw, c, {legacy = false, literalPaths} = {}) {
   return {issues, manifest, expectedHash};
 }
 
+/**
+ * @param {any} c
+ * @param {any} raw
+ * @param {string} key
+ * @param {{legacy?: boolean, literalPaths?: any}} opts
+ */
 export async function prepareAssignment(c, raw = {}, key, {legacy = false, literalPaths} = {}) {
   if (legacy && (c.beta || raw.providerPolicy || raw.reviewPolicy || raw.routingPolicy))
     throw Error('Legacy assignment cannot select portable policy');
