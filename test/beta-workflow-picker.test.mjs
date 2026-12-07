@@ -430,5 +430,8 @@ test('chat instructions route status, commits and usage questions to existing to
   // R33: propose a split the owner approves once, and never resubmit its tasks.
   assert.match(pickerInstructions, /propose a plan in the draft: 2–3 pieces/);
   assert.match(pickerInstructions, /Activation creates the planned tasks; do not submit them again/);
-  assert.match(pickerInstructions, /limits\.reviewAgentRuns to at least the number of pieces/);
+  assert.match(
+    pickerInstructions,
+    /limits\.reviewAgentRuns to at least the number of pieces plus one for the combined review/,
+  );
 });
