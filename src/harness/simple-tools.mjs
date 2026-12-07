@@ -5,6 +5,7 @@ import {buildScorecard, renderScorecard} from './outcomes/scorecard.mjs';
 import {unresolvedQuestions} from './owner-inbox.mjs';
 import {goalDeliveryResult} from './delivery-records.mjs';
 import {terminalTaskStatuses} from './store.mjs';
+import {prepareAssignment} from './assignment-intake.mjs';
 
 const KNOWN_MODELS = {kimi: 'moonshotai/kimi-k3.1-pro'};
 
@@ -193,6 +194,140 @@ function openrouterInfo(rows) {
   };
 }
 
+// Resolve a worker name to a configured pool worker id. An empty name means
+// the default worker. Case-insensitive exact match on id, then display name,
+// then a substring of id, display name or model ("deepseek", "kimi", "astra").
+// More than one substring hit returns {ambiguous: [ids]} so the owner picks.
+function resolveWorker(rows, name) {
+  const lower = String(name ?? '')
+    .trim()
+    .toLowerCase();
+  if (!lower) {
+    const fallback = rows.find(row => row.default);
+    return fallback ? {id: fallback.id} : null;
+  }
+  const idMatch = rows.find(row => String(row.id).toLowerCase() === lower);
+  if (idMatch) return {id: idMatch.id};
+  const nameMatch = rows.filter(row => String(row.name ?? '').toLowerCase() === lower);
+  if (nameMatch.length === 1) return {id: nameMatch[0].id};
+  if (nameMatch.length > 1) return {ambiguous: nameMatch.map(row => row.id)};
+  if (lower.length < 3) return null;
+  const hits = rows.filter(row =>
+    [row.id, row.name, row.model].some(value =>
+      String(value ?? '')
+        .toLowerCase()
+        .includes(lower),
+    ),
+  );
+  if (hits.length === 1) return {id: hits[0].id};
+  if (hits.length > 1) return {ambiguous: hits.map(hit => hit.id)};
+  return null;
+}
+
+function workerIssue(hit, field, name, rows = []) {
+  return hit?.ambiguous
+    ? {
+        code: 'ambiguous_worker',
+        field,
+        message: `Worker "${name}" matches several workers: ${hit.ambiguous.join(', ')}. Name one.`,
+      }
+    : {
+        code: 'unknown_worker',
+        field,
+        message: `Unknown worker "${name}". Configured: ${rows.map(row => row.id).join(', ') || 'none'}.`,
+      };
+}
+
+// Build a goal manifest draft from the delegate input. Returns either a
+// {manifest} result or a {status: 'needs_input', issues} result the tool can
+// pass straight through.
+function buildManifest(input, resolved, key, rows, c) {
+  const policy = c.configuredPolicies?.providerPolicy;
+  if (!policy)
+    return {
+      status: 'needs_input',
+      issues: [{code: 'unknown_worker', field: 'worker', message: 'No approved worker pool is configured.'}],
+    };
+  const checks = Array.isArray(input.checks) ? input.checks : [];
+  let pieces;
+  if (Array.isArray(input.pieces) && input.pieces.length) {
+    pieces = input.pieces;
+  } else {
+    pieces = [
+      {
+        key: 'main',
+        objective: input.task,
+        readPaths: input.readPaths,
+        writePaths: input.writePaths,
+        ...(checks.length ? {checkIds: checks.map(check => check.id)} : {}),
+        dependsOnKeys: [],
+        worker: resolved.id,
+      },
+    ];
+  }
+  const resolvedPieces = [];
+  for (const [index, piece] of pieces.entries()) {
+    const hit = resolveWorker(rows, piece.worker);
+    if (!hit || hit.ambiguous)
+      return {
+        status: 'needs_input',
+        issues: [workerIssue(hit, `plan.pieces.${index}.worker`, piece.worker, rows)],
+      };
+    resolvedPieces.push({...piece, worker: hit.id});
+  }
+  const workersUsed =
+    Array.isArray(input.pieces) && input.pieces.length
+      ? resolvedPieces.map(piece => piece.worker)
+      : [resolved.id];
+  // A non-default worker needs a routing policy; the default worker does not.
+  const routingPolicy = workersUsed.some(id => id !== policy?.defaultWorkerId)
+    ? {version: 1, rules: [], defaultWorkerId: policy.defaultWorkerId}
+    : undefined;
+  const mode = input.mode ?? 'collaborative';
+  // Modes without an independent reviewer get no review budget unless a
+  // configured review policy exists for them (assignment-intake rules).
+  const reviewAllowed =
+    mode !== 'deepseek_only' && (mode !== 'overnight_review' || !!c.configuredPolicies?.reviewPolicy);
+  const manifest = {
+    submissionId: 'delegate-' + String(key).replace(/[^a-zA-Z0-9_-]/g, '-'),
+    objective: input.task,
+    acceptance:
+      Array.isArray(input.acceptance) && input.acceptance.length ? input.acceptance : ['Checks pass'],
+    mode,
+    project: {repo: input.repo, readPaths: input.readPaths, writePaths: input.writePaths, checks},
+    plan: {
+      version: 1,
+      width: Math.max(1, Math.min(4, policy.maxConcurrentTasks, resolvedPieces.length)),
+      pieces: resolvedPieces,
+    },
+    limits: {
+      hours: 2,
+      maxTasks: resolvedPieces.length,
+      reviewAgentRuns: reviewAllowed ? Math.min(10, 2 * resolvedPieces.length) : 0,
+      taskLimits: {coding: {reviews: 2}},
+    },
+  };
+  if (routingPolicy) manifest.routingPolicy = routingPolicy;
+  return {manifest, reviewAllowed};
+}
+
+async function delegateTool(c, input, key) {
+  const rows = workerRows(c);
+  const resolved = resolveWorker(rows, input.worker);
+  if (!resolved || resolved.ambiguous)
+    return {status: 'needs_input', issues: [workerIssue(resolved, 'worker', input.worker, rows)]};
+  const built = buildManifest(input, resolved, key, rows, c);
+  if (built.status === 'needs_input') return built;
+  // delegate never confirms literal paths, so literalPaths stays undefined.
+  const result = await prepareAssignment(c, built.manifest, key, {literalPaths: undefined});
+  if (result.status !== 'prepared') return result;
+  const text =
+    (input.mode ? '' : 'Defaulted to collaborative mode. ') +
+    `Say yes to start; then call goal_activate with goalId ${result.goalId} and hash ${result.hash}.` +
+    (built.reviewAllowed ? '' : ' This mode budgets no review runs.');
+  return {...result, worker: resolved.id, text};
+}
+
 function historyView(c, input) {
   const view = input?.view ?? 'runs';
   const limit = Math.max(1, Math.min(50, Number(input?.limit) || 10));
@@ -299,33 +434,26 @@ function historyView(c, input) {
 }
 
 export function registerSimpleTools({add, c, config, dispatcher}) {
-  add(
-    'workers',
-    'List configured workers with id, model, host, roles, concurrency and whether they are default or planner.',
-    {},
-    [],
-    false,
-    () => {
-      const rows = workerRows(c);
-      const openrouter = openrouterInfo(rows);
-      return {
-        workers: rows,
-        maxParallel: c.configuredPolicies?.providerPolicy?.maxConcurrentTasks ?? 1,
-        openrouter,
-        text:
-          `${rows.length} worker${rows.length === 1 ? '' : 's'} configured.` +
-          (openrouter.configured
-            ? ` OpenRouter worker ${openrouter.workerId} is available.`
-            : ' No OpenRouter worker configured.'),
-      };
-    },
-  );
+  add('workers', 'List configured workers and OpenRouter reach. No keys.', {}, [], false, () => {
+    const rows = workerRows(c);
+    const openrouter = openrouterInfo(rows);
+    return {
+      workers: rows,
+      maxParallel: c.configuredPolicies?.providerPolicy?.maxConcurrentTasks ?? 1,
+      openrouter,
+      text:
+        `${rows.length} worker${rows.length === 1 ? '' : 's'} configured.` +
+        (openrouter.configured
+          ? ` OpenRouter worker ${openrouter.workerId} is available.`
+          : ' No OpenRouter worker configured.'),
+    };
+  });
 
   add(
     'history',
-    'Return past goals, tasks, worker counts or the scorecard. Use view scorecard for a summary to show the owner.',
+    'Read-only past runs, workers, a task failure or the scorecard.',
     {
-      view: {type: 'string', maxLength: 20, description: 'workers, runs, task or scorecard'},
+      view: {type: 'string', enum: ['runs', 'workers', 'task', 'scorecard']},
       task: {type: 'string', maxLength: 200},
       goalId: {type: 'string', maxLength: 200},
       limit: {type: 'integer', minimum: 1, maximum: 50},
@@ -337,9 +465,9 @@ export function registerSimpleTools({add, c, config, dispatcher}) {
 
   add(
     'status',
-    'Show job progress: state, task counts and the next action needed. Omit goalId to list up to ten jobs.',
+    'Job progress and the next owner action. Omit goalId to list jobs.',
     {
-      goalId: {type: 'string', maxLength: 120, description: 'Job to inspect; omit to list jobs.'},
+      goalId: {type: 'string', maxLength: 120},
     },
     [],
     false,
@@ -348,12 +476,56 @@ export function registerSimpleTools({add, c, config, dispatcher}) {
 
   add(
     'result',
-    'Show a job result: changes, checks, review, commit and whether the owner must merge. Never merges.',
+    'Job result: changes, checks, review, commit. Never merges.',
     {
-      goalId: {type: 'string', maxLength: 120, description: 'Job to report.'},
+      goalId: {type: 'string', maxLength: 120},
     },
     ['goalId'],
     false,
     input => resultTool(c, input),
+  );
+
+  add(
+    'delegate',
+    'Propose a goal draft for the owner to approve. Never activates.',
+    {
+      task: {type: 'string', maxLength: 600},
+      worker: {type: 'string', maxLength: 60},
+      repo: {type: 'string', maxLength: 4096},
+      readPaths: {type: 'array', items: {type: 'string'}, maxItems: 50},
+      writePaths: {type: 'array', items: {type: 'string'}, maxItems: 50},
+      checks: {
+        type: 'array',
+        maxItems: 20,
+        items: {
+          type: 'object',
+          properties: {
+            id: {type: 'string', maxLength: 120},
+            argv: {type: 'array', items: {type: 'string'}, maxItems: 50},
+          },
+        },
+      },
+      acceptance: {type: 'array', items: {type: 'string'}, maxItems: 20},
+      mode: {type: 'string', enum: ['collaborative', 'deepseek_only', 'codex_only', 'overnight_review']},
+      pieces: {
+        type: 'array',
+        maxItems: 20,
+        items: {
+          type: 'object',
+          properties: {
+            key: {type: 'string', maxLength: 120},
+            objective: {type: 'string', maxLength: 2000},
+            readPaths: {type: 'array', items: {type: 'string'}, maxItems: 50},
+            writePaths: {type: 'array', items: {type: 'string'}, maxItems: 50},
+            checkIds: {type: 'array', items: {type: 'string'}, maxItems: 50},
+            dependsOnKeys: {type: 'array', items: {type: 'string'}, maxItems: 50},
+            worker: {type: 'string', maxLength: 60},
+          },
+        },
+      },
+    },
+    ['task', 'repo', 'readPaths', 'writePaths', 'checks'],
+    true,
+    (input, key) => delegateTool(c, input, key),
   );
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {mkdir, mkdtemp, realpath, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -252,4 +253,198 @@ test('status and result outputs contain no credentialRef or key text', async t =
   const resultResult = await d.invoke('result', {goalId});
   const serialized = JSON.stringify([statusResult, resultResult]);
   assert.ok(!/credentialRef|apiKey|secret/i.test(serialized), 'outputs must not contain secrets');
+});
+
+// TASK-3: delegate by worker name. The pool uses plain ids ('a', 'b') so a
+// named worker resolves by exact id, and both models contain 'deepseek' so the
+// preset-alias branch can match more than one worker.
+const delegatePool = [
+  {...profile('a', 'http://127.0.0.1:9/v1'), id: 'a', model: 'deepseek-v4.1'},
+  {...profile('b', 'http://127.0.0.1:10/v1'), id: 'b', model: 'deepseek-r1'},
+];
+const delegateProviders = () =>
+  ProviderRegistry({profiles: delegatePool, credentialResolver: () => 'dummy-bearer'});
+
+// Copied from test/harness-approved-split.test.mjs; the delegate fixture adds
+// beta + configuredPolicies so workerRows and buildManifest see a real pool.
+async function coordinator(t, options = {}) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'mosaic-delegate-'));
+  const c = new Coordinator({
+    root,
+    now: () => 1_000_000,
+    providerRegistry: delegateProviders(),
+    selectedHost: 'codex',
+    ...options,
+  });
+  t.after(async () => {
+    c.close();
+    await rm(root, {recursive: true, force: true});
+  });
+  return {root, c};
+}
+
+async function delegateFixture(t) {
+  const {root, c} = await coordinator(t, {
+    beta: true,
+    configuredPolicies: {
+      providerPolicy: {
+        version: 1,
+        workers: delegateProviders().snapshot(delegatePool.map(({id, revision}) => ({id, revision}))),
+        plannerWorkerId: 'a',
+        defaultWorkerId: 'a',
+        maxConcurrentTasks: 2,
+        capacityGroups: delegatePool.map(({capacityGroup}) => ({id: capacityGroup, limit: 1})),
+      },
+      reviewPolicy: {version: 1, source: 'host', hostId: 'codex', fallback: 'wait'},
+      routingPolicy: {version: 1, rules: [], defaultWorkerId: 'a'},
+    },
+  });
+  const repo = await realpath(await mkdtemp(path.join(root, 'repo-')));
+  for (const file of ['src/api/index.mjs', 'src/ui/index.mjs', 'test/export.test.mjs', 'checks/unit.mjs']) {
+    await mkdir(path.dirname(path.join(repo, file)), {recursive: true});
+    await writeFile(path.join(repo, file), 'export {};\n');
+  }
+  await writeFile(path.join(repo, 'package.json'), '{"private":true}\n');
+  const git = (...args) => execFileSync('git', args, {cwd: repo, encoding: 'utf8'}).trim();
+  git('init', '-q');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'base');
+  const d = new Dispatcher({c, config: {beta: true}});
+  return {root, c, d, repo};
+}
+
+const delegateInput = (repo, extra = {}) => ({
+  task: 'Add the export endpoint',
+  repo,
+  readPaths: ['src/', 'test/', 'package.json', 'checks/'],
+  writePaths: ['src/', 'test/'],
+  checks: [
+    {id: 'unit', argv: ['node', 'checks/unit.mjs']},
+    {id: 'lint', argv: ['node', 'checks/unit.mjs']},
+  ],
+  worker: 'b',
+  ...extra,
+});
+
+test('delegate by name prepares a draft and does not activate', async t => {
+  const {c, d, repo} = await delegateFixture(t);
+  const result = await d.invoke('delegate', {idempotencyKey: 'k-delegate-1', ...delegateInput(repo)});
+  assert.equal(result.status, 'prepared');
+  assert.ok(result.goalId, 'goalId must be present');
+  assert.ok(result.hash, 'hash must be present');
+  assert.equal(c.store.get('goal', result.goalId).status, 'draft');
+  assert.match(result.text, /goalId/);
+  assert.match(result.text, /hash/);
+});
+
+test('delegate pins the named worker in the plan', async t => {
+  const {c, d, repo} = await delegateFixture(t);
+  const result = await d.invoke('delegate', {idempotencyKey: 'k-delegate-2', ...delegateInput(repo)});
+  assert.equal(result.status, 'prepared');
+  const goal = c.store.get('goal', result.goalId);
+  assert.equal(goal.manifest.plan.pieces[0].worker, 'b');
+});
+
+test('delegate is idempotent: same key twice returns the same goalId', async t => {
+  const {d, repo} = await delegateFixture(t);
+  const input = delegateInput(repo);
+  const first = await d.invoke('delegate', {idempotencyKey: 'k-delegate-3', ...input});
+  const second = await d.invoke('delegate', {idempotencyKey: 'k-delegate-3', ...input});
+  assert.equal(first.status, 'prepared');
+  assert.equal(second.status, 'prepared');
+  assert.equal(second.goalId, first.goalId);
+});
+
+test('delegate missing checks returns needs_input from prepareAssignment', async t => {
+  const {d, repo} = await delegateFixture(t);
+  const result = await d.invoke('delegate', {
+    idempotencyKey: 'k-delegate-4',
+    ...delegateInput(repo),
+    checks: [],
+  });
+  assert.equal(result.status, 'needs_input');
+  assert.deepEqual(
+    result.issues.map(({code, field}) => [code, field]),
+    [['missing_input', 'project.checks']],
+  );
+});
+
+test('delegate ambiguous or unknown name returns needs_input', async t => {
+  const {d, repo} = await delegateFixture(t);
+  const ambiguous = await d.invoke('delegate', {
+    idempotencyKey: 'k-delegate-5a',
+    ...delegateInput(repo, {worker: 'deepseek'}),
+  });
+  assert.equal(ambiguous.status, 'needs_input');
+  assert.deepEqual(
+    ambiguous.issues.map(({code, field}) => [code, field]),
+    [['ambiguous_worker', 'worker']],
+  );
+  const unknown = await d.invoke('delegate', {
+    idempotencyKey: 'k-delegate-5b',
+    ...delegateInput(repo, {worker: 'nobody'}),
+  });
+  assert.equal(unknown.status, 'needs_input');
+  assert.deepEqual(
+    unknown.issues.map(({code, field}) => [code, field]),
+    [['unknown_worker', 'worker']],
+  );
+});
+
+test('delegate with two named pieces sets width 2', async t => {
+  const {c, d, repo} = await delegateFixture(t);
+  const result = await d.invoke('delegate', {
+    idempotencyKey: 'k-delegate-7',
+    ...delegateInput(repo, {
+      pieces: [
+        {
+          key: 'api',
+          objective: 'Add the export endpoint',
+          readPaths: ['src/', 'package.json'],
+          writePaths: ['src/api/'],
+          dependsOnKeys: [],
+          worker: 'b',
+        },
+        {
+          key: 'ui',
+          objective: 'Show the export button',
+          readPaths: ['src/'],
+          writePaths: ['src/ui/'],
+          dependsOnKeys: [],
+          worker: 'a',
+        },
+      ],
+    }),
+  });
+  assert.equal(result.status, 'prepared');
+  const goal = c.store.get('goal', result.goalId);
+  // Width follows the piece count, capped by maxConcurrentTasks (2 here).
+  assert.equal(goal.manifest.plan.width, 2);
+});
+
+test('delegate output has no credentialRef', async t => {
+  const {d, repo} = await delegateFixture(t);
+  const result = await d.invoke('delegate', {idempotencyKey: 'k-delegate-8', ...delegateInput(repo)});
+  const serialized = JSON.stringify(result);
+  assert.ok(!/credentialRef|apiKey|secret/i.test(serialized), 'output must not contain secrets');
+});
+
+test('delegate matches a worker by part of its model and lists workers on a miss', async t => {
+  const {d, repo} = await delegateFixture(t);
+  const workers = await d.invoke('workers', {});
+  const target = workers.workers.find(w => !w.default) ?? workers.workers[0];
+  const fragment = String(target.model).slice(0, 6);
+  const others = workers.workers.filter(w => String(w.model).toLowerCase().includes(fragment.toLowerCase()));
+  const result = await d.invoke('delegate', {
+    idempotencyKey: 'k-delegate-frag',
+    ...delegateInput(repo, {worker: fragment}),
+  });
+  if (others.length === 1) assert.equal(result.worker, target.id);
+  else assert.equal(result.issues[0].code, 'ambiguous_worker');
+  const miss = await d.invoke('delegate', {
+    idempotencyKey: 'k-delegate-miss',
+    ...delegateInput(repo, {worker: 'nobody-here'}),
+  });
+  assert.equal(miss.issues[0].code, 'unknown_worker');
+  assert.match(miss.issues[0].message, /Configured: /);
 });

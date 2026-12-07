@@ -66,6 +66,7 @@ const required = [
   'history',
   'status',
   'result',
+  'delegate',
 ];
 
 test('host tool list hides only existing non-host tools and keeps every host workflow tool', async t => {
