@@ -20,11 +20,24 @@ import {deflateRawSync, inflateRawSync} from 'node:zlib';
 import {canonical, digest, identifier} from './contracts.mjs';
 
 // Storage version 2 (R28) keeps each large saved reply once, compressed, in
-// `blobs`. Version 1 databases are migrated on open; see #migrateFromV1.
-export const schemaVersion = 2;
+// `blobs`; version 3 adds review tickets. Older databases are migrated on
+// open; see #migrate.
+export const schemaVersion = 3;
+// The record kinds each storage version began moving to `blobs`.
+const blobKindsAddedIn = Object.freeze({2: ['effect', 'operation'], 3: ['review_ticket']});
 // Records of these kinds keep a large top-level `result` in `blobs`. The stored
 // row carries `resultBlob: <hash>` instead, and every Store read puts it back.
-export const blobKinds = Object.freeze(['effect', 'operation']);
+//
+// Task records are deliberately NOT here (decision for version 3, measured
+// December 2026). A task's `result` holds most of its bytes, but tasks are read
+// raw, without Store.get, by many hot paths that would then see no `result`:
+// the observer snapshot and owner inbox, delivery-records (saved commits and
+// reviews), outcome snapshots, release-authority, prune-finished and the
+// scheduler scans (unfinishedTasks, tasksForGoal). Moving it would also put a
+// decompress and hash check on each of those reads for little gain: a review
+// ticket kept the large copy, and with its copy moved a task holds the only
+// full copy of its result.
+export const blobKinds = Object.freeze(Object.values(blobKindsAddedIn).flat());
 // Canonical JSON at least this many UTF-8 bytes goes to `blobs`.
 export const blobMinBytes = 2048;
 const blobKindSet = new Set(blobKinds);
@@ -154,14 +167,14 @@ const schema = `CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NULL,id TEXT NO
 export class Store {
   /** @param {string} root @param {{migrationStep?: (step: string) => void, freeBytes?: (dir: any) => number}} [options] */
   // `migrationStep` is for tests only: it is called with 'backup' and 'commit'
-  // during a version 1 migration, so a test can fail or kill it at that point.
+  // during a migration, so a test can fail or kill it at that point.
   constructor(root, {migrationStep, freeBytes = diskFreeBytes} = {}) {
     this.root = path.resolve(root);
     mkdirSync(this.root, {recursive: true, mode: 0o700});
     const file = path.join(this.root, 'harness.sqlite3');
     this.db = new DatabaseSync(file);
     const version = this.db.prepare('PRAGMA user_version').get().user_version;
-    if (![0, 1, schemaVersion].includes(/** @type {number} */ (version))) {
+    if (![0, 1, 2, schemaVersion].includes(/** @type {number} */ (version))) {
       this.db.close();
       this.db = null;
       throw Error(`Unsupported harness database schema version ${version}`);
@@ -175,8 +188,13 @@ export class Store {
       );
       // Version 0 with tables predates the version marker; treat it as version 1.
       // A new, empty database is created directly at the current version.
-      if (version === 1 || (version === 0 && this.db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()))
-        this.#migrateFromV1(file, version, migrationStep, freeBytes);
+      // Versions 1 and 2 are migrated straight to the current version.
+      if (
+        version === 1 ||
+        version === 2 ||
+        (version === 0 && this.db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get())
+      )
+        this.#migrate(file, version, migrationStep, freeBytes);
       this.db.exec(`${schema}\nPRAGMA user_version=${schemaVersion};`);
       // The removed learning feature's search table. Older builds create it again on their own if needed.
       this.db.exec('DROP TABLE IF EXISTS memory_fts');
@@ -209,10 +227,12 @@ export class Store {
     );
     this.readTaskCount = this.db.prepare("SELECT COUNT(*) AS n FROM records WHERE kind='task'");
   }
-  // Version 1 to 2. Until the transaction commits, the file stays a valid
-  // version 1 database, so an interrupted or failed attempt is retried on the
-  // next open. The file does not shrink here; pruning reclaims space later.
-  #migrateFromV1(file, from, step, freeBytes) {
+  // Version 0 (unversioned), 1 or 2 to the current version, in one transaction.
+  // Until it commits, the file stays a valid database of the version it was, so
+  // an interrupted or failed attempt is retried on the next open. The file does
+  // not shrink here; pruning reclaims space later. A version 1 or unversioned
+  // file is backed up as `.v1-backup`, a version 2 file as `.v2-backup`.
+  #migrate(file, from, step, freeBytes) {
     // An older coordinator still running on this file would keep reading it as
     // version 1 after the upgrade, so it must be stopped first.
     this.#assertNoLiveCoordinator();
@@ -221,7 +241,7 @@ export class Store {
     // replaced once the database has changed since (for example after an older
     // build ran on a restored copy). The copy is written under a temporary,
     // private name and moved into place only when complete.
-    const backup = file + '.v1-backup';
+    const backup = file + (from === 2 ? '.v2-backup' : '.v1-backup');
     this.#removeStalePartials(path.basename(backup));
     const existing = lstatSync(backup, {throwIfNoEntry: false});
     const fresh = !existing || backupFingerprint(backup) !== databaseFingerprint(this.db);
@@ -251,7 +271,7 @@ export class Store {
         }
         // Another connection may have finished the upgrade after this one
         // opened the file. A copy of an upgraded database is not a backup.
-        if ([0, 1].includes(fileVersion(partial))) {
+        if ((from === 2 ? [2] : [0, 1]).includes(fileVersion(partial))) {
           if (existing) renameSync(partial, backup);
           else
             try {
@@ -283,9 +303,14 @@ export class Store {
       this.db.exec(schema);
       if (!this.db.prepare("SELECT 1 FROM pragma_table_info('commands') WHERE name='blob'").get())
         this.db.exec('ALTER TABLE commands ADD COLUMN blob TEXT');
+      // Only the kinds this database's version does not already keep in blobs.
+      const kinds = Object.entries(blobKindsAddedIn)
+        .filter(([version]) => Number(version) > from)
+        .flatMap(([, added]) => added)
+        .map(kind => `'${kind}'`)
+        .join(',');
       const readRecord = this.db.prepare('SELECT kind,data FROM records WHERE rowid=?'),
         writeRecord = this.db.prepare('UPDATE records SET data=? WHERE rowid=?');
-      const kinds = blobKinds.map(kind => `'${kind}'`).join(',');
       for (const {rowid} of this.db.prepare(`SELECT rowid FROM records WHERE kind IN (${kinds})`).all()) {
         const {kind, data} = readRecord.get(rowid);
         let value;
@@ -295,7 +320,7 @@ export class Store {
           continue;
         }
         if (!isObject(value)) continue;
-        // Version 2 reads this field as a blob reference.
+        // Later versions read this field as a blob reference.
         if (Object.hasOwn(value, 'resultBlob'))
           throw Error(`A saved ${kind} record already has a resultBlob field; it cannot be migrated`);
         // Only a row Store.put wrote is moved: it reads back byte for byte.
@@ -304,21 +329,24 @@ export class Store {
         const row = this.#recordRow(kind, value);
         if (row !== data) writeRecord.run(row, rowid);
       }
-      const readCommand = this.db.prepare('SELECT result FROM commands WHERE key=?'),
-        writeCommand = this.db.prepare("UPDATE commands SET result='null',blob=? WHERE key=?");
-      for (const {key} of this.db
-        .prepare(
-          `SELECT key FROM commands WHERE blob IS NULL AND length(CAST(result AS BLOB))>=${blobMinBytes}`,
-        )
-        .all()) {
-        const {result} = readCommand.get(key);
-        let value;
-        try {
-          value = JSON.parse(/** @type {string} */ (result));
-        } catch {
-          continue;
+      // Command receipts moved in version 2; a version 2 database has done it.
+      if (from < 2) {
+        const readCommand = this.db.prepare('SELECT result FROM commands WHERE key=?'),
+          writeCommand = this.db.prepare("UPDATE commands SET result='null',blob=? WHERE key=?");
+        for (const {key} of this.db
+          .prepare(
+            `SELECT key FROM commands WHERE blob IS NULL AND length(CAST(result AS BLOB))>=${blobMinBytes}`,
+          )
+          .all()) {
+          const {result} = readCommand.get(key);
+          let value;
+          try {
+            value = JSON.parse(/** @type {string} */ (result));
+          } catch {
+            continue;
+          }
+          if (canonicalOrNull(value) === result) writeCommand.run(this.#saveBlob(result), key);
         }
-        if (canonicalOrNull(value) === result) writeCommand.run(this.#saveBlob(result), key);
       }
       this.db.exec(`PRAGMA user_version=${schemaVersion}`);
       step?.('commit');
@@ -506,8 +534,7 @@ export class Store {
   // For read-only scans of operation and effect records that never need the
   // reply. Never put a record read this way back; its result would be lost.
   allWithoutResults(kind) {
-    if (!blobKindSet.has(kind))
-      throw Error(`allWithoutResults reads only ${blobKinds.join(' and ')} records`);
+    if (!blobKindSet.has(kind)) throw Error(`allWithoutResults reads only ${blobKinds.join(', ')} records`);
     return this.db
       .prepare('SELECT data FROM records WHERE kind=? ORDER BY rowid')
       .all(kind)

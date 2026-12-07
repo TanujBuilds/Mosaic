@@ -99,7 +99,7 @@ export function inertUnstartedGoal(c, goal, {allowDraft = false} = {}) {
     return false;
   if (
     c.store.all('reviewer').some(r => r.goalId === goal.id) ||
-    c.store.all('review_ticket').some(r => r.goalId === goal.id) ||
+    c.store.allWithoutResults('review_ticket').some(r => r.goalId === goal.id) ||
     c.store.all('agent').some(r => r.goalId === goal.id) ||
     c.store.all('overnight_preflight').some(r => r.goalId === goal.id) ||
     c.store.all('overnight_preflight_history').some(r => r.goalId === goal.id)

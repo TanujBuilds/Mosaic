@@ -45,7 +45,7 @@ test(
         restorationSupported: false,
         complete: true,
         sha256: sha(copyBytes),
-        userVersion: 2,
+        userVersion: 3,
       });
       assert.deepEqual(
         JSON.parse(await fs.readFile(path.join(output, 'backup-receipt.json'), 'utf8')),
@@ -58,7 +58,7 @@ test(
       let copied;
       try {
         assert.equal(copy.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
-        assert.equal(copy.prepare('PRAGMA user_version').get().user_version, 2);
+        assert.equal(copy.prepare('PRAGMA user_version').get().user_version, 3);
         copied = snapshot(copy);
         assert.deepEqual(copied, r.logical);
         // Verify important invariants directly in the copy, in addition to full rows.

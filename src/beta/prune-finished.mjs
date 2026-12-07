@@ -2,7 +2,7 @@
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {readdir, rm} from 'node:fs/promises';
-import {terminalTaskStatuses} from '../harness/store.mjs';
+import {schemaVersion, terminalTaskStatuses} from '../harness/store.mjs';
 import {entry, jsonFile, readMaintenanceDatabase} from './files.mjs';
 import {assertIdle} from './maintenance-idle.mjs';
 
@@ -27,9 +27,11 @@ export const finishedAgeMs = 7 * 24 * 60 * 60 * 1000;
 export const compactMinBytes = 1024 * 1024;
 const terminal = new Set(terminalTaskStatuses);
 const taskIdPattern = /^[a-f0-9-]{36}$/;
-const backupName = 'harness.sqlite3.v1-backup';
-// Temporary copies Store writes while migrating to storage version 2.
-const partialPattern = /^harness\.sqlite3\.v1-backup\.[0-9a-f-]{36}\.partial(-journal)?$/;
+// Store backs up a version 0 or 1 database as `.v1-backup` and a version 2
+// database as `.v2-backup` before upgrading it.
+export const backupNames = Object.freeze(['harness.sqlite3.v1-backup', 'harness.sqlite3.v2-backup']);
+// Temporary copies Store writes while migrating.
+const partialPattern = /^harness\.sqlite3\.v[12]-backup\.[0-9a-f-]{36}\.partial(-journal)?$/;
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const textBytes = text => Buffer.byteLength(text, 'utf8');
 
@@ -71,7 +73,7 @@ export function finishedWork(db, {now, onlyGoals = null}) {
     eventBytes: 0,
   };
   const version = db.prepare('PRAGMA user_version').get().user_version;
-  if (![0, 1, 2].includes(version) || !hasTables(db)) return empty;
+  if (![0, 1, 2, 3].includes(version) || !hasTables(db)) return empty;
   const goals = new Map();
   for (const row of db.prepare("SELECT id,data FROM records WHERE kind='goal'").iterate()) {
     let goal;
@@ -185,7 +187,7 @@ async function journals(paths, tasks) {
   return files;
 }
 
-/** Which kept versions still need the version 1 backup to roll back. */
+/** Which kept versions cannot open the current database, so still need a backup to roll back. */
 async function backupNeededBy(paths, keptVersions) {
   for (const version of keptVersions) {
     let manifest = null;
@@ -194,9 +196,9 @@ async function backupNeededBy(paths, keptVersions) {
         max: 64 * 1024 * 1024,
       });
     } catch {}
-    // A package without a compatibility list predates database version 2.
+    // A package without a compatibility list predates database version 2 (and so storage version 3).
     const database = manifest ? (manifest.stateCompatibility?.database ?? [0, 1]) : null;
-    if (!Array.isArray(database) || !database.includes(2)) return version;
+    if (!Array.isArray(database) || !database.includes(schemaVersion)) return version;
   }
   return null;
 }
@@ -213,26 +215,28 @@ async function backups(paths, keptVersions, databaseVersion) {
     const info = await entry(path.join(paths.state, name));
     if (info?.isFile()) partials.push({name, bytes: info.size});
   }
-  const info = await entry(path.join(paths.state, backupName));
-  let backup = null;
-  if (info?.isFile()) {
+  const found = [];
+  for (const name of backupNames) {
+    const info = await entry(path.join(paths.state, name));
+    if (!info?.isFile()) continue;
     const needed = await backupNeededBy(paths, keptVersions);
-    backup = {
+    found.push({
+      name,
       bytes: info.size,
       keep: needed
         ? 'needed to roll back to ' + needed
-        : databaseVersion !== 2
-          ? 'the database is not at storage version 2 yet'
+        : databaseVersion !== schemaVersion
+          ? `the database is not at storage version ${schemaVersion} yet`
           : !databaseChecksOut(paths)
-            ? 'the storage version 2 database did not pass its integrity check'
+            ? `the storage version ${schemaVersion} database did not pass its integrity check`
             : null,
-    };
+    });
   }
-  return {backup, partials};
+  return {backups: found, partials};
 }
 
-// The version 1 backup is the only copy to recover from if the upgrade went
-// wrong, so it goes only while the upgraded database passes SQLite's check.
+// A backup is the only copy to recover from if the upgrade went wrong, so it
+// goes only while the upgraded database passes SQLite's check.
 function databaseChecksOut(paths) {
   try {
     return readMaintenanceDatabase(databaseFile(paths), db => {
@@ -263,7 +267,7 @@ export async function planFinishedPrune(paths, {now, running, keptVersions}) {
     events: {count: 0, bytes: 0},
     journals: [],
     freeBytes: 0,
-    backup: null,
+    backups: [],
     partials: [],
   };
   const info = await entry(file);
@@ -294,7 +298,9 @@ export async function planFinishedPrune(paths, {now, running, keptVersions}) {
 /** Whether the finished-work part has anything to remove. */
 export function finishedActionable(plan) {
   return Boolean(
-    (databaseActionable(plan) && !plan.notIdle) || (plan.backup && !plan.backup.keep) || plan.partials.length,
+    (databaseActionable(plan) && !plan.notIdle) ||
+      plan.backups.some(backup => !backup.keep) ||
+      plan.partials.length,
   );
 }
 
@@ -413,7 +419,7 @@ export async function applyFinishedDatabase(paths, preview, {now}) {
 }
 
 /**
- * Removes the version 1 backup when no kept version needs it, and any
+ * Removes each storage backup when no kept version needs it, and any
  * temporary backup copies. The caller holds the maintenance lock with the
  * coordinator stopped, and has applied the version part.
  */
@@ -424,16 +430,18 @@ export async function applyBackups(paths, keptVersions) {
     readMaintenanceDatabase(file, db => {
       databaseVersion = db.prepare('PRAGMA user_version').get().user_version;
     });
-  const {backup, partials} = await backups(paths, keptVersions, databaseVersion);
-  const result = {backup: null, partials: 0};
+  const {backups: found, partials} = await backups(paths, keptVersions, databaseVersion);
+  const result = {backups: [], partials: 0};
   for (const {name} of partials) {
     await rm(path.join(paths.state, name), {force: true});
     result.partials++;
   }
-  if (backup?.keep) result.backup = {kept: backup.keep};
-  else if (backup) {
-    await rm(path.join(paths.state, backupName), {force: true});
-    result.backup = {removed: backup.bytes};
+  for (const backup of found) {
+    if (backup.keep) result.backups.push({name: backup.name, kept: backup.keep});
+    else {
+      await rm(path.join(paths.state, backup.name), {force: true});
+      result.backups.push({name: backup.name, removed: backup.bytes});
+    }
   }
   return result;
 }

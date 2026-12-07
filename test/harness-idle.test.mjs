@@ -145,7 +145,7 @@ test('unfinished task reads follow schema-1 restart, external writes and rollbac
     other = new Store(root);
   try {
     const ids = () => store.unfinishedTasks().map(row => row.id);
-    assert.equal(store.db.prepare('PRAGMA user_version').get().user_version, 2);
+    assert.equal(store.db.prepare('PRAGMA user_version').get().user_version, 3);
     assert.deepEqual(ids(), ['z', 'a']);
     assert.equal(store.hasTasksForGoal('saved-goal'), true);
     assert.equal(store.hasTasksForGoal('other-goal'), false);

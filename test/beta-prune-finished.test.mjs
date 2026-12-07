@@ -270,8 +270,8 @@ test('pruning a completed goal keeps every owner-facing output byte for byte', a
   await versions(
     paths,
     [
-      ['0.2.0', [0, 1, 2]],
-      ['0.3.0', [0, 1, 2]],
+      ['0.2.0', [0, 1, 2, 3]],
+      ['0.3.0', [0, 1, 2, 3]],
     ],
     '0.3.0',
   );
@@ -385,9 +385,9 @@ test('a running coordinator skips finished work but versions are still removed',
   await versions(
     paths,
     [
-      ['0.1.0', [0, 1, 2]],
-      ['0.2.0', [0, 1, 2]],
-      ['0.3.0', [0, 1, 2]],
+      ['0.1.0', [0, 1, 2, 3]],
+      ['0.2.0', [0, 1, 2, 3]],
+      ['0.3.0', [0, 1, 2, 3]],
     ],
     '0.3.0',
   );
@@ -435,9 +435,9 @@ test('saved work that is not idle skips finished work but versions are still rem
   await versions(
     paths,
     [
-      ['0.1.0', [0, 1, 2]],
-      ['0.2.0', [0, 1, 2]],
-      ['0.3.0', [0, 1, 2]],
+      ['0.1.0', [0, 1, 2, 3]],
+      ['0.2.0', [0, 1, 2, 3]],
+      ['0.3.0', [0, 1, 2, 3]],
     ],
     '0.3.0',
   );
@@ -523,7 +523,7 @@ test('saved work that is not idle skips finished work but versions are still rem
 
 test('a goal that changes between the preview and the apply is not pruned', async t => {
   const {paths, goals} = await state(t, {extraOld: true});
-  await versions(paths, [['0.3.0', [0, 1, 2]]], '0.3.0');
+  await versions(paths, [['0.3.0', [0, 1, 2, 3]]], '0.3.0');
   const old2 = goalRows(paths, goals.old2.goalId);
   const output = out();
   await runPrune(paths, [], {
@@ -559,11 +559,11 @@ test('a goal that changes between the preview and the apply is not pruned', asyn
   assert.equal(goalRows(paths, goals.recent.goalId), recent);
 });
 
-test('the version 1 backup goes only when no kept version needs it; temporary copies always go', async t => {
+test('each storage backup goes only when no kept version needs it; temporary copies always go', async t => {
   const {paths} = await home(t);
   const store = new DatabaseSync(database(paths));
   store.exec(
-    'CREATE TABLE records(kind TEXT, id TEXT, data TEXT); CREATE TABLE requests(id TEXT, task_id TEXT, kind TEXT, status TEXT, data TEXT); CREATE TABLE events(seq INTEGER PRIMARY KEY, goal_id TEXT, task_id TEXT, type TEXT, data TEXT); PRAGMA user_version=2;',
+    'CREATE TABLE records(kind TEXT, id TEXT, data TEXT); CREATE TABLE requests(id TEXT, task_id TEXT, kind TEXT, status TEXT, data TEXT); CREATE TABLE events(seq INTEGER PRIMARY KEY, goal_id TEXT, task_id TEXT, type TEXT, data TEXT); PRAGMA user_version=3;',
   );
   store.close();
   const backup = path.join(paths.state, 'harness.sqlite3.v1-backup');
@@ -571,16 +571,18 @@ test('the version 1 backup goes only when no kept version needs it; temporary co
     paths.state,
     'harness.sqlite3.v1-backup.0f5a1c2e-1111-4222-8333-944455556666.partial',
   );
+  const backupV2 = path.join(paths.state, 'harness.sqlite3.v2-backup');
   await writeFile(backup, 'x'.repeat(4096));
+  await writeFile(backupV2, 'x'.repeat(4096));
   await writeFile(partial, 'x');
   await writeFile(partial + '-journal', 'x');
-  // The rollback version (0.2.0) predates storage version 2.
+  // The rollback version (0.2.0) predates storage version 3.
   await versions(
     paths,
     [
       ['0.1.0', null],
       ['0.2.0', [0, 1]],
-      ['0.3.0', [0, 1, 2]],
+      ['0.3.0', [0, 1, 2, 3]],
     ],
     '0.3.0',
   );
@@ -592,28 +594,32 @@ test('the version 1 backup goes only when no kept version needs it; temporary co
   );
   assert.match(kept.text(), /remove {2}2 unfinished backup copies/);
   assert.match(kept.text(), /Kept harness\.sqlite3\.v1-backup: needed to roll back to 0\.2\.0\./);
+  assert.match(kept.text(), /Kept harness\.sqlite3\.v2-backup: needed to roll back to 0\.2\.0\./);
   assert.ok(await exists(backup));
+  assert.ok(await exists(backupV2));
   assert.equal(await exists(partial), false);
   assert.equal(await exists(partial + '-journal'), false);
   assert.deepEqual((await readdir(paths.versions)).sort(), ['0.2.0', '0.3.0']);
 
-  // Once the rollback version can open version 2, nothing needs the backup.
+  // Once the rollback version can open version 3, nothing needs the backup.
   await writeFile(
     path.join(paths.versions, '0.2.0', 'package-manifest.json'),
-    JSON.stringify({version: '0.2.0', stateCompatibility: {settings: [1, 2], database: [0, 1, 2]}}),
+    JSON.stringify({version: '0.2.0', stateCompatibility: {settings: [1, 2], database: [0, 1, 2, 3]}}),
   );
   const removed = out();
   await runPrune(paths, [], {output: removed, ask: async () => 'y', now: () => NOW, status: offline});
   assert.match(removed.text(), /remove {2}harness\.sqlite3\.v1-backup/);
   assert.match(removed.text(), /Removed harness\.sqlite3\.v1-backup/);
+  assert.match(removed.text(), /Removed harness\.sqlite3\.v2-backup/);
   assert.equal(await exists(backup), false);
+  assert.equal(await exists(backupV2), false);
 });
 
-test('the version 1 backup stays when the upgraded database fails its integrity check', async t => {
+test('a storage backup stays when the upgraded database fails its integrity check', async t => {
   const {paths} = await home(t);
   const store = new DatabaseSync(database(paths));
   store.exec(
-    'PRAGMA page_size=4096; CREATE TABLE records(kind TEXT, id TEXT, data TEXT); CREATE TABLE requests(id TEXT, task_id TEXT, kind TEXT, status TEXT, data TEXT); CREATE TABLE events(seq INTEGER PRIMARY KEY, goal_id TEXT, task_id TEXT, type TEXT, data TEXT); CREATE INDEX records_id ON records(id); PRAGMA user_version=2;',
+    'PRAGMA page_size=4096; CREATE TABLE records(kind TEXT, id TEXT, data TEXT); CREATE TABLE requests(id TEXT, task_id TEXT, kind TEXT, status TEXT, data TEXT); CREATE TABLE events(seq INTEGER PRIMARY KEY, goal_id TEXT, task_id TEXT, type TEXT, data TEXT); CREATE INDEX records_id ON records(id); PRAGMA user_version=3;',
   );
   const insert = store.prepare("INSERT INTO records VALUES ('goal', ?, ?)");
   for (let i = 0; i < 400; i++) insert.run('g' + i, 'x'.repeat(200));
@@ -627,7 +633,12 @@ test('the version 1 backup stays when the upgraded database fails its integrity 
   await writeFile(backup, 'x'.repeat(4096));
   // No kept version needs version 1, so only the failed check keeps the backup.
   assert.deepEqual(await applyBackups(paths, []), {
-    backup: {kept: 'the storage version 2 database did not pass its integrity check'},
+    backups: [
+      {
+        name: 'harness.sqlite3.v1-backup',
+        kept: 'the storage version 3 database did not pass its integrity check',
+      },
+    ],
     partials: 0,
   });
   assert.ok(await exists(backup));
