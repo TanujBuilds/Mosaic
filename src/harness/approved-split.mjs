@@ -119,18 +119,17 @@ export function planIssues(raw, goal) {
         `The plan asks to run ${width} pieces at once, but this machine allows ${ceiling}. Set width to ${ceiling} or lower, or raise the limit with: mosaic config set max-tasks ${width}`,
       );
   }
-  // Every piece is reviewed separately, and the goal-wide review budget can only
-  // shrink in a revision, so it must cover one review per piece from the start.
+  // Every piece is reviewed separately and a complete split gets a final
+  // goal-level review. Reserve both charges before activating workers.
   const reviews = goal.limits?.reviewAgentRuns;
-  if (
-    (goal.reviewPolicy || goal.mode?.review === 'operator') &&
-    Number.isInteger(reviews) &&
-    reviews < pieces.length
-  )
+  // The combined review needs a reviewer policy; an operator-only mode has none.
+  const hasIndependentReviewer = !!goal.reviewPolicy || goal.mode?.review === 'operator';
+  const requiredReviews = pieces.length + (goal.reviewPolicy ? 1 : 0);
+  if (hasIndependentReviewer && Number.isInteger(reviews) && reviews < requiredReviews)
     add(
       'review_budget',
-      'plan.pieces',
-      `This split has ${pieces.length} pieces but the plan allows ${reviews} review(s). Set reviewAgentRuns to at least ${pieces.length} or use fewer pieces.`,
+      'limits.reviewAgentRuns',
+      `This split requires ${requiredReviews} review(s) (${pieces.length} piece reviews${goal.reviewPolicy ? ' plus the combined review' : ''}), but the plan allows ${reviews}. Set reviewAgentRuns to at least ${requiredReviews} or use fewer pieces.`,
     );
 
   const approved = {readPaths: strings(goal.project.readPaths), writePaths: strings(goal.project.writePaths)};

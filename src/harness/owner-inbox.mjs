@@ -365,10 +365,94 @@ function canTakeOver(goal, task) {
 
 export function ownerInbox(c, {goalId = null, actor = null, itemId = null} = {}) {
   if (goalId !== null) identifier(goalId, 'goal ID');
-  const selected = itemId?.match(/^(approval|control|question|review|integration|blocker)-(.+)$/u);
+  const selected = itemId?.match(
+    /^(approval|control|question|review|integration|blocker|combined-review)-(.+)$/u,
+  );
   if (itemId !== null && !selected) throw Error('Invalid inbox item ID.');
   const subjectId = selected ? identifier(selected[2], 'item subject ID') : null;
-  return withDeliveryRecords(c.store.db, records => readInbox(c, records, goalId, actor, subjectId, itemId));
+  const result = withDeliveryRecords(c.store.db, records =>
+    readInbox(c, records, goalId, actor, subjectId, itemId),
+  );
+  const combined = c.store
+    .all('goal')
+    .filter(
+      goal =>
+        (!goalId || goal.id === goalId) &&
+        (!selected || selected[1] !== 'combined-review' || goal.id === subjectId) &&
+        goal.combined &&
+        goal.manifest.reviewPolicy &&
+        !['completed', 'partial'].includes(goal.status) &&
+        !c.reviewService.assertCombinedAccepted(goal),
+    )
+    .map(goal => {
+      const ticket = c.store
+        .all('review_ticket')
+        .findLast(row => row.goalId === goal.id && row.subject === 'goal-combined');
+      const policy = goal.manifest.reviewPolicy,
+        checks = (goal.combined.checkReceipts ?? []).map(check => ({
+          id: check.id,
+          passed: check.passed,
+          code: check.code,
+          stdout: (check.stdout ?? '').slice(0, 4096),
+          stderr: (check.stderr ?? '').slice(0, 4096),
+        })),
+        currentCandidateHash = digest({
+          goalId: goal.id,
+          approvalHash: goal.hash,
+          version: goal.version,
+          combined: goal.combined,
+          pieceKeys: goal.combined.pieceKeys,
+          taskIds: goal.combined.taskIds,
+        }),
+        bindingStale =
+          ['reserved', 'completed'].includes(ticket?.status) &&
+          (ticket.binding.candidateHash !== currentCandidateHash ||
+            ticket.binding.checksHash !== digest(checks) ||
+            ticket.binding.goalHash !== goal.hash ||
+            ticket.binding.goalVersion !== goal.version ||
+            ticket.binding.reviewPolicyHash !== goal.manifest.reviewPolicyHash);
+      const stale = ticket?.status === 'stale' || bindingStale;
+      const revise =
+        !stale &&
+        goal.combinedReview?.verdict?.decision === 'revise' &&
+        goal.combinedReview.ticketId === ticket?.id;
+      return {
+        id: 'combined-review-' + goal.id,
+        kind: 'combined-review',
+        goalId: goal.id,
+        title: 'Review the combined change',
+        detail: stale
+          ? 'The saved combined review ticket is stale.'
+          : revise
+            ? 'The combined review asked for changes. Repair the implicated piece, then recombine.'
+            : policy.source === 'host'
+              ? `Continue review in ${policy.hostId}.`
+              : 'Continue review with the approved API reviewer.',
+        action: revise ? null : 'pull',
+        binding: ticket?.binding ?? null,
+        pieceKeys: goal.combined.pieceKeys ?? [],
+        disclosure: ticket?.reservation?.disclosure ?? {
+          recipient:
+            policy.source === 'host'
+              ? {source: 'host', hostId: policy.hostId, mayUseCloudService: true}
+              : {source: 'api', model: policy.reviewer.model, baseUrl: policy.reviewer.baseUrl},
+          files: goal.combined.reviewFiles ?? [],
+          checks: (goal.combined.checkReceipts ?? []).map(check => ({
+            id: check.id,
+            stdoutCharacters: (check.stdout ?? '').length,
+            stderrCharacters: (check.stderr ?? '').length,
+          })),
+        },
+        ticketId: ticket?.status === 'reserved' && !bindingStale ? ticket.id : null,
+        staleTicketId: stale ? ticket.id : null,
+        status: stale ? 'stale' : revise ? 'revise' : 'awaiting_review',
+      };
+    });
+  if (itemId)
+    return combined.find(item => item.id === itemId)
+      ? {items: [combined.find(item => item.id === itemId)], hasMore: false}
+      : result;
+  return {...result, items: [...combined, ...result.items].slice(0, 50)};
 }
 
 // A terminal summary should remain readable even if a candidate saved a large patch.

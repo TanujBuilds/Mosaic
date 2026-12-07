@@ -13,6 +13,7 @@ import {randomUUID} from 'node:crypto';
 import {ProjectFrontier} from '../project/providers.mjs';
 import {keys, text, digest, identifier} from './contracts.mjs';
 import {isOvernightV2} from './overnight.mjs';
+import {combinedReviewRequired} from './review/contracts.mjs';
 import {git} from '../project/process.mjs';
 import {matches, secretPath} from '../project/contracts.mjs';
 import {
@@ -194,6 +195,10 @@ export class LegacyReview {
       }
     }
     if (taskId) return null;
+    if (!legacyOnly) {
+      const combined = await this.combinedApiRun();
+      if (combined) return combined;
+    }
     if (unfinished.some(holdsTaskSlot) || this.c.store.all('planning').some(holdsPlanningSlot))
       return {waiting: true, reasonCode: 'legacy_global_slot'};
     const task = unfinished.find(
@@ -210,6 +215,60 @@ export class LegacyReview {
     } finally {
       this.inflight.delete(task.id);
     }
+  }
+  // R34: a split goal with an API reviewer sends its combined commit through the
+  // same reservation and no-retry rules as a task review. A saved completed
+  // response resumes under its own key; an uncertain or failed one waits for the
+  // operator, and the combined review is limited to two reviews.
+  async combinedApiRun() {
+    const {c} = this;
+    for (const goal of c.store.all('goal')) {
+      if (
+        goal.status !== 'active' ||
+        !combinedReviewRequired(goal) ||
+        goal.manifest.reviewPolicy.source !== 'api' ||
+        !goal.combined ||
+        goal.combinedReviewWait ||
+        this.inflight.has(goal.id) ||
+        c.reviewService.assertCombinedAccepted(goal)
+      )
+        continue;
+      const mine = c.store
+          .all('review_ticket')
+          .filter(ticket => ticket.goalId === goal.id && ticket.subject === 'goal-combined'),
+        reserved = mine.find(ticket => ticket.status === 'reserved');
+      let run;
+      try {
+        if (reserved) {
+          const row = c.store.db
+            .prepare("SELECT status,data FROM requests WHERE task_id=? AND kind='apiReview'")
+            .all(goal.id)
+            .find(r => JSON.parse(r.data).ticketId === reserved.id);
+          if (row?.status !== 'completed') continue;
+          run = c.reviewService.runApi(
+            {subject: 'goal-combined', ...reserved.binding, signal: this.worker.shutdown.signal},
+            JSON.parse(row.data).runKey,
+          );
+        } else {
+          if (goal.combinedReview || mine.length >= 2 || c.reviewService.budget(goal).remaining <= 0)
+            continue;
+          const context = await c.reviewService.combinedContext(goal.id, {includeFiles: false});
+          run = c.reviewService.runApi(
+            {subject: 'goal-combined', ...context.binding, signal: this.worker.shutdown.signal},
+            `auto-review-combined-${goal.id}-${mine.length + 1}`,
+          );
+        }
+      } catch {
+        continue;
+      }
+      this.inflight.set(goal.id, run);
+      try {
+        return await run;
+      } finally {
+        this.inflight.delete(goal.id);
+      }
+    }
+    return null;
   }
   async referenceFiles(source, task) {
     const paths = (await source.workspace.inventory())
