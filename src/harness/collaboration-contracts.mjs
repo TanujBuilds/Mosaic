@@ -40,7 +40,13 @@ export function normalizeAgentRegistration(raw) {
   const host =
     raw.hostId === undefined
       ? {}
-      : {hostId: choice(raw.hostId, ['codex', 'claude-code', 'cursor', 'antigravity'], 'host identity')};
+      : {
+          hostId: choice(
+            raw.hostId,
+            ['codex', 'claude-code', 'cursor', 'antigravity', 'grok-build'],
+            'host identity',
+          ),
+        };
   return {
     version: 1,
     ...host,

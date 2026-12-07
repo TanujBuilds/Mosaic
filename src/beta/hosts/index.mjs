@@ -3,8 +3,11 @@ import {codex} from './codex.mjs';
 import {claudeCode} from './claude-code.mjs';
 import {cursor} from './cursor.mjs';
 import {antigravity} from './antigravity.mjs';
+import {grokBuild} from './grok-build.mjs';
 import {shellQuote} from '../files.mjs';
-const adapters = new Map([codex, claudeCode, cursor, antigravity].map(adapter => [adapter.id, adapter]));
+const adapters = new Map(
+  [codex, claudeCode, cursor, antigravity, grokBuild].map(adapter => [adapter.id, adapter]),
+);
 export const HOST_IDS = Object.freeze([...adapters.keys()]);
 export function getHost(id) {
   const adapter = adapters.get(id);

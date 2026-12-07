@@ -76,6 +76,7 @@ const hostNames = {
   'claude-code': 'Claude Code',
   cursor: 'Cursor',
   antigravity: 'Antigravity',
+  'grok-build': 'Grok Build',
 };
 // Project only approved identities, never provider endpoints, credentials or
 // candidate source. The legacy reviewPolicy string remains a separate field.

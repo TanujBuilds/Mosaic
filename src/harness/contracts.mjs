@@ -304,7 +304,7 @@ export const reviewPolicyInputSchema = objectSchema(
   {
     version: {type: 'integer', enum: [1]},
     source: {type: 'string', enum: ['host', 'api']},
-    hostId: {type: 'string', enum: ['codex', 'claude-code', 'cursor', 'antigravity']},
+    hostId: {type: 'string', enum: ['codex', 'claude-code', 'cursor', 'antigravity', 'grok-build']},
     reviewer: providerSnapshotSchema,
     fallback: {type: 'string', enum: ['wait']},
   },

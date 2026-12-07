@@ -808,7 +808,8 @@ test(
       ],
       {width: 38},
     );
-    assert.match(transcript, /q \/ Ctrl\+C exit\r?\n\x1b\[1G\x1b\[7A/u);
+    // Title, five apps and two narrow footer lines: the redraw moves up eight lines.
+    assert.match(transcript, /q \/ Ctrl\+C exit\r?\n\x1b\[1G\x1b\[8A/u);
     assert.equal(result.host, undefined);
     assert.equal(result.credentialsWritten, false);
   },

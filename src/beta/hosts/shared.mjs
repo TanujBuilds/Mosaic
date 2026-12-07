@@ -72,7 +72,7 @@ function ioContract(io) {
   return io;
 }
 /**
- * @typedef {{id: string, displayName: string, relativeConfig: string[], cliCommand?: string, cliArgs?: (launcher: string) => string[], entryType?: boolean, documentation: string, connectionHelp: {locate: string, refresh: string}}} HostAdapterOptions
+ * @typedef {{id: string, displayName: string, relativeConfig: string[], cliCommand?: string, cliArgs?: (launcher: string) => string[], entryType?: boolean, manualOnly?: boolean, documentation: string, connectionHelp: {locate: string, refresh: string}}} HostAdapterOptions
  * @param {HostAdapterOptions} options
  */
 export function createHostAdapter({
@@ -82,10 +82,13 @@ export function createHostAdapter({
   cliCommand,
   cliArgs,
   entryType = false,
+  manualOnly = false,
   documentation,
   connectionHelp,
 }) {
   const cli = id === 'codex';
+  const manualRegistrationError = () =>
+    Error('Host registration is manual; Mosaic does not write this app configuration or run its command');
   const descriptor = {
     schema: 1,
     id,
@@ -102,6 +105,7 @@ export function createHostAdapter({
   };
   const adapter = {
     ...descriptor,
+    manualRegistration: manualOnly,
     connectionHelp: Object.freeze(connectionHelp),
     /**
      * @param {{paths?: any, launcher?: string, existing?: any}} [options]
@@ -151,6 +155,7 @@ export function createHostAdapter({
      * @param {{io?: any}} [options]
      */
     async applyRegistration(preview, {io} = {}) {
+      if (manualOnly) throw manualRegistrationError();
       validatePreview(preview);
       ioContract(io);
       const current = config(await io.read(preview.target), cli),
@@ -212,6 +217,7 @@ export function createHostAdapter({
      * @param {{io?: any, receiptFile?: string}} [options]
      */
     async removeRegistration({io, receiptFile} = {}) {
+      if (manualOnly) throw manualRegistrationError();
       ioContract(io);
       const receipt = await io.readReceipt(receiptFile);
       if (!receipt) return {removed: false, reason: 'no-ownership-receipt'};

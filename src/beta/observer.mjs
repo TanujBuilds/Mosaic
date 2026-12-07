@@ -52,6 +52,7 @@ const hostNames = new Map([
   ['claude-code', 'Claude Code'],
   ['cursor', 'Cursor'],
   ['antigravity', 'Antigravity'],
+  ['grok-build', 'Grok Build'],
 ]);
 const reviewModes = {
   collaborative: 'operator',

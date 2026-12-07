@@ -36,7 +36,7 @@ its review inbox; no API fallback occurs because it disconnects. See
 ## Connect a coding app
 
 After setup, run `mosaic connect` to reopen the guide for your selected app.
-Use `mosaic connect --host codex|claude-code|cursor|antigravity` to view another
+Use `mosaic connect --host codex|claude-code|cursor|antigravity|grok-build` to view another
 app’s instructions. Use `mosaic host-preview --host ID` for the JSON preview.
 Both commands print instructions and leave registration to you and your app.
 
@@ -51,6 +51,7 @@ adding an entry.
 | Claude Code | Check `/mcp` in the intended project. Use the printed `claude mcp add --transport stdio --scope user` command to register for your account. Open a new Claude Code session and check `/mcp` again. [Claude Code MCP guide](https://code.claude.com/docs/en/mcp) |
 | Cursor | Add the displayed entry to `~/.cursor/mcp.json`. Restart Cursor when ready and check Customize → MCPs. A project entry with the same name takes precedence. [Cursor MCP help](https://prod.cursor.com/help/customization/mcp) |
 | Antigravity | In the app, find MCP Servers under Customizations → Installed and check the user configuration path. In the IDE, use MCP Servers → Manage MCP Servers → View raw config. The documented global path is `~/.gemini/config/mcp_config.json`. Add the displayed entry and refresh it in the MCP manager. [Google MCP guide](https://antigravity.google/docs/mcp?app=antigravity) |
+| Grok Build | Not qualified yet, the same limit as Cursor and Antigravity. Run `grok mcp list --json` first and stop if `mosaic-beta` already exists; whether `grok mcp add` replaces an existing name is unconfirmed. If the name is available, use the quoted `grok mcp add mosaic-beta -- <launcher> mcp` command printed by Mosaic. Do not edit `~/.grok/config.toml`. The Agents Window uses the displayed stdio entry (`type`, `command`, `args`) in `~/.cursor/mcp.json`. Refresh `/mcps` with `r` or open a new session; restart Grok Build if the Agents Window does not list the server. [Terminal UI MCP servers](https://docs.grok.com/build/features/mcp-servers) |
 
 Record three observations from the intended app and profile separately.
 Confirm the entry was saved, check that the app lists the Mosaic tools, and
@@ -72,10 +73,14 @@ adapters. API reviewer credentials and billing are separate from an app login.
 
 Checked December 6, 2026 from xAI's official documentation only. No installed
 Grok Build binary, desktop app, account, tool discovery, or `registry_list`
-call was run, and Mosaic does not yet ship a `grok-build` adapter in
-`src/beta/hosts/` (`mosaic connect` and `mosaic host-preview` currently accept
-`codex|claude-code|cursor|antigravity` only). Evidence level: **docs-checked /
-not run**.
+call was run. Mosaic ships a preview-only `grok-build` host.
+`mosaic host-preview --host grok-build` and `mosaic connect --host grok-build`
+print a stdio entry, the argv `grok mcp add mosaic-beta -- <launcher> mcp`,
+and a check-first step, `grok mcp list --json`. Those commands do not write
+`~/.grok/config.toml` or any app configuration, and they do not run `grok`.
+The signed-in journey is not qualified yet, the same limit as Cursor and
+Antigravity. Installed-app evidence: **docs-checked / not run**. The
+registration preview is fixture-tested.
 
 Based on the vendor docs below, Grok Build can connect to Mosaic as a `stdio`
 MCP server on both of its documented surfaces: the **Terminal UI (`grok`
@@ -95,12 +100,12 @@ CLI/TUI)** and the **Agents Window (desktop app)**.
   MCP entries in TOML under `[mcp_servers.<name>]` (`~/.grok/config.toml` vs.
   `~/.codex/config.toml`) and register `stdio` servers via a CLI command of the
   same shape (`grok mcp add mosaic-beta -- /absolute/path/to/mosaic mcp` vs.
-  `codex mcp add mosaic-beta -- /absolute/path/to/mosaic mcp`). Like Codex, a
-  future Mosaic adapter should let `grok` own TOML serialization instead of
-  editing `config.toml` directly. Because the vendor docs read December 6, 2026
-  do **not** state whether `grok mcp add` overwrites or refuses an existing
-  same-name entry, check `grok mcp list --json` first and stop if `mosaic-beta`
-  already exists.
+  `codex mcp add mosaic-beta -- /absolute/path/to/mosaic mcp`). The `grok-build`
+  preview prints that argv and lets `grok` own TOML serialization. Mosaic does
+  not edit `config.toml` and does not run `grok`. Because the vendor docs read
+  December 6, 2026 do **not** state whether `grok mcp add` overwrites or refuses
+  an existing same-name entry, the instructions say to check
+  `grok mcp list --json` first and stop if `mosaic-beta` already exists.
 - **Agents Window vs. Cursor:** Uses the same JSON config path
   (`~/.cursor/mcp.json`, plus project `.cursor/mcp.json`) and the same
   `mcpServers.mosaic-beta` `stdio` schema (`type`, `command`, `args`) that
@@ -133,6 +138,7 @@ mutable vendor documentation must be rechecked before an installed pilot.
 | Claude Code | User scope in `~/.claude.json`, `mcpServers` entry with `type: stdio`, `command` and `args`; preview also supplies `claude mcp add --transport stdio --scope user mosaic-beta -- /absolute/path/to/mosaic mcp` as argv. | Documented schema, mixed JSON/file fixtures, SDK stdio fixture. [Official MCP reference](https://code.claude.com/docs/en/mcp). |
 | Cursor | `~/.cursor/mcp.json`, merge one `mcpServers.mosaic-beta` stdio entry. Project `.cursor/mcp.json` is another vendor-supported scope; stage 12 previews the personal path only. | Documented schema, mixed JSON/file fixtures, SDK stdio fixture. [Official MCP reference](https://cursor.com/docs/mcp). |
 | Antigravity | `~/.gemini/config/mcp_config.json`, merge a `mcpServers.mosaic-beta` entry with `command` and `args`. Vendor also documents workspace `.agents/mcp_config.json`; use the installed surface's raw-config manager to confirm its actual location. | Documented schema, mixed JSON/file fixtures, SDK stdio fixture. [Official MCP reference](https://antigravity.google/docs/mcp?app=antigravity). |
+| Grok Build | `grok mcp add mosaic-beta -- /absolute/path/to/mosaic mcp` after `grok mcp list --json`. Default user file is `~/.grok/config.toml`; Mosaic does not edit it and does not run `grok`. The Agents Window uses `~/.cursor/mcp.json` with `type: "stdio"`, `command`, and `args`. Signed-in journey not qualified. | Vendor docs read December 6, 2026, plus the registration-preview fixture. Installed CLI and app NOT RUN. [Terminal UI MCP servers](https://docs.grok.com/build/features/mcp-servers). |
 
 Only stdio is advertised by Mosaic's host registry in this stage. Vendor support
 for HTTP, SSE, WebSocket, hooks or notifications does not establish Mosaic
@@ -164,7 +170,7 @@ do not establish Codex-free execution.
 
 ## Preview and ownership
 
-`mosaic host-preview --host codex|claude-code|cursor|antigravity` emits a read-only
+`mosaic host-preview --host codex|claude-code|cursor|antigravity|grok-build` emits a read-only
 JSON preview and manual instructions. It does not inspect or change personal
 host settings. `previewRegistration({paths,launcher,existing})` accepts an
 explicitly supplied parsed snapshot; previews contain the new owned entry and
@@ -212,6 +218,9 @@ separate sandbox dependency still applies to coding checks.
 configuration, unrelated config preservation, spaces in paths, stale/tampered
 previews, foreign/changed entries, interruption/retry, selective uninstall,
 neutral host metadata, and fresh stdio clients through disconnect/restart.
+The same file covers the Grok Build preview: stdio entry, argv, the
+check-first instruction, unknown-host refusal, and no write to disk or launch
+of `grok`. That fixture does not certify an installed Grok Build app.
 The stdio server fixture scripts one saved consultation in a disposable database;
 no provider is contacted. It exercises the same Dispatcher and ReviewService as
 normal MCP calls. Real protected coding/check/integration behavior is verified

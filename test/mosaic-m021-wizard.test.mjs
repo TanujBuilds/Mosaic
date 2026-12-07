@@ -46,6 +46,7 @@ for (const [choice, hostId] of [
   ['2', 'claude-code'],
   ['3', 'cursor'],
   ['4', 'antigravity'],
+  ['5', 'grok-build'],
 ]) {
   test(`simple ${hostId} worker has neutral defaults and one capacity slot`, async () => {
     const io = simple({host: choice}),

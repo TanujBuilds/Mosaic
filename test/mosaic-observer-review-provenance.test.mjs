@@ -259,6 +259,7 @@ for (const [hostId, want] of [
   ['claude-code', 'Claude Code'],
   ['cursor', 'Cursor'],
   ['antigravity', 'Antigravity'],
+  ['grok-build', 'Grok Build'],
 ])
   test(`prepared host review is displayed as ${want} through saved tickets`, async t => {
     const f = await fixture(t, {hostId, coding: true});
@@ -307,6 +308,7 @@ for (const [hostId, want] of [
   ['claude-code', 'Claude Code'],
   ['cursor', 'Cursor'],
   ['antigravity', 'Antigravity'],
+  ['grok-build', 'Grok Build'],
 ])
   test(`${want} progress remains reported, becomes stale, and never supplies native tokens`, async t => {
     const f = await fixture(t, {coding: true, hostId});

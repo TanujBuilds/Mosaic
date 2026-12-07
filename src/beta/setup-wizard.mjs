@@ -312,7 +312,7 @@ export async function collectPortableSetup(
     const options = hosts.map(({value, label}) => `  ${value}. ${label}`).join('\n');
     const hostChoice =
       (await ask(`Mosaic portable setup\n${options}\nChoose host [${defaultChoice}]: `)) || defaultChoice;
-    hostId = HOST_IDS[integer(hostChoice, 1, 4, 'host choice') - 1];
+    hostId = HOST_IDS[integer(hostChoice, 1, HOST_IDS.length, 'host choice') - 1];
     choice = existingSettings
       ? 5
       : integer(

@@ -2,7 +2,7 @@ import path from 'node:path';
 import {readProjectIndex} from './observation/project-index.mjs';
 import {loadDetail} from './observation/detail.mjs';
 
-const hosts = {codex:'Codex', 'claude-code':'Claude Code', cursor:'Cursor', antigravity:'Antigravity'};
+const hosts = {codex:'Codex', 'claude-code':'Claude Code', cursor:'Cursor', antigravity:'Antigravity', 'grok-build':'Grok Build'};
 const statuses = {
   completed:'Completed', accepted:'Accepted', failed:'Failed', cancelled:'Cancelled', stopped:'Stopped',
   partial:'Partial result', paused:'Paused', draft:'Prepared', active:'Active', queued:'Queued',

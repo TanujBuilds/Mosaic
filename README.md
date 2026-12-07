@@ -40,7 +40,7 @@ Planned (see the [roadmap](docs/ROADMAP.md)):
 
 - Team mode: the manager splits a job, and two or three workers run in parallel.
 - A savings meter that compares a job's usage against doing it in the plain coding app. That needs measured comparisons first.
-- Cursor, Grok Build and Antigravity tested end to end. Cursor and Antigravity can register Mosaic's connection, but their signed-in journeys are not qualified yet.
+- Cursor, Grok Build and Antigravity tested end to end. Cursor, Grok Build and Antigravity can register Mosaic's connection, but their signed-in journeys are not qualified yet.
 
 Honest note on cost: matched benchmarks against plain Codex have not shown a general saving in cost or speed. Independent review also uses model calls. Mosaic's value today is safe, recoverable delivery. Don't expect a cheaper bill yet.
 
