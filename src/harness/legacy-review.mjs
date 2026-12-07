@@ -73,7 +73,9 @@ export class LegacyReview {
       !c.eligible(task)
     )
       return false;
-    const ticket = c.store.all('review_ticket').find(r => r.taskId === task.id && r.status === 'reserved');
+    const ticket = c.store
+      .allWithoutResults('review_ticket')
+      .find(r => r.taskId === task.id && r.status === 'reserved');
     if (ticket) {
       const request = c.store.db
         .prepare(
@@ -132,7 +134,7 @@ export class LegacyReview {
         return null;
       requests.push({...data, id: row.id, taskId: row.task_id, status: row.status});
     }
-    const tickets = this.c.store.all('review_ticket');
+    const tickets = this.c.store.allWithoutResults('review_ticket');
     const unfinished = this.c.store.unfinishedTasks();
     for (const portable of unfinished.filter(
       t =>

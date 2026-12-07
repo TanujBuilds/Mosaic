@@ -400,7 +400,7 @@ test('old temporary backup files are removed and new ones are private', t => {
   assert.equal(statSync(backupFile(dir)).mode & 0o777, 0o600);
 });
 
-test('a new database is created at version 2 and round-trips large results', t => {
+test('a new database is created at the current version and round-trips large results', t => {
   const dir = stateRoot(t),
     store = new Store(dir);
   try {
@@ -629,11 +629,11 @@ test('an unversioned database that already has tables is migrated like version 1
 test('a newer database version is refused without changes', t => {
   const dir = stateRoot(t);
   const db = new DatabaseSync(databaseFile(dir));
-  db.exec('PRAGMA user_version=3');
+  db.exec('PRAGMA user_version=4');
   db.close();
-  assert.throws(() => new Store(dir), /Unsupported harness database schema version 3/);
+  assert.throws(() => new Store(dir), /Unsupported harness database schema version 4/);
   const check = new DatabaseSync(databaseFile(dir), {readOnly: true});
-  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3);
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 4);
   check.close();
   assert.equal(lstatSync(backupFile(dir), {throwIfNoEntry: false}), undefined);
 });

@@ -244,8 +244,9 @@ export class ReviewService {
           delivery: context.policy.source === 'host' ? 'pull' : 'api',
           waitingForHost: context.policy.source === 'host',
           ticketId:
-            this.c.store.all('review_ticket').findLast(r => r.taskId === task.id && r.status === 'reserved')
-              ?.id ?? null,
+            this.c.store
+              .allWithoutResults('review_ticket')
+              .findLast(r => r.taskId === task.id && r.status === 'reserved')?.id ?? null,
         });
       } catch (error) {
         items.push({taskId: task.id, status: 'unavailable', reason: String(error.message).slice(0, 500)});

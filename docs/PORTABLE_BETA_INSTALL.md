@@ -309,6 +309,30 @@ Added in source on December 3, 2026 (roadmap R28). The coordinator database
   coordinator stopped, `mosaic prune` runs `VACUUM` and reports the file size
   before and after (roadmap R29).
 
+### Storage version 3
+
+Added in source on December 6, 2026 (roadmap R28). `user_version` moves from 2
+(or 1) to 3:
+
+- **What changed.** The `result` of a review ticket now moves to `blobs` under
+  the same rules as version 2: 2,048 bytes or more, compressed, shared when
+  identical, byte-identical on read and replay, and a damaged or missing stored
+  reply stops the read with an error. Task rows stay as they are, because
+  other readers query them directly (see the comment in `src/harness/store.mjs`).
+- **Automatic migration and backup.** Same safety as version 2: a free-space
+  check, a wait while an older coordinator runs, one transaction, and a
+  private backup first. A version 2 database is backed up to
+  `harness.sqlite3.v2-backup`; a version 1 database goes straight to 3 and is
+  backed up to `harness.sqlite3.v1-backup`. An interrupted attempt leaves a
+  valid file at the old version.
+- **Older versions refuse it.** A build whose list is 0 to 2 is blocked with
+  "Incompatible database schema 3. Keep the newer version".
+- **Pruning.** `mosaic prune` keeps each backup until no kept installed
+  version needs it to roll back and the version 3 database passes its integrity
+  check.
+- **Size.** On a test database with 141 large review tickets, row bytes fell
+  from 5.05 MB to 1.79 MB. The file itself shrinks only after `VACUUM`.
+
 `mosaic uninstall` removes only unchanged owned host/launcher/PATH bindings.
 It preserves custom/unrelated entries, private settings, credentials, installed
 versions and retained evidence. Disable/off must stop new dispatch and retain

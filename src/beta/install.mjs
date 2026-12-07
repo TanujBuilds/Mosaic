@@ -183,7 +183,7 @@ function nativeImplementationHash(manifest, nodeVersion) {
 }
 
 export async function assertStateCompatibility(paths, manifest) {
-  // A package without a compatibility list predates database version 2.
+  // A package without a compatibility list predates database version 2 (and so storage version 3).
   const compatible = manifest.stateCompatibility ?? {settings: [1], database: [0, 1]};
   if (
     !compatible ||

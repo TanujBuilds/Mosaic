@@ -89,7 +89,7 @@ function namedInDatabase(database, needles) {
       const find = db.prepare(`SELECT 1 FROM ${table} WHERE instr(data, ?) > 0 LIMIT 1`);
       for (const needle of needles) if (!hits.has(needle) && find.get(needle)) hits.add(needle);
     }
-    // Storage version 2 keeps large saved replies compressed in `blobs`, out of
+    // Storage versions 2 and 3 keep large saved replies compressed in `blobs`, out of
     // reach of instr(). Verify and search each one, one row at a time.
     if (tables.has('blobs'))
       for (const row of db.prepare('SELECT hash,size,data FROM blobs').iterate()) {
@@ -189,7 +189,7 @@ function finishedLines(finished, status) {
   const goals = `${plural(finished.goals.length, 'goal')} completed more than 7 days ago`;
   const waiting =
     finished.running &&
-    (finished.goals.length || finished.partials.length || (finished.backup && !finished.backup.keep));
+    (finished.goals.length || finished.partials.length || finished.backups.some(backup => !backup.keep));
   if (waiting) {
     lines.push('Finished work (skipped: the coordinator is running)');
     for (const item of items) lines.push(`  later   ${item}, from ${goals}`);
@@ -206,11 +206,11 @@ function finishedLines(finished, status) {
     );
   }
   const backups = [];
-  if (finished.backup)
+  for (const backup of finished.backups)
     backups.push(
-      finished.backup.keep
-        ? `  keep    harness.sqlite3.v1-backup (${megabytes(finished.backup.bytes)}, ${finished.backup.keep})`
-        : `  ${finished.running ? 'later ' : 'remove'}  harness.sqlite3.v1-backup (${megabytes(finished.backup.bytes)})`,
+      backup.keep
+        ? `  keep    ${backup.name} (${megabytes(backup.bytes)}, ${backup.keep})`
+        : `  ${finished.running ? 'later ' : 'remove'}  ${backup.name} (${megabytes(backup.bytes)})`,
     );
   if (finished.partials.length)
     backups.push(
@@ -286,7 +286,7 @@ export async function runPrune(
     const fresh = await planVersionPrune(paths);
     let database = !finished.running && databaseActionable(finished) && !finished.notIdle;
     let backups =
-      !finished.running && Boolean((finished.backup && !finished.backup.keep) || finished.partials.length);
+      !finished.running && Boolean(finished.backups.some(backup => !backup.keep) || finished.partials.length);
     if ((database || backups) && (await status()).running) {
       output.write('Skipped finished work and backups: the coordinator started after the preview.\n');
       database = backups = false;
@@ -324,10 +324,12 @@ export async function runPrune(
         output.write(
           `Removed ${plural(backups.partials, 'unfinished backup copy', 'unfinished backup copies')}.\n`,
         );
-      if (backups.backup?.removed !== undefined)
-        output.write(`Removed harness.sqlite3.v1-backup (${megabytes(backups.backup.removed)}).\n`);
-      else if (backups.backup?.kept)
-        output.write(`Kept harness.sqlite3.v1-backup: ${backups.backup.kept}.\n`);
+      for (const backup of backups.backups)
+        output.write(
+          backup.removed !== undefined
+            ? `Removed ${backup.name} (${megabytes(backup.removed)}).\n`
+            : `Kept ${backup.name}: ${backup.kept}.\n`,
+        );
     }
   });
   output.write('Done.\n');

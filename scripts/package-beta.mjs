@@ -284,11 +284,11 @@ async function build(opts) {
       dependenciesInstalled: false,
       nodeVersion: release.version,
       fixture: !!opts.fixture,
-      // Database 1 is migrated to 2 on open. Older builds list [0, 1] and so
-      // refuse a version 2 database on rollback.
+      // Databases 1 and 2 are migrated to 3 on open. Older builds list fewer
+      // versions and so refuse a version 3 database on rollback.
       stateCompatibility: {
         settings: [1, 2],
-        database: [0, 1, 2],
+        database: [0, 1, 2, 3],
         providerTransport: 'https-or-http-loopback',
       },
       ...(nativeProof
