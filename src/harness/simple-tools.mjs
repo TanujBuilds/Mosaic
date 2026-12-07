@@ -138,11 +138,13 @@ function recentGoals(c) {
 function listText(items) {
   if (!items.length) return 'No jobs yet.';
   const working = items.filter(item => item.signal === 'working');
+  const waiting = items.filter(item => item.signal === 'needs_you');
   const ready = items.filter(item => item.signal === 'done' && item.needs === 'merge');
   const head =
     (working.length ? `${working.length} running.` : 'No running jobs.') +
+    (waiting.length ? ` ${waiting.length} need${waiting.length === 1 ? 's' : ''} you.` : '') +
     (ready.length ? ` ${ready.length} ready to merge.` : '');
-  const lines = [...working, ...ready].map(item => item.text);
+  const lines = [...working, ...waiting, ...ready].map(item => item.text);
   return lines.length ? `${head}\n${lines.join('\n')}` : head;
 }
 
@@ -277,7 +279,7 @@ function combineReview(words) {
   return words.includes('accepted') ? 'accepted' : 'none';
 }
 
-// Five lines: where the job stands, what changed, checks, review, commit and merge.
+// Five lines (six when a candidate waits for the owner): where the job stands, what changed, checks, review, commit and merge.
 // Read-only. A "Done." line means the worker finished; it does not merge.
 function plainText({state, done, changes, checks, review, commit, mergeNeeds}) {
   const files = changes.reduce((count, row) => count + row.files, 0);
@@ -310,7 +312,11 @@ function plainText({state, done, changes, checks, review, commit, mergeNeeds}) {
   else if (state === 'paused') lead = 'Paused.';
   else if (state === 'waiting_on_you') lead = 'Waiting for your answer.';
   else if (done) lead = 'Done.';
-  return [lead, changed, checkLine, reviewLine, commitLine].join('\n');
+  const lines = [lead, changed, checkLine, reviewLine, commitLine];
+  // A candidate lands only through task_integrate after the owner confirms it.
+  if (mergeNeeds === 'owner')
+    lines.push('To land it, read owner_action_context, confirm with the owner, then call task_integrate.');
+  return lines.join('\n');
 }
 
 function reportFor(c, goalId) {

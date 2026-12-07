@@ -738,8 +738,9 @@ test('status lists a running job ahead of newer drafts', async t => {
   assert.equal(result.items.length, 10);
   assert.equal(result.items[0].goalId, older.id);
   assert.equal(result.items[0].signal, 'working');
-  assert.match(result.text, /^1 running\./);
+  assert.match(result.text, /^1 running\. 9 need you\./);
   assert.match(result.text, /Keep this running/);
+  assert.match(result.text, /Newer draft 11/);
 });
 
 test('result reports a finished candidate in a few plain lines and does not merge', async t => {
@@ -783,6 +784,7 @@ test('result reports a finished candidate in a few plain lines and does not merg
       'Checks passed.',
       'Review accepted.',
       'Commit aaaaaaaaaaaa. Not merged.',
+      'To land it, read owner_action_context, confirm with the owner, then call task_integrate.',
     ].join('\n'),
   );
   assert.equal(status.items[0].signal, 'done');
