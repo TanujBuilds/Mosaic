@@ -40,15 +40,25 @@ test('scorecard over real coordinator records counts first tries, fix rounds and
   assert.equal(landed.usage.worker.outputTokens, 5);
   assert.equal(landed.usage.codingApp.tokens, null);
   assert.equal(landed.usage.plainAppEstimate.tokens, null);
+  // Host/manual review: no reviewer token ledger; reason stays explicit.
+  assert.equal(landed.usage.reviewerHost.tokens, null);
+  assert.equal(landed.usage.reviewerHost.reason, 'not_reported_by_the_coding_app');
+  assert.equal(landed.usage.reviewerHost.source, 'host');
   assert.ok(Number.isSafeInteger(landed.elapsedMs));
+  assert.equal(landed.elapsedReason, null);
   const queued = scorecard.jobs.find(job => job.status === 'queued');
   assert.equal(queued.firstTry.checksPassed, null);
+  assert.equal(queued.firstTry.clean, null);
   assert.equal(queued.fixRounds, 0);
+  assert.equal(queued.usage.reviewerHost.reason, 'no_review_yet');
   assert.equal(scorecard.totals.workerInputTokens, 10);
   assert.equal(scorecard.totals.codingAppTokens, null);
+  assert.equal(scorecard.totals.codingAppTokensReason, 'not_reported_by_the_coding_app');
   assert.match(text, /^Mosaic job scorecard\n3 jobs · 1 landed/);
-  assert.match(text, /First try: checks yes, review no · fix rounds 1 \(0 check, 1 review\)/);
+  assert.match(text, /First try: checks yes, review no, both no · fix rounds 1 \(0 check, 1 review\)/);
   assert.match(text, /15 tokens \(10 in, 5 out\) over 2 requests, 1 not reported/);
+  assert.match(text, /Reviewer\/host: not reported by the coding app/);
+  assert.match(text, /wall-clock /);
   assert.match(text, /token use is not reported to Mosaic/);
 });
 
@@ -103,9 +113,53 @@ test('a check failure before the first result is not a first-try pass', () => {
   assert.equal(b.reviews.inCodingApp, 1);
   assert.equal(b.usage.codingApp.reviews, 1);
   assert.equal(b.usage.apiReview.inputTokens, 7);
+  assert.equal(b.usage.reviewerHost.inputTokens, 7);
+  assert.equal(b.usage.reviewerHost.outputTokens, 3);
+  assert.equal(b.usage.reviewerHost.tokens, 10);
+  assert.equal(b.usage.reviewerHost.reason, null);
+  assert.equal(b.usage.reviewerHost.source, 'api');
   assert.deepEqual(card.totals.checksPassedFirstTry, {yes: 1, of: 2});
   assert.deepEqual(card.totals.reviewAcceptedFirstTry, {yes: 2, of: 2});
   assert.equal(card.totals.workerInputTokens, null, 'no worker usage was recorded');
+  assert.equal(card.totals.apiReviewInputTokens, 7);
+  assert.match(
+    renderScorecard(card),
+    /Reviewer\/host: 10 tokens \(7 in, 3 out\) over 1 request; 1 coding-app review not metered/,
+  );
+  assert.equal(b.usage.reviewerHost.hostReviews, 1);
+});
+
+test('reviewer/host tokens stay null with a reason when the API reviewer omitted usage', () => {
+  const card = buildScorecard({
+    generatedAt: new Date(5000).toISOString(),
+    goals: [],
+    tasks: [task('r')],
+    events: [
+      event(1, 'r', 'attempt.started', {attempt: 1}),
+      event(2, 'r', 'task.result', {status: 'awaiting_review'}),
+      event(3, 'r', 'task.reviewed', {decision: 'accept', source: 'api'}),
+    ],
+    requests: [{id: 'rev', task_id: 'r', kind: 'apiReview', status: 'completed', data: {result: {}}}],
+    evidence: [],
+  });
+  assert.equal(card.jobs[0].usage.reviewerHost.tokens, null);
+  assert.equal(card.jobs[0].usage.reviewerHost.reason, 'usage_not_recorded');
+  assert.equal(card.jobs[0].usage.reviewerHost.source, 'api');
+  assert.match(renderScorecard(card), /Reviewer\/host: 1 request, tokens not reported/);
+});
+
+test('wall-clock stays null with the timing reason when clocks are missing', () => {
+  const card = buildScorecard({
+    generatedAt: new Date(5000).toISOString(),
+    goals: [],
+    tasks: [task('t', {status: 'failed', startedAt: null, attempts: 1})],
+    events: [event(1, 't', 'task.failed', {})],
+    requests: [],
+    evidence: [],
+  });
+  assert.equal(card.jobs[0].elapsedMs, null);
+  assert.equal(card.jobs[0].elapsedReason, 'start_not_recorded');
+  assert.match(renderScorecard(card), /wall-clock unknown \(start_not_recorded\)/);
 });
 
 test('non-coding tasks are left out and an empty card says so', () => {

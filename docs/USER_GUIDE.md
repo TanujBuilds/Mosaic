@@ -96,9 +96,9 @@ After review, say "Land the reviewed change and tell me the Git branch and commi
 
 ## See how jobs went: `mosaic scorecard`
 
-`mosaic scorecard` (or `mosaic scorecard GOAL_ID` for one goal) lists each coding job with how long it took, whether checks passed and review accepted on the first try, how many fix rounds it needed, and the worker tokens the provider reported. In your coding app you can just ask "How did that Mosaic job go?".
+`mosaic scorecard` (or `mosaic scorecard GOAL_ID` for one goal) lists each coding job with wall-clock time, whether the first try passed checks and review, how many fix rounds it needed, worker tokens the provider reported, and reviewer/host tokens when an API reviewer reported usage. In your coding app you can just ask "How did that Mosaic job go?".
 
-Your coding app does not tell Mosaic how many of its own tokens it used, so the scorecard counts how often the app implemented or reviewed instead. It does not estimate a saving.
+Your coding app does not tell Mosaic how many of its own tokens it used, so the scorecard counts how often the app implemented or reviewed instead. Host review tokens stay blank for that reason. It does not estimate a saving.
 
 ## Check and control
 

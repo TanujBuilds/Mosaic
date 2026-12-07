@@ -70,3 +70,24 @@ Corrupt or omitted records produce diagnostics and incomplete or unverified
 evidence. A zero eligible denominator gives an unknown ratio. Use the JSON
 output for the complete evidence references and the scorecard for a compact
 reading view.
+
+## Per-job scorecard
+
+`format: scorecard` returns `{scorecard, text}`. The JSON object keeps older
+fields and adds reviewer/host detail from the same saved evidence. It never
+estimates a saving or invents missing meters.
+
+| Field | Source | When it stays null |
+| --- | --- | --- |
+| Worker tokens (`usage.worker`) | Completed `model` request rows with reported usage | No completed worker requests, or the provider omitted usage |
+| Reviewer/host tokens (`usage.reviewerHost`, also `usage.apiReview`) | Completed `apiReview` request usage when the provider reported it; coding-app reviews in the same job are counted in `hostReviews` and shown as not metered | Host/coding-app review (`not_reported_by_the_coding_app`); API review with no usage (`usage_not_recorded`); no review yet (`no_review_yet`) |
+| Coding-app tokens (`usage.codingApp`) | Never metered; the card counts implementations and host reviews instead | Always null (`not_reported_by_the_coding_app`) |
+| Plain-app estimate (`usage.plainAppEstimate`) | Not measured here | Always null (`not_measured`; needs the R22 benchmark) |
+| First try (`firstTry.checksPassed`, `reviewAccepted`, `clean`) | Event order: first `task.result` / `task.native_finished` vs `checks.failed`, and the first review decision | No finished candidate or no review yet |
+| Fix rounds (`fixRounds`) | Count of `checks.failed` plus review `revise` decisions | Reported as `0` when none are recorded |
+| Wall-clock (`elapsedMs`) | Task timing from saved start/end clocks | Missing or invalid clocks (`elapsedReason`, for example `start_not_recorded`) |
+
+`text` is the plain-words view for chat and `mosaic scorecard`. It labels
+wall-clock, first-try checks/review/both, fix rounds, worker usage and
+reviewer/host usage, and repeats the same null reasons in the limitations
+footer.

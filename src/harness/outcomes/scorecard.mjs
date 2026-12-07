@@ -38,6 +38,48 @@ function usage(rows, kind) {
   };
 }
 
+/**
+ * Reviewer/host-side tokens from saved evidence only.
+ * API review can report usage on the request ledger; host/coding-app review never does.
+ */
+function reviewerHostUsage(apiReview, appReviews) {
+  if (apiReview.requests > 0) {
+    const known = apiReview.inputTokens !== null && apiReview.outputTokens !== null;
+    return {
+      source: 'api',
+      requests: apiReview.requests,
+      requestsWithUsage: apiReview.requestsWithUsage,
+      inputTokens: apiReview.inputTokens,
+      outputTokens: apiReview.outputTokens,
+      tokens: known ? apiReview.inputTokens + apiReview.outputTokens : null,
+      reason: known ? null : 'usage_not_recorded',
+      hostReviews: appReviews,
+    };
+  }
+  if (appReviews > 0) {
+    return {
+      source: 'host',
+      requests: 0,
+      requestsWithUsage: 0,
+      inputTokens: null,
+      outputTokens: null,
+      tokens: null,
+      reason: 'not_reported_by_the_coding_app',
+      hostReviews: appReviews,
+    };
+  }
+  return {
+    source: null,
+    requests: 0,
+    requestsWithUsage: 0,
+    inputTokens: null,
+    outputTokens: null,
+    tokens: null,
+    reason: 'no_review_yet',
+    hostReviews: 0,
+  };
+}
+
 function jobRow(task, events, requests, timing, outcome) {
   const history = events.filter(e => e.task_id === task.id).sort((a, b) => a.seq - b.seq);
   const reviews = history
@@ -63,6 +105,7 @@ function jobRow(task, events, requests, timing, outcome) {
   // The worker got stuck and the coding app (the frontier model) took over its saved work.
   const takeover = history.find(e => e.type === 'task.taken_over');
   const commit = task.integration?.commit ?? null;
+  const elapsedMs = isCount(timing?.wallElapsedMs) ? timing.wallElapsedMs : null;
   return {
     id: task.id,
     goalId: task.goalId,
@@ -70,7 +113,8 @@ function jobRow(task, events, requests, timing, outcome) {
     status: task.status ?? null,
     landed: typeof commit === 'string',
     commit,
-    elapsedMs: isCount(timing?.wallElapsedMs) ? timing.wallElapsedMs : null,
+    elapsedMs,
+    elapsedReason: elapsedMs === null ? (timing?.reason ?? 'timing_not_recorded') : null,
     implementedBy: nativeImplementation ? 'coding_app' : task.spec?.actor ? 'worker' : null,
     workerId: outcome?.worker?.providerId ?? null,
     takenOver: takeover
@@ -95,6 +139,7 @@ function jobRow(task, events, requests, timing, outcome) {
     usage: {
       worker,
       apiReview,
+      reviewerHost: reviewerHostUsage(apiReview, appReviews),
       // The coding app does not report its token use to Mosaic.
       codingApp: {
         implemented: nativeImplementation,
@@ -153,15 +198,20 @@ export function buildScorecard(snapshot) {
       takeoverLimits,
       checksPassedFirstTry: rate(jobs, j => j.firstTry.checksPassed),
       reviewAcceptedFirstTry: rate(jobs, j => j.firstTry.reviewAccepted),
+      cleanFirstTry: rate(jobs, j => j.firstTry.clean),
       fixRounds: jobs.reduce((total, j) => total + j.fixRounds, 0),
       workerInputTokens: sum(j => j.usage.worker, 'inputTokens'),
       workerOutputTokens: sum(j => j.usage.worker, 'outputTokens'),
       apiReviewInputTokens: sum(j => j.usage.apiReview, 'inputTokens'),
       apiReviewOutputTokens: sum(j => j.usage.apiReview, 'outputTokens'),
+      reviewerHostInputTokens: sum(j => j.usage.reviewerHost, 'inputTokens'),
+      reviewerHostOutputTokens: sum(j => j.usage.reviewerHost, 'outputTokens'),
       codingAppTokens: null,
+      codingAppTokensReason: 'not_reported_by_the_coding_app',
     },
     limitations: [
       'Coding-app (frontier) token use is not reported to Mosaic, so the scorecard counts how often the app implemented or reviewed instead.',
+      'Reviewer/host tokens come from API-review request usage when the provider reported it; host reviews have no token ledger.',
       'No estimate is made for doing the job in the plain coding app; that needs a measured comparison.',
       'Worker token totals include only requests whose provider reported usage.',
     ],
@@ -170,7 +220,7 @@ export function buildScorecard(snapshot) {
 }
 
 const minutes = ms =>
-  ms === null ? 'time unknown' : ms < 60000 ? `${Math.round(ms / 1000)}s` : `${Math.round(ms / 60000)} min`;
+  ms === null ? 'unknown' : ms < 60000 ? `${Math.round(ms / 1000)}s` : `${Math.round(ms / 60000)} min`;
 const yesNo = value => (value === null ? 'not yet' : value ? 'yes' : 'no');
 const tokenText = u =>
   u.requests === 0
@@ -179,6 +229,24 @@ const tokenText = u =>
       ? `${u.requests} request${u.requests === 1 ? '' : 's'}, tokens not reported`
       : `${u.inputTokens + u.outputTokens} tokens (${u.inputTokens} in, ${u.outputTokens} out) over ${u.requests} request${u.requests === 1 ? '' : 's'}` +
         (u.requestsWithUsage < u.requests ? `, ${u.requests - u.requestsWithUsage} not reported` : '');
+
+function reviewerHostText(u) {
+  if (u.reason === 'no_review_yet') return 'no review yet';
+  if (u.reason === 'not_reported_by_the_coding_app') return 'not reported by the coding app';
+  if (u.source === 'api')
+    return (
+      tokenText(u) +
+      (u.hostReviews
+        ? `; ${u.hostReviews} coding-app review${u.hostReviews === 1 ? '' : 's'} not metered`
+        : '')
+    );
+  return 'unknown';
+}
+
+function wallClockText(job) {
+  if (job.elapsedMs !== null) return `wall-clock ${minutes(job.elapsedMs)}`;
+  return `wall-clock unknown${job.elapsedReason ? ` (${job.elapsedReason})` : ''}`;
+}
 
 /** Plain-words scorecard for the terminal and chat. */
 export function renderScorecard(card) {
@@ -197,14 +265,14 @@ export function renderScorecard(card) {
   for (const job of card.jobs) {
     lines.push(`${job.objective ?? job.id} [${job.id}]`);
     lines.push(
-      `  ${job.landed ? `Landed ${job.commit.slice(0, 12)}` : job.status} · ${minutes(job.elapsedMs)} · done by ${job.takenOver ? `${job.workerId ? `worker ${job.workerId}` : 'a worker'}, then your coding app took over` : job.implementedBy === 'coding_app' ? 'your coding app' : job.workerId ? `worker ${job.workerId}` : 'a worker'}`,
+      `  ${job.landed ? `Landed ${job.commit.slice(0, 12)}` : job.status} · ${wallClockText(job)} · done by ${job.takenOver ? `${job.workerId ? `worker ${job.workerId}` : 'a worker'}, then your coding app took over` : job.implementedBy === 'coding_app' ? 'your coding app' : job.workerId ? `worker ${job.workerId}` : 'a worker'}`,
     );
     if (job.takenOver?.reason) lines.push(`  Why it took over: ${job.takenOver.reason}`);
     lines.push(
-      `  First try: checks ${yesNo(job.firstTry.checksPassed)}, review ${yesNo(job.firstTry.reviewAccepted)} · fix rounds ${job.fixRounds} (${job.checkFailures} check, ${job.reviews.revisions} review)`,
+      `  First try: checks ${yesNo(job.firstTry.checksPassed)}, review ${yesNo(job.firstTry.reviewAccepted)}, both ${yesNo(job.firstTry.clean)} · fix rounds ${job.fixRounds} (${job.checkFailures} check, ${job.reviews.revisions} review)`,
     );
     lines.push(`  Worker usage: ${tokenText(job.usage.worker)}`);
-    if (job.usage.apiReview.requests) lines.push(`  API review usage: ${tokenText(job.usage.apiReview)}`);
+    lines.push(`  Reviewer/host: ${reviewerHostText(job.usage.reviewerHost)}`);
     const app = job.usage.codingApp;
     lines.push(
       `  Coding app: ${app.implemented ? 'implemented' : 'did not implement'}, ${app.reviews} review${app.reviews === 1 ? '' : 's'} (its token use is not reported to Mosaic)`,
