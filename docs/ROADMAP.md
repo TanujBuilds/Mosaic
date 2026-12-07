@@ -6,6 +6,8 @@ This is the single list of planned work. Every item has an ID (R1, R2, …) so i
 
 ## Where Mosaic is going
 
+**North star (December 6, 2026):** Mosaic is an MCP. In your coding chat you say "delegate task #3 to DeepSeek" and keep working, and the result comes back to the same chat as one checked, reviewed commit. There is no separate app or terminal to learn. See [the north star](NORTH_STAR.md). The [chat-first items](#chat-first-mcp--next-top-priority) (R49–R55, at the end of this file because IDs stay in order) come first. The notes below are the earlier vision and still describe the engine.
+
 - **Who it's for:** solo developers who use Claude Code, Codex, Cursor, Antigravity or similar coding apps and keep hitting their usage limits.
 - **The problem:** frontier models are the best, but their usage windows run out fast. Plenty of the work could be done by cheaper models, yet juggling them by hand is painful and their output is hard to trust.
 - **The idea:** your frontier model (for example Opus in Claude Code) becomes **the manager**. It splits a big job and hands pieces to **a team of cheaper models** (a local DeepSeek, Kimi, GLM and so on) working at the same time. Mosaic runs the team.
@@ -35,6 +37,8 @@ Some work can't happen while you sleep, because it needs you signed in to a codi
 | N6 | **Lean, part 2:** remove the remaining parked features (R31); one-runtime investigation (R27). Ends with 0.4.0 ready | In progress (R27 left) |
 | N7 | **Team mode, part 1:** the manager proposes a split you approve once (R33), ready-made worker profiles (R35) | Done |
 | N8 | **Team mode, part 2:** two or three workers in parallel, combined into one reviewed commit (R34), live team view (R37) | In progress |
+| N9 | **Chat-first, part 1:** the small tool set (R50), delegate by name with the OpenRouter fallback (R51), ask Mosaic anything (R55) | Next |
+| N10 | **Chat-first, part 2:** background delegation with results in chat (R54), workers and keys from chat (R53), per-piece workers (R52), agent-driven install (R49) | Next |
 | You | Live proof with three real workers (R36); publish 0.5.0 | Later |
 
 Each night is a guess at what fits in one run. If a night finishes early, the run starts on the next one; if it runs long, the next night continues it.
@@ -86,9 +90,9 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R10 | Release script plus Mac tests running in CI, so a release is one command instead of loose local scripts (#33) | Done |
 | R11 | New version numbers: switch from `beta.N` to `0.2.0` / `0.2.0-beta.N` in the installer, package and release checks (#35) | Done |
 | R12 | Easy configuration: one `mosaic config` command and one settings file a person can read, replacing the separate setup flows. Adding a worker is one step (for example `mosaic worker add kimi`). *`mosaic setup` stays as the guided first run; `mosaic repair` still handles a broken worker.* | Done |
-| R13 | Cursor qualified end to end, with its own release-gate journey | Next |
+| R13 | Cursor qualified end to end, with its own release-gate journey *Parked by the north star (December 6, 2026): Claude Code and Codex come first.* | Later |
 | R14 | Grok Build: check whether it can connect to Mosaic; if yes, qualify it like R13 | Next |
-| R15 | Antigravity qualified end to end (best effort; can slip to 0.2.x) | Next |
+| R15 | Antigravity qualified end to end (best effort; can slip to 0.2.x) *Parked by the north star (December 6, 2026): Claude Code and Codex come first.* | Later |
 | R16 | Provider API keys stored in the macOS Keychain instead of a plain file: encrypted, with the key in the Keychain (#36) | Done |
 | R17 | Ask you directly before a reviewed change lands, instead of trusting the coding app to ask: a Mac pop-up or the app's own form (#37) | Done |
 | R18 | Small security hardening: clean up old browser logins, limit login attempts, keep local paths out of error messages (#38) | Done |
@@ -147,7 +151,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R34 | Two or three workers run at the same time, each in its own copy of the repo, combined into one reviewed commit. *Slice 1 done: finishing a split goal combines its accepted pieces into one crash-safe commit, and every approved check must pass on the combined tree before the branch moves. Width is done: the approved plan can set `width` (1 to 4, within the machine's tasks-at-once limit) and the scheduler holds pieces back at that number. Left: a final review of the combined diff.* | In progress |
 | R35 | Ready-made worker profiles: local DeepSeek, Kimi, GLM, OpenRouter, Ollama. Set up through R12. *`mosaic worker add` knows kimi, glm, openrouter, openai, deepseek (hosted), ollama and lmstudio. A local DeepSeek uses `custom --url`. Each hosted type now suggests a model (checked against the provider's docs on 2026-12-03) and sets concurrency and token limits, so `mosaic worker add kimi` needs no `--model`. GLM has no suggestion because its newest models were on the Coding Plan endpoint only.* | Done |
 | R36 | Prove three real, separate workers live (the old M063 gate) | Later |
-| R37 | Team view: who is doing what, live, in the terminal and the Mac app. *Done in the terminal: `mosaic observe` has a Team section with each worker's running jobs against its limit, the coding app's jobs, and service slots in use. Left: the Mac app view (the Mac app is not merged yet).* | In progress |
+| R37 | Team view: who is doing what, live, in the terminal and the Mac app. *Done in the terminal: `mosaic observe` has a Team section with each worker's running jobs against its limit, the coding app's jobs, and service slots in use. Left: the Mac app view (the Mac app is not merged yet).* *Mac app part parked by the north star (December 6, 2026); status and results belong in the chat (R54).* | Later |
 
 **Done when:** one real job runs with a manager plus three different cheap workers in parallel and lands one reviewed commit, with the usage meter showing the result.
 
@@ -161,8 +165,8 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | --- | --- | --- |
 | R38 | Public write-up of a real large job: manager plus team, usage saved, what went wrong | Later |
 | R39 | Every supported coding app passes its journey test on every release | Later |
-| R40 | One monitoring view, shared by the terminal and the Mac menu-bar app; retire the duplicate observers. *The legacy web console is removed; the web observer and the terminal are the monitoring views. Left: the Mac menu-bar app view, which waits for the Mac app branch.* | In progress |
-| R41 | Mac app signed and notarized so it opens without warnings (needs a paid Apple Developer account) | Later |
+| R40 | One monitoring view, shared by the terminal and the Mac menu-bar app; retire the duplicate observers. *The legacy web console is removed; the web observer and the terminal are the monitoring views. Left: the Mac menu-bar app view, which waits for the Mac app branch.* *Mac menu-bar part parked by the north star (December 6, 2026).* | Later |
+| R41 | Mac app signed and notarized so it opens without warnings (needs a paid Apple Developer account) *Parked by the north star (December 6, 2026): only needed for a Mac app.* | Later |
 | R42 | Launch: README story, video and posts | Later |
 
 **Done when:** all of 0.2–0.5 are done, and an outside user has reproduced a usage saving on their own project.
@@ -184,3 +188,25 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | ID | Item | Status |
 | --- | --- | --- |
 | R48 | Archive or delete the 124 GB of old test evidence in `.data`, 8 GB of old Codex worktrees, and stale branches in the old private repo. *Done 2026-12-04 with the owner's approval: old worktrees, merged branches and old test evidence removed on the owner's Mac; worktrees with unsaved edits and unmerged branches kept.* | Done |
+
+---
+
+## Chat-first MCP · Next (top priority)
+
+**Goal:** the [north star](NORTH_STAR.md). Set Mosaic up from a coding chat, delegate by worker name, keep working, and see the reviewed result and Mosaic's history in the same chat.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| R49 | Agent-driven install: paste the repo link into a coding chat and say "set this up". The agent follows instructions in the repo, installs Mosaic, and adds it to the app's MCP settings after showing the change. The manual install stays documented for people who want to run each step themselves | Next |
+| R50 | A small, plain tool set for coding apps: `workers`, `delegate`, `status`, `result` and `history`. Everything else stays available but is hidden from the chat by default | Next |
+| R51 | Delegate by name: "send this to DeepSeek" uses the configured worker; if Kimi is not set up but OpenRouter is, Mosaic offers Kimi through OpenRouter and you say yes once | Next |
+| R52 | Name a worker per piece when splitting: "split this across Kimi, DeepSeek and Astra" | Next |
+| R53 | Workers and keys from chat: "add Kimi" from the chat, with the key typed into Mosaic's own prompt so it never passes through the chat or the model | Next |
+| R54 | Background delegation that reports back in chat: `delegate` returns right away, and status and results are a few plain lines (what changed, checks, review, commit, merge or not) | Next |
+| R55 | Ask Mosaic anything: one read-only `history` tool over workers, runs, checks, reviews and cost ("which models are set up?", "what was the last run?", "why did task #3 fail?"). Folds in the chat scorecard (R26) | Next |
+
+**Done when:**
+- A fresh coding chat can install Mosaic from the repo link, and a person can still do it by hand from the docs.
+- "Delegate this to DeepSeek" in Claude Code or Codex lands one reviewed commit while the chat keeps working, with no terminal step.
+- A worker that is not set up is offered through OpenRouter with one approval, and no key ever appears in the chat.
+- The agent can answer "which models are set up?" and "what was the last run?" from Mosaic alone.
