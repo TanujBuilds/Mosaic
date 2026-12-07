@@ -407,7 +407,7 @@ test('a combined revise verdict blocks finalize and the same finalize key resume
   assert.equal(f.c.store.savedCommand('resume-final'), null);
 });
 
-test('a reject decision does not move the branch and leaves the review open', async t => {
+test('a reject decision is refused for a combined review, so the branch stays put and the ticket stays open', async t => {
   const f = await fixture(t);
   const tasks = await acceptAll(f);
   const start = await git(f.repo, 'rev-parse', `${tasks[0].integration.commit}^`);
