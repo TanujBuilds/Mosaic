@@ -27,6 +27,7 @@ import {assignmentManifestSchema, prepareAssignment} from './assignment-intake.m
 import {registerRoutingTools} from './routing/tools.mjs';
 import {registerOutcomeTools} from './outcomes/tools.mjs';
 import {registerBacklogTools} from './backlog/tools.mjs';
+import {registerSimpleTools} from './simple-tools.mjs';
 
 const str = {type: 'string'},
   obj = {type: 'object'},
@@ -115,6 +116,7 @@ export class Dispatcher {
       });
     };
     registerOutcomeTools({add, c});
+    if (config?.beta) registerSimpleTools({add, c, config, dispatcher: this});
     add('tools_list', 'Discover harness tools.', {}, [], false, () => this.tools());
     add(
       'service_stop',

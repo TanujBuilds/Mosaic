@@ -62,6 +62,8 @@ const required = [
   'events_wait',
   'outcomes_report',
   'artifacts_list',
+  'workers',
+  'history',
 ];
 
 test('host tool list hides only existing non-host tools and keeps every host workflow tool', async t => {
@@ -80,7 +82,7 @@ test('host tool list stays compact', async t => {
   const visible = hostTools((await dispatcher(t)).tools());
   const bytes = JSON.stringify(visible).length;
   // Every host turn pays for this list. Raise the ceiling only deliberately.
-  assert.ok(bytes < 32000, `host tool list grew to ${bytes} bytes`);
+  assert.ok(bytes < 34000, `host tool list grew to ${bytes} bytes`); // N9: five plain tools added; owner approved ceiling
   for (const tool of visible)
     assert.ok(JSON.stringify(tool).length < 2600, `${tool.name} definition is too large`);
 });
