@@ -34,11 +34,11 @@ Some work can't happen while you sleep, because it needs you signed in to a codi
 | N3 | **Prove it on big jobs:** run the large-task benchmark on the live DeepSeek service (R22), then build the "should I use Mosaic?" advisor from the results (R23) | Later (benchmark kit built; live runs not yet done) |
 | N4 | **Smarter review and rescue:** review on request (R24) and capped frontier rescue for stuck workers (R25). Ends with 0.3.0 ready | Done (code only; no release cut) |
 | N5 | **Lean, part 1:** slimmer storage with a migration (R28), pruning (R29), faster views (R30), side-by-side test installs (R32) | Done |
-| N6 | **Lean, part 2:** remove the remaining parked features (R31); one-runtime investigation (R27). Ends with 0.4.0 ready | In progress (R27 left) |
+| N6 | **Lean, part 2:** remove the remaining parked features (R31); one-runtime investigation (R27). Ends with 0.4.0 ready | Done (R27 investigated; the recommendation is to keep both runtimes) |
 | N7 | **Team mode, part 1:** the manager proposes a split you approve once (R33), ready-made worker profiles (R35) | Done |
 | N8 | **Team mode, part 2:** two or three workers in parallel, combined into one reviewed commit (R34), live team view (R37) | In progress (R34 done; R37 later) |
 | N9 | **Chat-first, part 1:** the small tool set (R50), delegate by name with the OpenRouter fallback (R51), ask Mosaic anything (R55) | Done |
-| N10 | **Chat-first, part 2:** background delegation with results in chat (R54), workers and keys from chat (R53), per-piece workers (R52), agent-driven install (R49) | In progress (R52, R53, R54 done; R49 next) |
+| N10 | **Chat-first, part 2:** background delegation with results in chat (R54), workers and keys from chat (R53), per-piece workers (R52), agent-driven install (R49) | Done |
 | You | Live proof with three real workers (R36); publish 0.5.0 | Later |
 
 Each night is a guess at what fits in one run. If a night finishes early, the run starts on the next one; if it runs long, the next night continues it.
@@ -91,7 +91,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R11 | New version numbers: switch from `beta.N` to `0.2.0` / `0.2.0-beta.N` in the installer, package and release checks (#35) | Done |
 | R12 | Easy configuration: one `mosaic config` command and one settings file a person can read, replacing the separate setup flows. Adding a worker is one step (for example `mosaic worker add kimi`). *`mosaic setup` stays as the guided first run; `mosaic repair` still handles a broken worker.* | Done |
 | R13 | Cursor qualified end to end, with its own release-gate journey *Parked by the north star (December 6, 2026): Claude Code and Codex come first.* | Later |
-| R14 | Grok Build: check whether it can connect to Mosaic; if yes, qualify it like R13 | Next |
+| R14 | Grok Build: check whether it can connect to Mosaic; if yes, qualify it like R13. *Done so far: `mosaic host-preview --host grok-build` prints the `grok mcp add` command, and Mosaic writes nothing. Left: a signed-in Grok Build run that lands a reviewed commit.* | In progress |
 | R15 | Antigravity qualified end to end (best effort; can slip to 0.2.x) *Parked by the north star (December 6, 2026): Claude Code and Codex come first.* | Later |
 | R16 | Provider API keys stored in the macOS Keychain instead of a plain file: encrypted, with the key in the Keychain (#36) | Done |
 | R17 | Ask you directly before a reviewed change lands, instead of trusting the coding app to ask: a Mac pop-up or the app's own form (#37) | Done |
@@ -130,7 +130,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 
 | ID | Item | Status |
 | --- | --- | --- |
-| R27 | One Node runtime instead of two (about 40% smaller download). Needs a provenance review, because the coordinator would then run on the self-built runtime. Investigation: [One runtime](ONE_RUNTIME.md). | Later |
+| R27 | One Node runtime instead of two (about 40% smaller download). Needs a provenance review, because the coordinator would then run on the self-built runtime. Investigation: [One runtime](ONE_RUNTIME.md). *Investigated December 6, 2026: estimated about 45% smaller, but the recommendation is to keep both runtimes.* | Done |
 | R28 | Slimmer storage: keep one copy of each task instead of up to four, and move run history into its own table, with a migration and replay tests | *Storage version 2 (December 3) kept large operation, effect and command replies once, compressed. Storage version 3 (December 6) does the same for review tickets, the other big duplicate. Both upgrade on start after a private backup, wait for an older coordinator, check free disk space, run in one transaction, and are refused by older builds; a version 1 database goes straight to 3. Replays return the same bytes, and a damaged or missing stored reply fails closed. On a test database with 141 large tickets, row bytes fell from 5.05 MB to 1.79 MB (ticket rows 3.79 MB to 36 KB); the file shrinks only after `VACUUM` (R29). Run history already lives in the events table; the duplicated data was in saved replies and review tickets, so no separate history table was needed. The unused learning search table was dropped in #66. Task records stay in their own rows: other code queries them with SQL, and compressing them would add decompression and hashing to the hottest read path for a smaller gain (measured in the v3 change). Revisit only if task rows dominate the file.* | Done |
 | R29 | Prune old data: cached results for finished goals, and installed versions nothing uses any more. *`mosaic prune` removes installed versions nothing uses and, with the coordinator stopped, the cached data of goals completed more than 7 days ago: saved model replies (a stub keeps the model and token usage), live model output and coding job journals. It also removes the storage version 1 backup once no kept version needs it, then compacts the database. Owner views, the scorecard and saved command replies stay byte-identical.* | Done |
 | R30 | Stop the two remaining views from reading every past task (capacity check and full queue). *The full queue reads only unfinished tasks. The capacity check reads unfinished tasks, finished tasks that may still be writing, and per-goal lists on demand; it falls back to reading every task if any stored task row is not in the exact form Mosaic writes. A randomized test checks its decisions match a full scan.* | Done |
@@ -197,7 +197,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 
 | ID | Item | Status |
 | --- | --- | --- |
-| R49 | Agent-driven install: paste the repo link into a coding chat and say "set this up". The agent follows instructions in the repo, installs Mosaic, and adds it to the app's MCP settings after showing the change. The manual install stays documented for people who want to run each step themselves | Next |
+| R49 | Agent-driven install: paste the repo link into a coding chat and say "set this up". The agent follows instructions in the repo, installs Mosaic, and adds it to the app's MCP settings after showing the change. The manual install stays documented for people who want to run each step themselves. *Done: [Agent install](AGENT_INSTALL.md) walks a coding chat through install, doctor, the app preview and a yes before any settings change, with the manual install kept. A full fresh-Mac run from a chat is not verified yet.* | Done |
 | R50 | A small, plain tool set for coding apps: `workers`, `delegate`, `status`, `result` and `history`. Everything else stays available but is hidden from the chat by default | Done |
 | R51 | Delegate by name: "send this to DeepSeek" uses the configured worker; if Kimi is not set up but OpenRouter is, Mosaic offers Kimi through OpenRouter and you say yes once | Done |
 | R52 | Name a worker per piece when splitting: "split this across Kimi, DeepSeek and Astra". Each piece in `delegate` names its own worker; naming a non-default worker needs the owner's approved routing policy | Done |
