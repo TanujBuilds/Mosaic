@@ -142,13 +142,13 @@ If no, skip to Step 7.
 
 **STOP before any worker work.** If yes, ask which service, and say plainly that the worker sees approved task code and may bill the user's account with that provider.
 
-**Keys.** You never handle the key. Ask the user to run this in their own Terminal:
+**Keys.** You never handle the key. After the user says yes, run this yourself:
 
 ```sh
 "$HOME/.local/bin/mosaic" worker add kimi
 ```
 
-Replace `kimi` with another type the user wants: `openai`, `deepseek`, `openrouter`, `glm`, `ollama`, `lmstudio` or `custom`. `mosaic worker help` lists them. The command asks for the key with a hidden prompt, then shows what it will save and asks to confirm (`src/beta/config-command.mjs:376-383`, `src/beta/config-command.mjs:544-546`). Mosaic stores the key outside the repository. Do not use `--key-stdin` for this. It reads the key from standard input, which would route it through you.
+Replace `kimi` with another type the user wants: `openai`, `deepseek`, `openrouter`, `glm`, `ollama`, `lmstudio` or `custom`. `mosaic worker help` lists them. With no terminal attached, Mosaic opens its own Mac pop-up that shows the change and asks the user for the key. Tell the user to type the key there, never in the chat. The command prints only `Key prompt: saved`, `Key prompt: cancelled` or `Key prompt: timed out` and exits non-zero unless saved (`src/beta/config-command.mjs:565-595`, `src/beta/key-prompt.mjs`). If the pop-up cannot open, ask the user to run the same command in their own Terminal, where it asks with a hidden prompt and then asks to confirm (`src/beta/config-command.mjs:375-385`, `src/beta/config-command.mjs:547-551`). Mosaic stores the key outside the repository. Do not use `--key-stdin` for this. It reads the key from standard input, which would route it through you.
 
 You can read the result:
 
@@ -205,7 +205,7 @@ Read on December 6, 2026. Nothing was run, and no real install or app config was
 | Apple Command Line Tools for Git | Human. Asks y/N, then Apple's dialog, waits up to 20 minutes. | `guide.sh:331-354` |
 | Coding app sign-in and add-to-app | **Yes.** Needs stdin to be a terminal. Prompts for install, sign-in, then add or inspect. | `distribution/onboarding/host.mjs:384`, `host.mjs:171-183`, `host.mjs:284`, `host.mjs:335` |
 | Project path and Git author identity | Human. Free-text questions. | `guide.sh:400-452` |
-| `mosaic worker add` key | **Yes.** The hidden prompt refuses without a terminal. `--key-stdin` avoids the prompt but means the key goes through standard input. | `src/beta/setup.mjs:314-315`, `src/beta/config-command.mjs:544-546`, `config-command.mjs:570-575` |
+| `mosaic worker add` key | No terminal needed on a real Mac install: without one, Mosaic asks for the key in its own Mac pop-up. The hidden terminal prompt is used when a terminal is attached. Isolated `--home` installs still refuse without a terminal. `--key-stdin` avoids both prompts but means the key goes through standard input. | `src/beta/config-command.mjs:612-620`, `src/beta/key-prompt.mjs`, `src/beta/setup.mjs:314-315`, `config-command.mjs:621-627` |
 | `mosaic --version`, `doctor`, `worker list` | No. These do not prompt. | `src/beta/cli.mjs:181`, `cli.mjs:366-396`, `config-command.mjs:376` |
 | `mosaic host-preview`, `mosaic connect --host ID` | No. They print and write nothing. | `src/beta/cli.mjs:229-272` |
 | Adding `mosaic-beta` with the app's own command | No terminal needed. Needs the user's yes (Step 5). | `src/beta/hosts/claude-code.mjs:8-19`, `host.mjs:335-345` |

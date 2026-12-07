@@ -380,6 +380,8 @@ Types: ${Object.keys(workerPresets).join(', ')}
   Without --model, these use a suggested model: ${presetsWithModels()}.
   --model always wins. glm, ollama, lmstudio and custom need --model.
   Hosted types ask for an API key, hidden as you type (or read it from stdin with --key-stdin).
+  Without a terminal (for example from a coding chat), Mosaic asks for the key in its own Mac
+  pop-up instead, and the chat only learns whether it was saved, cancelled or timed out.
   ollama and lmstudio point at the usual address on this Mac and need no key.
   custom needs --url with any OpenAI-compatible API base URL.
 `;
@@ -539,6 +541,8 @@ export async function runWorker(paths, args, io) {
       io.output.write(
         `Using the suggested model ${settings.providers.find(p => p.id === workerId).model}; pass --model to choose another.\n`,
       );
+    if (credentialRef && io.keyDialog && !flags['key-stdin'])
+      return addWithKeyPrompt(paths, before, settings, workerId, credentialRef, io);
     const entries = {};
     if (credentialRef) {
       const key = flags['key-stdin']
@@ -554,6 +558,40 @@ export async function runWorker(paths, args, io) {
   throw Error('Use mosaic worker [list | add TYPE --model MODEL | remove ID]');
 }
 
+// No terminal is attached (for example a coding chat ran the command), so the
+// key is typed into Mosaic's own Mac dialog. Typing it there and choosing Save
+// key is the owner's approval of the change the dialog shows; the chat only
+// learns saved, cancelled or timed out.
+async function addWithKeyPrompt(paths, before, settings, workerId, credentialRef, io) {
+  const {promptAndSaveKey, KEY_PROMPT_SECONDS} = await import('./key-prompt.mjs');
+  const changes = describeChange(before, settings);
+  io.output.write('This will change your Mosaic settings:\n' + changes.map(l => '  ' + l).join('\n') + '\n');
+  io.output.write(`Mosaic opened its own key prompt for ${workerId}. Type the key there, not in the chat.\n`);
+  const {status} = await promptAndSaveKey({
+    message: [
+      `Add the worker ${workerId} to Mosaic?`,
+      '',
+      ...changes,
+      '',
+      'Paste its API key below. Mosaic keeps it in its private key store and never shows it to your coding chat.',
+    ].join('\n'),
+    dialog: io.keyDialog,
+    seconds: io.keyPromptSeconds ?? KEY_PROMPT_SECONDS,
+    save: key => saveChange(paths, before, settings, {[credentialRef]: key}, io),
+  });
+  if (status === 'saved') {
+    io.output.write('Key prompt: saved. Mosaic restarted with the new settings.\n');
+    io.output.write('Check it can answer with: mosaic doctor --providers\n');
+    return true;
+  }
+  io.output.write(
+    status === 'timed_out'
+      ? 'Key prompt: timed out. No key was entered, so nothing was saved.\n'
+      : 'Key prompt: cancelled. Nothing was saved.\n',
+  );
+  return false;
+}
+
 async function readAll(stream) {
   let text = '';
   for await (const chunk of stream) {
@@ -563,10 +601,23 @@ async function readAll(stream) {
   return text;
 }
 
-/** CLI entry for `config` and `worker`. Prompts go through the setup prompt session. */
+/** CLI entry for `config` and `worker`. Prompts go through the setup prompt session.
+ * `keyDialog` replaces Mosaic's Mac key prompt (tests pass a mock).
+ * @param {any} paths
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{input?: any, output?: any, keyDialog?: any, [key: string]: any}} [options]
+ */
 export async function runConfigCommand(paths, command, args, options = {}) {
-  const {input = process.stdin, output = process.stdout, ...overrides} = options;
+  const {input = process.stdin, output = process.stdout, keyDialog, ...overrides} = options;
   const run = command === 'worker' ? runWorker : runConfig;
+  // A terminal keeps the hidden terminal prompt exactly as before. Without one,
+  // a real Mac install asks for keys in Mosaic's own dialog instead.
+  if (command === 'worker' && !args.includes('--key-stdin')) {
+    const {hasTerminal, keyDialogAvailable, macKeyDialog} = await import('./key-prompt.mjs');
+    const dialog = keyDialog ?? (keyDialogAvailable(paths) ? macKeyDialog : null);
+    if (dialog && !hasTerminal(input, output)) overrides.keyDialog = dialog;
+  }
   if (args.includes('--key-stdin')) {
     // stdin carries the key, so it cannot also answer prompts.
     const ask = async () => {
