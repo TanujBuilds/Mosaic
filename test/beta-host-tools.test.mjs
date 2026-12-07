@@ -64,6 +64,8 @@ const required = [
   'artifacts_list',
   'workers',
   'history',
+  'status',
+  'result',
 ];
 
 test('host tool list hides only existing non-host tools and keeps every host workflow tool', async t => {

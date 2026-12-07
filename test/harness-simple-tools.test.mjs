@@ -135,3 +135,121 @@ test('history task view reads failed checks and review from stored event data', 
   assert.equal(result.rows[0].lastReview, 'reject');
   assert.equal(result.rows[0].attempts, 2);
 });
+
+// TASK-2: status and result tools.
+function draftSetup(t) {
+  const root = path.join(os.tmpdir(), 'mosaic-simple-draft-' + Date.now());
+  const c = new Coordinator({
+    root,
+    beta: true,
+    workerProfile: {
+      displayName: 'Local fixture',
+      baseUrl: 'http://127.0.0.1:8989/v1',
+      model: 'fixture',
+      revision: 'r1',
+      streaming: false,
+    },
+  });
+  t.after(() => c.close());
+  return {c, d: new Dispatcher({c, config: {beta: true}})};
+}
+
+test('status shows a prepared draft as needing approval', async t => {
+  const {c, d} = draftSetup(t);
+  const goal = c.prepareGoal(
+    {
+      submissionId: 'draft-approval',
+      objective: 'Test draft approval',
+      acceptance: ['Evidence'],
+      mode: 'deepseek_only',
+      environment: 'fixture',
+    },
+    'prepare-draft-approval',
+  );
+  const result = await d.invoke('status', {goalId: goal.id});
+  assert.equal(result.items[0].needs, 'approve');
+});
+
+test('status with no goalId lists active goals, max 10', async t => {
+  const {c, d} = draftSetup(t);
+  for (let i = 0; i < 12; i++) {
+    c.prepareGoal(
+      {
+        submissionId: `bulk-goal-${i}`,
+        objective: `Bulk goal ${i}`,
+        acceptance: ['Evidence'],
+        mode: 'deepseek_only',
+        environment: 'fixture',
+      },
+      `prepare-bulk-${i}`,
+    );
+  }
+  const result = await d.invoke('status', {});
+  assert.equal(result.items.length, 10, 'should cap at 10 items');
+});
+
+test('status unknown goal is a plain miss', async t => {
+  const d = await dispatcher(t);
+  const result = await d.invoke('status', {goalId: 'nonexistent-goal-id'});
+  assert.deepEqual(result, {state: 'unknown', text: 'No such job'});
+});
+
+test('result for a delivered demo job has commit and checks passed', async t => {
+  const {mkdtempSync, rmSync} = await import('node:fs');
+  const {realpathSync} = await import('node:fs');
+  // Delivery receipts are only shown for a canonical project path; macOS tmp is a symlink.
+  const root = mkdtempSync(path.join(realpathSync(os.tmpdir()), 'mosaic-simple-result-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const {stateRoot, goalId} = await createOutcomeDemo(root);
+  const c = new Coordinator({root: stateRoot, beta: true});
+  t.after(() => c.close());
+  const d = new Dispatcher({c, config: {beta: true}});
+  const result = await d.invoke('result', {goalId});
+  assert.ok(result.commit, 'delivered job should have a commit');
+  assert.equal(result.checks, 'passed');
+  assert.equal(result.mergeNeeds, 'none');
+  assert.match(result.text, /^Delivered at /);
+});
+
+test('result for unmerged candidate says owner must merge', async t => {
+  const {mkdtempSync, rmSync} = await import('node:fs');
+  const root = mkdtempSync(path.join(os.tmpdir(), 'mosaic-simple-unmerged-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const {stateRoot, goalId} = await createOutcomeDemo(root);
+  const c = new Coordinator({root: stateRoot, beta: true});
+  t.after(() => c.close());
+  const d = new Dispatcher({c, config: {beta: true}});
+  // The demo always integrates; build an unmerged candidate by hand.
+  c.store.put('task', {
+    id: 'task-unmerged',
+    goalId,
+    sequence: 50,
+    status: 'ready_to_integrate',
+    spec: {
+      kind: 'coding',
+      objective: 'Unmerged candidate',
+      actor: 'deepseek',
+      priority: 'normal',
+      dependsOn: [],
+      limits: {seconds: 3600},
+    },
+    attempts: 1,
+    reviews: 1,
+  });
+  const result = await d.invoke('result', {goalId});
+  assert.equal(result.mergeNeeds, 'owner');
+});
+
+test('status and result outputs contain no credentialRef or key text', async t => {
+  const {mkdtempSync, rmSync} = await import('node:fs');
+  const root = mkdtempSync(path.join(os.tmpdir(), 'mosaic-simple-nosec-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const {stateRoot, goalId} = await createOutcomeDemo(root);
+  const c = new Coordinator({root: stateRoot, beta: true});
+  t.after(() => c.close());
+  const d = new Dispatcher({c, config: {beta: true}});
+  const statusResult = await d.invoke('status', {goalId});
+  const resultResult = await d.invoke('result', {goalId});
+  const serialized = JSON.stringify([statusResult, resultResult]);
+  assert.ok(!/credentialRef|apiKey|secret/i.test(serialized), 'outputs must not contain secrets');
+});
