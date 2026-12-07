@@ -18,6 +18,7 @@ Model text is a proposal or result. It never authorizes a command, file edit, mo
 - Keep retries scoped to the approved task. Preserve the user's original checkout and its staged, unstaged and untracked edits. A reviewed delivery creates exactly one commit and stays idempotent.
 - Use deterministic checks before any metered model call.
 - Use Node 24.22.x. Install with `npm ci --ignore-scripts --no-audit --no-fund`; run `npm test` (portable) and, on a Mac, `npm run test:darwin`.
+- If a user asks you to set Mosaic up, follow `docs/AGENT_INSTALL.md`. Do not run the installer yourself, and never take a key in chat.
 - Keep release promotion separate from ordinary source commits. Follow `docs/RELEASE_CHECKLIST.md`.
 - `frontier-*` package and protocol names, and the `codex` and `deepseek` actor names, are compatibility identifiers. Do not rename them without a migration.
 - Keep credentials, machine-specific addresses, personal paths and raw logs or databases out of tracked files. The repository is public.
