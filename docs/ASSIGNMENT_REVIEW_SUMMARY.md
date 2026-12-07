@@ -2,7 +2,7 @@
 
 `assignment_prepare` summarizes the normalized, approved reviewer policy alongside the exact draft hash. Preparation saves a draft; it does not activate a goal, run checks, call a provider or dispatch a reviewer.
 
-With an explicit host review policy, `summary.roles.reviewer` names the approved host (`codex`, `claude-code`, `cursor` or `antigravity`) and `reviewSource` is `host`. The role description names that host rather than assuming Codex reviews every mode.
+With an explicit host review policy, `summary.roles.reviewer` names the approved host (`codex`, `claude-code`, `cursor`, `antigravity` or `grok-build`) and `reviewSource` is `host`. The role description names that host rather than assuming Codex reviews every mode.
 
 With an approved API review policy, `reviewer` and `reviewSource` are `api`. `reviewerReference` contains only the configured reviewer ID and revision, using bounded, sanitized display strings. The description identifies that reference as an API reviewer. Provider display names, endpoints, credentials, model names and private context are not copied into the reviewer summary. Recognizable secrets and control characters are removed from display text, so a sensitive reference may appear redacted; the exact approved policy remains bound by the returned goal hash.
 

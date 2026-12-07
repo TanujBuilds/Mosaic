@@ -50,7 +50,7 @@ Every exported field is selected explicitly. Unknown enum values become `unknown
 | `usage` | `nativeTokens: null`, `nativeAccounting: unavailable`; a subtotal of nonnegative safe-integer provider-reported tokens or `null` if no known subtotal; counts of tasks with reported tokens and tasks with unknown tokens. A partial subtotal can increment **both** task counts. Native rows always retain unknown usage, including server-supplied zeroes. These are bounded selected-row observations, not full-job billing. |
 | `diagnostics` | Deduplicated fixed codes below. No arbitrary text. |
 
-The host enum is `codex`, `claude-code`, `cursor`, or `antigravity`. Modes are `collaborative`, `deepseek_only`, `codex_only`, or `overnight_review`. Actors are `codex` or `deepseek`. Backend is `darwin-seatbelt` or `codex-sandbox`, revision `1` or `2`; review source is `host` or `api`. Agent roles are `implementer`, `reviewer`, `helper`, `planner`, or `consultant`.
+The host enum is `codex`, `claude-code`, `cursor`, `antigravity`, or `grok-build`. Modes are `collaborative`, `deepseek_only`, `codex_only`, or `overnight_review`. Actors are `codex` or `deepseek`. Backend is `darwin-seatbelt` or `codex-sandbox`, revision `1` or `2`; review source is `host` or `api`. Agent roles are `implementer`, `reviewer`, `helper`, `planner`, or `consultant`.
 
 Goal statuses are `draft`, `active`, `completed`, `accepted`, `failed`, `partial`, `cancelled`, and `blocked`. Task statuses are `queued`, `codex_ready`, `suspended`, `running`, `uncertain`, `codex_active`, `awaiting_supervisor`, `awaiting_user`, `awaiting_review`, `awaiting_legacy_review`, `legacy_reviewing`, `blocked`, `ready_to_integrate`, `accepted`, `failed`, `partial`, and `cancelled`. Other values count as `unknown`.
 

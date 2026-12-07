@@ -19,7 +19,7 @@ export const SUPPORT_BUNDLE_LIMITS = Object.freeze({
   outputBytes: 256 * 1024,
 });
 const L = SUPPORT_BUNDLE_LIMITS;
-const hosts = ['codex', 'claude-code', 'cursor', 'antigravity'];
+const hosts = ['codex', 'claude-code', 'cursor', 'antigravity', 'grok-build'];
 const taskStates = [
   'queued',
   'codex_ready',

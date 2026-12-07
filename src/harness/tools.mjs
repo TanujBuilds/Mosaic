@@ -619,7 +619,7 @@ export class Dispatcher {
         version: {...number, enum: [1]},
         taskId: str,
         hostAgentId: {anyOf: [str, {type: 'null'}]},
-        hostId: {...str, enum: ['codex', 'claude-code', 'cursor', 'antigravity']},
+        hostId: {...str, enum: ['codex', 'claude-code', 'cursor', 'antigravity', 'grok-build']},
         role: {...str, enum: ['implementer', 'explorer', 'reviewer', 'supervisor']},
         actor: {...str, enum: ['codex', 'deepseek']},
         model: modelSchema,

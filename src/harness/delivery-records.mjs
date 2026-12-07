@@ -160,7 +160,7 @@ export function savedReviewAssignment(goal, task) {
   const policy = goal.manifest.reviewPolicy;
   if (
     policy?.source === 'host' &&
-    ['codex', 'claude-code', 'cursor', 'antigravity'].includes(policy.hostId)
+    ['codex', 'claude-code', 'cursor', 'antigravity', 'grok-build'].includes(policy.hostId)
   ) {
     return {assignedTo: policy.hostId};
   }

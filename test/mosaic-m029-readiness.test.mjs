@@ -78,7 +78,7 @@ function assertUnverified(text) {
   assert.equal((text.match(/Next action:/g) ?? []).length, 1);
 }
 
-for (const host of ['codex', 'cursor', 'claude-code', 'antigravity'])
+for (const host of ['codex', 'cursor', 'claude-code', 'antigravity', 'grok-build'])
   test(`${host} selection alone stays neutral and gives one registration action`, async t => {
     const {paths, settings} = await fixture(t, host);
     await saveJson(paths.config, settings);

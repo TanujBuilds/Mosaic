@@ -228,14 +228,14 @@ export async function main(args = process.argv.slice(2)) {
   }
   if (command === 'host-preview') {
     if (args.length !== 2 || args[0] !== '--host')
-      throw Error('Use mosaic host-preview --host codex|claude-code|cursor|antigravity');
+      throw Error('Use mosaic host-preview --host codex|claude-code|cursor|antigravity|grok-build');
     const {previewHostRegistration} = await import('./setup.mjs');
     process.stdout.write(JSON.stringify(previewHostRegistration(paths, args[1]), null, 2) + '\n');
     return;
   }
   if (command === 'connect') {
     if (args.length && (args.length !== 2 || args[0] !== '--host'))
-      throw Error('Use mosaic connect [--host codex|claude-code|cursor|antigravity]');
+      throw Error('Use mosaic connect [--host codex|claude-code|cursor|antigravity|grok-build]');
     const [
       {readSettings, previewHostRegistration, starter},
       {formatHostRegistrationGuide, formatHostReadiness},

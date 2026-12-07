@@ -195,7 +195,7 @@ async function setup(t, {host = 'codex', reviewer = profile()} = {}) {
 }
 
 // Removing policy selection must expose the original host mismatch through MCP.
-for (const host of ['codex', 'claude-code', 'cursor', 'antigravity']) {
+for (const host of ['codex', 'claude-code', 'cursor', 'antigravity', 'grok-build']) {
   for (const mode of ['collaborative', 'codex_only', 'overnight_review']) {
     test(`MCP preparation identifies approved ${host} reviewer in ${mode}`, async t => {
       const f = await setup(t, {host});

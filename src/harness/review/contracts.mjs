@@ -3,7 +3,7 @@ import {keys, text, integer, digest} from '../contracts.mjs';
 import {profileIdentity} from '../providers/contracts.mjs';
 import {relativePath, secretPath, matches} from '../../project/contracts.mjs';
 
-export const HOST_IDS = Object.freeze(['codex', 'claude-code', 'cursor', 'antigravity']);
+export const HOST_IDS = Object.freeze(['codex', 'claude-code', 'cursor', 'antigravity', 'grok-build']);
 export const bindingFields = Object.freeze([
   'goalId',
   'goalVersion',

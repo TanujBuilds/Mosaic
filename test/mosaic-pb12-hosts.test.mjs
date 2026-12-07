@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {Readable, Writable} from 'node:stream';
 import {readFileSync, writeFileSync, renameSync} from 'node:fs';
 import {mkdtemp, rm, mkdir, writeFile, readFile} from 'node:fs/promises';
 import os from 'node:os';
@@ -11,7 +12,7 @@ import {normalizeAgentRegistration} from '../src/harness/collaboration-contracts
 import {Agents} from '../src/harness/agents.mjs';
 import {Coordinator} from '../src/harness/coordinator.mjs';
 import {locations, privateDirectories, saveJson} from '../src/beta/files.mjs';
-import {readSettings} from '../src/beta/setup.mjs';
+import {readSettings, setup} from '../src/beta/setup.mjs';
 import {digest} from '../src/harness/contracts.mjs';
 
 const ids = ['codex', 'claude-code', 'cursor', 'antigravity'];
@@ -152,9 +153,9 @@ for (const id of ids) {
 test('host schema is enumerated, credential free and descriptor copies cannot mutate registry', () => {
   assert.deepEqual(
     hostRegistry.list().map(x => x.id),
-    ids,
+    [...ids, 'grok-build'],
   );
-  for (const id of ids) {
+  for (const id of [...ids, 'grok-build']) {
     const x = hostRegistry.get(id);
     assert.equal(x.schema, 1);
     assert.equal(x.reviewDelivery, 'pull');
@@ -169,7 +170,8 @@ test('host schema is enumerated, credential free and descriptor copies cannot mu
   ])
     assert.throws(() => normalizeHostSettings(value));
   assert.deepEqual(normalizeHostSettings({id: 'cursor'}), {id: 'cursor', options: {}});
-  for (const id of ['claude-code', 'cursor', 'antigravity'])
+  assert.deepEqual(normalizeHostSettings({id: 'grok-build'}), {id: 'grok-build', options: {}});
+  for (const id of ['claude-code', 'cursor', 'antigravity', 'grok-build'])
     assert.throws(
       () => getHost(id).previewRegistration({paths, launcher, existing: '{malformed'}),
       /config|JSON/i,
@@ -227,6 +229,95 @@ test('host preview CLI emits bounded JSON and invokes no host executable or sett
   assert.equal(preview.entry.command, '/never-created mosaic fixture/.local/bin/mosaic');
   assert.match(preview.instructions, /manual/i);
 });
+test('Grok Build preview is a stdio entry with add argv and a check-first instruction, and registration writes nothing', async () => {
+  const adapter = getHost('grok-build');
+  const preview = adapter.previewRegistration({paths, launcher});
+  assert.equal(adapter.manualRegistration, true);
+  assert.equal(preview.hostId, 'grok-build');
+  assert.equal(preview.transport, 'stdio');
+  assert.equal(preview.reviewDelivery, 'pull');
+  assert.deepEqual(preview.entry, {type: 'stdio', command: launcher, args: ['mcp']});
+  assert.equal(preview.command, 'grok');
+  assert.deepEqual(preview.argv, ['mcp', 'add', 'mosaic-beta', '--', launcher, 'mcp']);
+  assert.equal(preview.target, path.join(paths.home, '.grok', 'config.toml'));
+  assert.match(preview.instructions, /grok mcp list --json/);
+  assert.match(preview.instructions, /review_inbox/);
+  assert.doesNotMatch(preview.argv.join('\n'), /--transport|--scope|--json/);
+  const io = ioFixture({});
+  await assert.rejects(adapter.applyRegistration(preview, {io}), /manual/i);
+  await assert.rejects(adapter.removeRegistration({io, receiptFile: preview.receiptFile}), /manual/i);
+  assert.deepEqual(io.calls, []);
+  assert.deepEqual(io.config, {});
+  assert.throws(() => getHost('not-a-host'), /Unsupported Mosaic host/);
+});
+test('Grok Build host-preview and connect print the check-first step and write no app configuration', async t => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'mosaic-grok-preview-'));
+  t.after(() => rm(home, {recursive: true, force: true}));
+  const cli = fileURLToPath(new URL('../src/beta/cli.mjs', import.meta.url));
+  const target = path.join(home, '.grok', 'config.toml');
+  const env = {...process.env, PATH: home};
+  const run = args =>
+    spawnSync(process.execPath, [cli, '--home', home, ...args], {encoding: 'utf8', timeout: 10000, env});
+  const previewRun = run(['host-preview', '--host', 'grok-build']);
+  assert.equal(previewRun.status, 0, previewRun.stderr);
+  const preview = JSON.parse(previewRun.stdout);
+  assert.equal(preview.transport, 'stdio');
+  assert.deepEqual(preview.entry, {
+    type: 'stdio',
+    command: path.join(home, '.local', 'bin', 'mosaic'),
+    args: ['mcp'],
+  });
+  assert.equal(preview.command, 'grok');
+  assert.deepEqual(preview.argv, ['mcp', 'add', 'mosaic-beta', '--', preview.launcher, 'mcp']);
+  assert.match(preview.instructions, /grok mcp list --json/);
+  assert.equal(preview.target, target);
+  const connectRun = run(['connect', '--host', 'grok-build']);
+  assert.equal(connectRun.status, 0, connectRun.stderr);
+  assert.match(connectRun.stdout, /'grok' 'mcp' 'add' 'mosaic-beta' '--'/);
+  assert.match(connectRun.stdout, /grok mcp list --json/);
+  assert.match(connectRun.stdout, /type "stdio"/);
+  const unknown = run(['host-preview', '--host', 'not-a-host']);
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.stderr, /Unsupported Mosaic host/);
+  const usage = run(['host-preview']);
+  assert.equal(usage.status, 1);
+  assert.match(usage.stderr, /grok-build/);
+  await assert.rejects(readFile(target), {code: 'ENOENT'});
+  await assert.rejects(readFile(path.join(home, '.cursor', 'mcp.json')), {code: 'ENOENT'});
+});
+test('Grok Build setup saves the selected host and does not write app configuration', async t => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'mosaic-grok-setup-'));
+  t.after(() => rm(home, {recursive: true, force: true}));
+  const p = locations(home, true);
+  await privateDirectories(p);
+  await mkdir(path.dirname(p.launcher), {recursive: true});
+  await writeFile(p.launcher, '#!/bin/sh\nexit 0\n', {mode: 0o755});
+  const fingerprint = 'a'.repeat(64);
+  let text = '';
+  const ok = await setup(p, {
+    input: Readable.from(['5\n4\nn\nn\nn\ny\n']),
+    output: new Writable({
+      write(chunk, _encoding, callback) {
+        text += chunk;
+        callback();
+      },
+    }),
+    portable: true,
+    execution: {backend: 'darwin-seatbelt', backendRevision: 2, runtimeFingerprint: fingerprint},
+    nativeCheckRuntime: {
+      schema: 1,
+      artifactManifestPath: '/fixture/runtime/check-artifact/artifact-manifest.json',
+      artifactManifestSha256: fingerprint,
+    },
+    verifyExecution: () => {},
+  });
+  assert.equal(ok, true, text);
+  assert.equal((await readSettings(p)).host.id, 'grok-build');
+  assert.match(text, /grok mcp list --json/);
+  assert.match(text, /manual/i);
+  await assert.rejects(readFile(path.join(home, '.grok', 'config.toml')), {code: 'ENOENT'});
+  await assert.rejects(readFile(path.join(home, '.cursor', 'mcp.json')), {code: 'ENOENT'});
+});
 test('Codex registration preview targets the resolved Codex profile', () => {
   const codexHome = '/selected Codex profile';
   const preview = getHost('codex').previewRegistration({paths: {...paths, codexHome}, launcher});
@@ -258,6 +349,12 @@ test('connect presents the official registration route for each host without rea
       path.join(home, '.gemini', 'config', 'mcp_config.json'),
       /"mosaic-beta": \{/i,
       /Copy Config File Path|View raw config/,
+    ],
+    [
+      'grok-build',
+      path.join(home, '.grok', 'config.toml'),
+      /'grok' 'mcp' 'add' 'mosaic-beta' '--'/,
+      /grok mcp list --json/,
     ],
   ];
   for (const [id, target, route, reload] of cases) {

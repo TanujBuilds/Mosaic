@@ -290,7 +290,7 @@ test('unchanged explicit Codex host settings retain their exact saved bytes', as
   await setupAnswers(paths, ['1', 'y']);
   assert.equal(await readFile(paths.config, 'utf8'), bytes);
 });
-for (const id of ['claude-code', 'cursor', 'antigravity'])
+for (const id of ['claude-code', 'cursor', 'antigravity', 'grok-build'])
   test(`Codex-only interactive setup preserves an existing ${id} host and refuses a silent switch`, async t => {
     const {paths, codexPath} = await settingsFixture(t);
     await saveJson(paths.config, {schema: 1, codexPath, worker: null, host: {id, options: {}}});

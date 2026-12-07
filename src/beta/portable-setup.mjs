@@ -580,7 +580,7 @@ export async function setupPortable(
       verifyExecution ?? (s => assertExecutionAvailable({executionPolicy: {version: 1, ...s.execution}}, s))
     )(settings);
     const adapter = getHost(settings.host.id),
-      manualHost = !paths.isolated,
+      manualHost = !paths.isolated || adapter.manualRegistration,
       io = await hostIo(paths, {
         ...(settings.host.id === 'codex' ? {codexRegistrations, codexPath: settings.codexPath} : {}),
       }),

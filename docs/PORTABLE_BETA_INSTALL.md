@@ -225,7 +225,7 @@ resolving any reported local issue. Doctor cannot certify host events it has
 not observed or import a successful app call as durable proof.
 
 1. Run `mosaic host-preview --host codex` (or `claude-code`, `cursor`,
-   `antigravity`). Review the exact launcher/argv or snippet, preserve unrelated
+   `antigravity`, `grok-build`). Review the exact launcher/argv or snippet, preserve unrelated
    entries and any existing core Mosaic registration, then apply it manually
    using the selected app's supported configuration mechanism.
 2. Load or refresh that MCP connection in the actual coding app. Inspect that
