@@ -10,7 +10,7 @@ There is no separate app or terminal to learn. Your coding agent (Claude Code, C
 
 ## What it feels like
 
-1. **Setup.** Paste the Mosaic repository link into your coding chat and say "set this up." The agent follows Mosaic's agent instructions: it installs Mosaic, adds it to the app's MCP settings after showing you the change, and confirms it works.
+1. **Setup.** Paste the Mosaic repository link into your coding chat and say "set this up." The agent follows Mosaic's agent instructions: it installs Mosaic, adds it to the app's MCP settings after showing you the change, and confirms it works. A manual install stays documented for anyone who wants to run each step themselves: the installer, then one command or config line to add Mosaic to their app.
 2. **Workers from chat.** Say "what workers do I have?", "add Kimi" or "use OpenRouter for DeepSeek." When a key is needed, Mosaic opens its own small prompt for it. The key never passes through the chat or the model.
 3. **Delegate by name.**
    - "Send this to DeepSeek." Mosaic uses the configured DeepSeek worker.
@@ -18,6 +18,7 @@ There is no separate app or terminal to learn. Your coding agent (Claude Code, C
    - "Split this plan across Kimi, DeepSeek and Astra." Each piece goes to the worker you named.
 4. **Keep working.** Mosaic returns right away. Your agent and the workers run at the same time, each in its own copy of the repository, so nobody edits the same files.
 5. **See it in the chat.** Your agent can ask for status at any time. When a worker finishes, the result shows in the chat in a few plain lines: what changed, whether the checks passed, the review verdict, and the commit. Then you decide to merge it or not.
+6. **Ask Mosaic anything.** Mosaic is a tool your agent can call, so it can answer questions about itself too. "Which models are set up?" "What was the last run Mosaic did?" "Why did task #3 fail?" "What did DeepSeek cost this week?" The agent reads Mosaic's workers, history, checks, reviews and cost records through read-only tools and answers in plain words. Reading never changes anything and needs no approval.
 
 ## What stays under the hood
 
@@ -49,16 +50,18 @@ A small set, in plain words. Everything else stays available to the coordinator 
 | `delegate` | A task, optional worker names, optional "split into N". Returns a handle right away. |
 | `status` | Short progress for one handle or all of them. |
 | `result` | The finished result: changes, checks, review and commit, with a merge choice. |
+| `history` | Read-only: past runs, what each worker did, checks, reviews, cost and why something failed. |
 
-These names are a proposal. The existing tools stay for recovery and advanced use until the new set covers them.
+These names are a proposal. The per-task scorecard you can already ask about in chat (R26) becomes part of `history`. The existing tools stay for recovery and advanced use until the new set covers them.
 
 ## What this means for the roadmap
 
 **First, in this order:**
-1. Agent-driven install: agent instructions in the repository, and app registration that shows its changes.
+1. Agent-driven install: agent instructions in the repository, and app registration that shows its changes. Keep the manual install documented next to it.
 2. Delegate by name: name to configured worker, then an OpenRouter fallback, with one approval.
 3. Background delegation with short status and results in chat.
 4. Workers and keys set up from chat, with keys entered through Mosaic's own prompt.
+5. Ask Mosaic anything: one read-only `history` tool over workers, runs, checks, reviews and cost.
 
 **Keep:** the engine (isolation, checks, review, one commit, restart safety), splitting across workers (R33/R34), worker presets (R35), storage work (R28/R29).
 
