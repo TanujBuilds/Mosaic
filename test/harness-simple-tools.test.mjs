@@ -121,8 +121,13 @@ test('history task view reads failed checks and review from stored event data', 
     1,
     null,
     'task-x',
-    'checks.failed',
-    JSON.stringify({checkId: 'unit'}),
+    'coding.checks.failed',
+    JSON.stringify({
+      checks: [
+        {id: 'unit', passed: false},
+        {id: 'lint', passed: true},
+      ],
+    }),
   );
   db.prepare('INSERT INTO events(at,goal_id,task_id,type,data) VALUES(?,?,?,?,?)').run(
     2,
@@ -431,16 +436,18 @@ test('delegate output has no credentialRef', async t => {
 
 test('delegate matches a worker by part of its model and lists workers on a miss', async t => {
   const {d, repo} = await delegateFixture(t);
-  const workers = await d.invoke('workers', {});
-  const target = workers.workers.find(w => !w.default) ?? workers.workers[0];
-  const fragment = String(target.model).slice(0, 6);
-  const others = workers.workers.filter(w => String(w.model).toLowerCase().includes(fragment.toLowerCase()));
+  // Pool models are deepseek-v4.1 (a) and deepseek-r1 (b).
   const result = await d.invoke('delegate', {
     idempotencyKey: 'k-delegate-frag',
-    ...delegateInput(repo, {worker: fragment}),
+    ...delegateInput(repo, {worker: 'DeepSeek-R'}),
   });
-  if (others.length === 1) assert.equal(result.worker, target.id);
-  else assert.equal(result.issues[0].code, 'ambiguous_worker');
+  assert.equal(result.status, 'prepared');
+  assert.deepEqual(result.workers, ['b']);
+  const both = await d.invoke('delegate', {
+    idempotencyKey: 'k-delegate-both',
+    ...delegateInput(repo, {worker: 'deepseek'}),
+  });
+  assert.equal(both.issues[0].code, 'ambiguous_worker');
   const miss = await d.invoke('delegate', {
     idempotencyKey: 'k-delegate-miss',
     ...delegateInput(repo, {worker: 'nobody-here'}),
@@ -519,7 +526,8 @@ test('unknown plain name without a known model asks for worker as vendor/model',
   });
   assert.equal(result.status, 'needs_input');
   assert.equal(result.issues[0].field, 'worker');
-  assert.match(result.issues[0].message, /Give the OpenRouter model id for glm as worker/);
+  assert.equal(result.issues[0].code, 'unknown_worker');
+  assert.match(result.issues[0].message, /For OpenRouter, give worker as vendor\/model/);
 });
 
 test('host-supplied model id through worker is validated', async t => {
@@ -601,4 +609,88 @@ test('an ambiguous name asks the owner even when openrouter is configured', asyn
   });
   assert.equal(result.status, 'needs_input');
   assert.equal(result.issues[0].code, 'ambiguous_worker');
+});
+
+test('delegate keeps the configured routing policy and never invents one', async t => {
+  const {c, d, repo} = await delegateFixture(t);
+  const rules = c.configuredPolicies.routingPolicy;
+  const kept = await d.invoke('delegate', {idempotencyKey: 'k-route-1', ...delegateInput(repo)});
+  assert.equal(kept.status, 'prepared');
+  assert.deepEqual(c.store.get('goal', kept.goalId).manifest.routingPolicy, rules);
+  delete c.configuredPolicies.routingPolicy;
+  const refused = await d.invoke('delegate', {idempotencyKey: 'k-route-2', ...delegateInput(repo)});
+  assert.equal(refused.status, 'needs_input');
+  assert.equal(refused.issues[0].code, 'routing_policy_required');
+  const toDefault = await d.invoke('delegate', {
+    idempotencyKey: 'k-route-3',
+    ...delegateInput(repo, {worker: 'a'}),
+  });
+  assert.equal(toDefault.status, 'prepared');
+});
+
+test('delegate pieces use their own workers without a top-level worker', async t => {
+  const {d, repo} = await delegateFixture(t);
+  const {worker: _unused, ...input} = delegateInput(repo);
+  const result = await d.invoke('delegate', {
+    idempotencyKey: 'k-pieces-only',
+    ...input,
+    pieces: [
+      {
+        key: 'api',
+        objective: 'API',
+        readPaths: ['src/'],
+        writePaths: ['src/api/'],
+        dependsOnKeys: [],
+        worker: 'b',
+      },
+      {
+        key: 'ui',
+        objective: 'UI',
+        readPaths: ['src/'],
+        writePaths: ['src/ui/'],
+        dependsOnKeys: [],
+        worker: 'a',
+      },
+    ],
+  });
+  assert.equal(result.status, 'prepared');
+  assert.deepEqual(result.workers.sort(), ['a', 'b']);
+});
+
+test('status shows the objective of one draft and read tools write nothing', async t => {
+  const {c, d, repo} = await delegateFixture(t);
+  const draft = await d.invoke('delegate', {idempotencyKey: 'k-ro-1', ...delegateInput(repo)});
+  const counts = () =>
+    ['events', 'records', 'blobs'].map(table => {
+      try {
+        return c.store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get().n;
+      } catch {
+        return null;
+      }
+    });
+  const before = counts();
+  const status = await d.invoke('status', {goalId: draft.goalId});
+  await d.invoke('result', {goalId: draft.goalId});
+  await d.invoke('history', {view: 'runs'});
+  await d.invoke('history', {view: 'workers'});
+  await d.invoke('workers', {});
+  assert.deepEqual(counts(), before);
+  assert.match(status.text, /^Add the export endpoint/);
+  assert.equal(status.items[0].needs, 'approve');
+});
+
+test('status names a partial goal as partial, not finished', async t => {
+  const {c, d, repo} = await delegateFixture(t);
+  const draft = await d.invoke('delegate', {idempotencyKey: 'k-partial', ...delegateInput(repo)});
+  const goal = c.store.get('goal', draft.goalId);
+  c.store.put('goal', {...goal, status: 'partial'});
+  const status = await d.invoke('status', {goalId: draft.goalId});
+  assert.equal(status.items[0].state, 'partial');
+  assert.doesNotMatch(status.text, /Finished/);
+});
+
+test('delegate offers only modes the tool can satisfy', async t => {
+  const d = await dispatcher(t);
+  const mode = d.definitions.get('delegate').inputSchema.properties.mode;
+  assert.deepEqual(mode.enum, ['collaborative', 'deepseek_only']);
 });

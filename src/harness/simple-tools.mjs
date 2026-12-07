@@ -6,6 +6,7 @@ import {unresolvedQuestions} from './owner-inbox.mjs';
 import {goalDeliveryResult} from './delivery-records.mjs';
 import {terminalTaskStatuses} from './store.mjs';
 import {prepareAssignment} from './assignment-intake.mjs';
+import {digest} from './contracts.mjs';
 
 const KNOWN_MODELS = {kimi: 'moonshotai/kimi-k3.1-pro'};
 // A worker field may carry a model id ("vendor/model") instead of a name.
@@ -23,6 +24,8 @@ const STATE_TEXT = {
   running: 'Work in progress.',
   waiting_on_you: 'Waiting for your answer.',
   done: 'Finished.',
+  partial: 'Ended with some tasks unfinished.',
+  paused: 'Paused; it can resume.',
   stopped: 'Stopped.',
   failed: 'Failed.',
 };
@@ -37,19 +40,19 @@ const NEED_TEXT = {
 // it; an open question outranks "running" because the owner has to act first.
 function stateWord(goal, tasks, questions) {
   const status = goal.status;
-  if (status === 'draft' || status === 'prepared') return 'draft';
-  if (status === 'completed' || status === 'partial') return 'done';
-  if (status === 'stopped') return 'stopped';
+  if (status === 'draft') return 'draft';
+  if (status === 'completed') return 'done';
+  if (status === 'partial' || status === 'stopped') return status;
   if (questions.length > 0) return 'waiting_on_you';
   if (status === 'active') return 'running';
-  if (status === 'paused') return 'stopped';
+  if (status === 'paused') return 'paused';
   return status;
 }
 
 // The single highest-priority thing the owner should do next, or null. Order:
 // approve a draft, answer a question, start a ready codex piece, merge a candidate.
 function needsWord(goal, tasks, questions) {
-  if (goal.status === 'draft' || goal.status === 'prepared') return 'approve';
+  if (goal.status === 'draft') return 'approve';
   if (questions.length > 0) return 'answer';
   const piece = tasks.find(
     task => task.spec?.actor === 'codex' && !task.startedAt && task.status === 'codex_ready',
@@ -64,7 +67,8 @@ function statusItem(goal, tasks, questions) {
   const state = stateWord(goal, tasks, questions);
   const needs = needsWord(goal, tasks, questions);
   const done = tasks.filter(task => terminalTaskStatuses.includes(task.status)).length;
-  const objective = typeof goal.objective === 'string' ? goal.objective.slice(0, 120) : '';
+  const raw = goal.objective ?? goal.manifest?.objective;
+  const objective = typeof raw === 'string' ? raw.slice(0, 120) : '';
   const text = (objective ? objective + ' — ' : '') + (STATE_TEXT[state] ?? state);
   return {goalId: goal.id, state, done, total: tasks.length, needs, text};
 }
@@ -188,7 +192,7 @@ function workerRows(c) {
 }
 
 function openrouterInfo(rows) {
-  const worker = rows.find(r => r.host.endsWith('openrouter.ai'));
+  const worker = rows.find(r => r.host === 'openrouter.ai' || r.host.endsWith('.openrouter.ai'));
   return {
     configured: !!worker,
     workerId: worker?.id ?? null,
@@ -236,7 +240,9 @@ function workerIssue(hit, field, name, rows = []) {
     : {
         code: 'unknown_worker',
         field,
-        message: `Unknown worker "${name}". Configured: ${rows.map(row => row.id).join(', ') || 'none'}.`,
+        message:
+          `Unknown worker "${name}". Configured: ${rows.map(row => row.id).join(', ') || 'none'}.` +
+          (openrouterInfo(rows).configured ? ' For OpenRouter, give worker as vendor/model.' : ''),
       };
 }
 
@@ -317,7 +323,7 @@ function buildManifest(input, resolved, key, rows, c) {
         writePaths: input.writePaths,
         ...(checks.length ? {checkIds: checks.map(check => check.id)} : {}),
         dependsOnKeys: [],
-        worker: resolved.id,
+        worker: resolved?.id,
       },
     ];
   }
@@ -335,17 +341,23 @@ function buildManifest(input, resolved, key, rows, c) {
     Array.isArray(input.pieces) && input.pieces.length
       ? resolvedPieces.map(piece => piece.worker)
       : [resolved.id];
-  // A non-default worker needs a routing policy; the default worker does not.
-  const routingPolicy = workersUsed.some(id => id !== policy?.defaultWorkerId)
-    ? {version: 1, rules: [], defaultWorkerId: policy.defaultWorkerId}
-    : undefined;
+  // Pinning a non-default worker needs the owner's approved routing policy.
+  // Intake fills it in from configuration; delegate never invents one.
+  if (workersUsed.some(id => id !== policy.defaultWorkerId) && !c.configuredPolicies?.routingPolicy)
+    return {
+      status: 'needs_input',
+      issues: [
+        {
+          code: 'routing_policy_required',
+          field: 'worker',
+          message: `Only the default worker ${policy.defaultWorkerId} can be named until the owner approves a routing policy in mosaic config.`,
+        },
+      ],
+    };
   const mode = input.mode ?? 'collaborative';
-  // Modes without an independent reviewer get no review budget unless a
-  // configured review policy exists for them (assignment-intake rules).
-  const reviewAllowed =
-    mode !== 'deepseek_only' && (mode !== 'overnight_review' || !!c.configuredPolicies?.reviewPolicy);
+  const reviewAllowed = mode !== 'deepseek_only';
   const manifest = {
-    submissionId: 'delegate-' + String(key).replace(/[^a-zA-Z0-9_-]/g, '-'),
+    submissionId: 'delegate-' + digest(String(key)).slice(0, 40),
     objective: input.task,
     acceptance:
       Array.isArray(input.acceptance) && input.acceptance.length ? input.acceptance : ['Checks pass'],
@@ -363,17 +375,20 @@ function buildManifest(input, resolved, key, rows, c) {
       taskLimits: {coding: {reviews: 2}},
     },
   };
-  if (routingPolicy) manifest.routingPolicy = routingPolicy;
-  return {manifest, reviewAllowed};
+  return {manifest, reviewAllowed, workersUsed};
 }
 
 async function delegateTool(c, input, key) {
   const rows = workerRows(c);
-  const resolved = resolveWorker(rows, input.worker);
-  if (!resolved || resolved.ambiguous) {
-    // Only a name nothing matches falls back to OpenRouter; an ambiguous name asks.
-    if (!resolved && String(input.worker ?? '').trim() && openrouterInfo(rows).configured)
-      return openrouterProposal(rows, input.worker);
+  const hasPieces = Array.isArray(input.pieces) && input.pieces.length > 0;
+  // With pieces, each piece names its own worker and the top-level one is unused.
+  const resolved = hasPieces ? null : resolveWorker(rows, input.worker);
+  if (!hasPieces && (!resolved || resolved.ambiguous)) {
+    // Only a known OpenRouter name or a vendor/model id falls back to OpenRouter.
+    // A typo or an ambiguous name lists the configured workers instead.
+    const name = String(input.worker ?? '').trim();
+    const openrouterName = name.includes('/') || Object.hasOwn(KNOWN_MODELS, name.toLowerCase());
+    if (!resolved && openrouterName && openrouterInfo(rows).configured) return openrouterProposal(rows, name);
     return {status: 'needs_input', issues: [workerIssue(resolved, 'worker', input.worker, rows)]};
   }
   const built = buildManifest(input, resolved, key, rows, c);
@@ -385,7 +400,7 @@ async function delegateTool(c, input, key) {
     (input.mode ? '' : 'Defaulted to collaborative mode. ') +
     `Say yes to start; then call goal_activate with goalId ${result.goalId} and hash ${result.hash}.` +
     (built.reviewAllowed ? '' : ' This mode budgets no review runs.');
-  return {...result, worker: resolved.id, text};
+  return {...result, workers: [...new Set(built.workersUsed)], text};
 }
 
 function historyView(c, input) {
@@ -466,9 +481,13 @@ function historyView(c, input) {
       });
 
     const reason = truncate(found.reason) ?? null;
-    const failedChecks = events
-      .filter(e => e.type === 'checks.failed' || e.type === 'coding.checks.failed')
-      .map(e => truncate(e.data?.checkId ?? e.data?.id ?? e.type));
+    // coding.checks.failed carries {checks: [{id, passed}]}; checks.failed carries {reason}.
+    const failedChecks = events.flatMap(e => {
+      if (e.type === 'coding.checks.failed' && Array.isArray(e.data?.checks))
+        return e.data.checks.filter(check => check && !check.passed).map(check => truncate(check.id));
+      if (e.type === 'checks.failed') return [truncate(e.data?.reason)];
+      return [];
+    });
     const lastReview = events.find(e => e.type === 'task.reviewed')?.data?.decision ?? null;
     const attempts = Number.isSafeInteger(found.attempts) ? found.attempts : null;
     const takenOver = events.some(e => e.type === 'task.taken_over');
@@ -566,10 +585,10 @@ export function registerSimpleTools({add, c, config, dispatcher}) {
         },
       },
       acceptance: {type: 'array', items: {type: 'string'}, maxItems: 20},
-      mode: {type: 'string', enum: ['collaborative', 'deepseek_only', 'codex_only', 'overnight_review']},
+      mode: {type: 'string', enum: ['collaborative', 'deepseek_only']},
       pieces: {
         type: 'array',
-        maxItems: 20,
+        maxItems: 4,
         items: {
           type: 'object',
           properties: {
