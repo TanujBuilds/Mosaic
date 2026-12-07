@@ -16,7 +16,30 @@ export function runningPackageVersion(cliUrl, versions) {
   return /^\d+\.\d+\.\d+(?:-beta\.\d+)?$/.test(parts[0]) ? parts[0] : null;
 }
 
-export function connectionStatus({runningVersion, installedVersion, reachable, toolsLoaded = true}) {
+// MCP client names that identify a coding app. Codex reports codex-mcp-client
+// (see canAttributeCall in cli.mjs); Claude Code reports claude-code.
+const CLIENT_HOSTS = Object.freeze({'codex-mcp-client': 'codex', 'claude-code': 'claude-code'});
+const HOST_NAMES = Object.freeze({codex: 'Codex', 'claude-code': 'Claude Code'});
+
+/**
+ * The coding app this chat appears to be, when it differs from the app saved
+ * in setup. Unknown client names return null rather than a guess.
+ * @param {string | null | undefined} savedHostId
+ * @param {unknown} clientName
+ */
+export function hostMismatch(savedHostId, clientName) {
+  const chatHostId = typeof clientName === 'string' ? CLIENT_HOSTS[clientName.toLowerCase()] : undefined;
+  if (!chatHostId || !savedHostId || chatHostId === savedHostId) return null;
+  return {savedHostId, chatHostId};
+}
+
+export function connectionStatus({
+  runningVersion,
+  installedVersion,
+  reachable,
+  toolsLoaded = true,
+  mismatch = null,
+}) {
   const versions = {runningVersion, installedVersion, coordinatorReachable: reachable};
   if (!installedVersion || !runningVersion) {
     return {
@@ -44,6 +67,17 @@ export function connectionStatus({runningVersion, installedVersion, reachable, t
       ...versions,
       status: 'refresh_required',
       next: 'The coordinator is available again. Refresh Mosaic in your coding app to reload the project tools.',
+    };
+  }
+  if (mismatch) {
+    const chat = HOST_NAMES[mismatch.chatHostId] ?? mismatch.chatHostId;
+    const saved = HOST_NAMES[mismatch.savedHostId] ?? mismatch.savedHostId;
+    return {
+      ...versions,
+      status: 'connected',
+      savedHostId: mismatch.savedHostId,
+      chatHostId: mismatch.chatHostId,
+      next: `This chat looks like ${chat}, but Mosaic's saved coding app is ${saved}. New drafts name ${saved} as the reviewer, and mosaic doctor will not confirm this chat's connection. To switch, run mosaic setup in Terminal and pick ${chat}.`,
     };
   }
   return {
