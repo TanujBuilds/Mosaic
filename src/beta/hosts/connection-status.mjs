@@ -19,7 +19,13 @@ export function runningPackageVersion(cliUrl, versions) {
 // MCP client names that identify a coding app. Codex reports codex-mcp-client
 // (see canAttributeCall in cli.mjs); Claude Code reports claude-code.
 const CLIENT_HOSTS = Object.freeze({'codex-mcp-client': 'codex', 'claude-code': 'claude-code'});
-const HOST_NAMES = Object.freeze({codex: 'Codex', 'claude-code': 'Claude Code'});
+const HOST_NAMES = Object.freeze({
+  codex: 'Codex',
+  'claude-code': 'Claude Code',
+  cursor: 'Cursor',
+  antigravity: 'Antigravity',
+  'grok-build': 'Grok Build',
+});
 
 /**
  * The coding app this chat appears to be, when it differs from the app saved
