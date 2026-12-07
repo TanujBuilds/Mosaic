@@ -1,6 +1,6 @@
 // @ts-check
 import {originIssue} from './project-origin.mjs';
-import {bindNativeCheckCommands} from './draft-checks.mjs';
+import {bindHostCheckCommands, bindNativeCheckCommands} from './draft-checks.mjs';
 import {isNativeExecution, nativeRuntime} from './execution.mjs';
 import {lstat, realpath} from 'node:fs/promises';
 import path from 'node:path';
@@ -670,6 +670,19 @@ async function resolveAssignment(raw, c, {legacy = false, literalPaths} = {}) {
         ),
       );
     }
+  } else if (checkout && !checkout.issue && !legacy && validArgv && Array.isArray(checks)) {
+    // The check sandbox has a short fixed PATH. Bind commands like npm to
+    // the path this Mac uses so the approved draft shows what will run.
+    const bound = bindHostCheckCommands(checks);
+    checks = bound.checks;
+    if (bound.missing.length)
+      issues.push(
+        issue(
+          'check_command_not_found',
+          'project.checks',
+          `Mosaic could not find ${bound.missing.join(', ')} on this Mac. Use node (for example node --test) or the command's absolute path.`,
+        ),
+      );
   }
   if (issues.length) return {issues};
   const {repo, baseCommit} = checkout;
