@@ -5,7 +5,7 @@ import net from 'node:net';
 import {once} from 'node:events';
 import {Readable} from 'node:stream';
 import {setTimeout as delay} from 'node:timers/promises';
-import {mkdtemp, writeFile, rm} from 'node:fs/promises';
+import {mkdir, mkdtemp, writeFile, rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -530,4 +530,29 @@ test('stale base guidance requires a fresh preparation, while exact replay survi
   await assert.rejects(prepareAssignment(service.c, stale, 'original'), /idempotency key conflict/i);
   assert.deepEqual(service.c.store.get('goal', prepared.goalId), goal);
   noExecution(service.c);
+});
+
+test('a check command outside the sandbox PATH is bound to its path before approval, or reported', async t => {
+  const service = await checkoutFixture(t);
+  const repo = await repository(service);
+  const tools = path.join(service.root, 'tools');
+  await mkdir(tools);
+  await writeFile(path.join(tools, 'mosaic-fixture-npm'), '#!/bin/sh\nexit 0\n', {mode: 0o755});
+  const previous = process.env.PATH;
+  process.env.PATH = `${tools}:${previous ?? ''}`;
+  t.after(() => {
+    process.env.PATH = previous;
+  });
+  const raw = assignment(repo);
+  raw.project.checks = [{id: 'verify', argv: ['mosaic-fixture-npm', 'test']}];
+  const prepared = await prepareAssignment(service.c, raw, 'bound-check');
+  assert.equal(prepared.status, 'prepared');
+  assert.deepEqual(service.c.store.get('goal', prepared.goalId).manifest.project.checks[0].argv, [
+    path.join(tools, 'mosaic-fixture-npm'),
+    'test',
+  ]);
+  raw.project.checks = [{id: 'verify', argv: ['mosaic-fixture-missing', 'test']}];
+  const missing = await prepareAssignment(service.c, raw, 'missing-check');
+  safeIssue(missing, 'check_command_not_found', 'project.checks', repo.root, /node --test/);
+  assert.match(missing.issues[0].message, /mosaic-fixture-missing/);
 });
