@@ -1,6 +1,6 @@
 # Mosaic roadmap
 
-Last updated: December 1, 2026. Current public release: **0.1.0-beta.297**. Next: **0.2.0**.
+Last updated: December 6, 2026. Current public release: **0.1.0-beta.297**. Next: **0.2.0**.
 
 This is the single list of planned work. Every item has an ID (R1, R2, …) so it can be picked up by name ("work on R12"). When an item ships, its status changes here in the same pull request. `npm run roadmap:board` turns this file into a kanban board page.
 
@@ -29,12 +29,12 @@ Some work can't happen while you sleep, because it needs you signed in to a codi
 | N1 | **Finish 0.2.0 code:** easy configuration and `mosaic worker add` (R12), new README and docs (R20) | Done |
 | You | Sign in and test Cursor, Grok Build and Antigravity (R13–R15); check the Keychain and landing pop-up on a real install; publish 0.2.0 | Later |
 | N2 | **The scorecard:** per-job usage, first-try quality and fix rounds (R21), answerable in chat (R26) | Done (Mac app view waits for the Mac app) |
-| N3 | **Prove it on big jobs:** run the large-task benchmark on the live DeepSeek service (R22), then build the "should I use Mosaic?" advisor from the results (R23) | Later |
-| N4 | **Smarter review and rescue:** review on request (R24) and capped frontier rescue for stuck workers (R25). Ends with 0.3.0 ready | Later |
-| N5 | **Lean, part 1:** slimmer storage with a migration (R28), pruning (R29), faster views (R30), side-by-side test installs (R32) | Later |
-| N6 | **Lean, part 2:** remove the remaining parked features (R31); one-runtime investigation (R27). Ends with 0.4.0 ready | Later |
-| N7 | **Team mode, part 1:** the manager proposes a split you approve once (R33), ready-made worker profiles (R35) | Later |
-| N8 | **Team mode, part 2:** two or three workers in parallel, combined into one reviewed commit (R34), live team view (R37) | Later |
+| N3 | **Prove it on big jobs:** run the large-task benchmark on the live DeepSeek service (R22), then build the "should I use Mosaic?" advisor from the results (R23) | Later (benchmark kit built; live runs not yet done) |
+| N4 | **Smarter review and rescue:** review on request (R24) and capped frontier rescue for stuck workers (R25). Ends with 0.3.0 ready | Done (code only; no release cut) |
+| N5 | **Lean, part 1:** slimmer storage with a migration (R28), pruning (R29), faster views (R30), side-by-side test installs (R32) | In progress (R28 left) |
+| N6 | **Lean, part 2:** remove the remaining parked features (R31); one-runtime investigation (R27). Ends with 0.4.0 ready | In progress (R27 left) |
+| N7 | **Team mode, part 1:** the manager proposes a split you approve once (R33), ready-made worker profiles (R35) | Done |
+| N8 | **Team mode, part 2:** two or three workers in parallel, combined into one reviewed commit (R34), live team view (R37) | In progress |
 | You | Live proof with three real workers (R36); publish 0.5.0 | Later |
 
 Each night is a guess at what fits in one run. If a night finishes early, the run starts on the next one; if it runs long, the next night continues it.
@@ -173,7 +173,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 
 | ID | Item | Status |
 | --- | --- | --- |
-| R43 | Type checking across the codebase, file by file (TypeScript-level safety without a rewrite). *`npm run typecheck` runs TypeScript over files that opt in with `// @ts-check`, and CI runs it. 160 source files are checked, using JSDoc only. Left: intentionally frozen project/sandbox/check-backend files.* | In progress |
+| R43 | Type checking across the codebase, file by file (TypeScript-level safety without a rewrite). *`npm run typecheck` runs TypeScript over files that opt in with `// @ts-check`, and CI runs it. 160 source files are checked, using JSDoc only. The 10 byte-pinned project, sandbox and check-backend files stay unchecked on purpose.* | Done |
 | R44 | Support repos that use Git LFS. *Owner decision 2026-12-03: read-only LFS. Mosaic's Git settings never run git-lfs, so workers and checks see pointer files, and a change that edits or deletes an LFS file does not land. Other filters are still refused.* | Done |
 | R45 | Support macOS 15. *A macOS 15 probe workflow runs the Mac suite there. First run (Dec 2026, macOS 15.8.2): the portable and Mac suites passed. The shipped check supervisor was built for macOS 26 only; the artifact build now targets macOS 15, and the release checklist has the steps to lower the floor. Left: a release with a rebuilt check artifact, on which the owner lowers the installer's macOS 26 floor.* | In progress |
 | R46 | Replace the MCP library with a small in-house layer (smaller, fewer dependencies) | Done |
