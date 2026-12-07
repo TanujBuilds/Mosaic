@@ -415,7 +415,7 @@ export async function main(args = process.argv.slice(2)) {
       import('./settings.mjs'),
       import('./hosts/connection-evidence.mjs'),
     ]);
-    const {connectionTool, connectionStatus, runningPackageVersion} = await import(
+    const {connectionTool, connectionStatus, hostMismatch, runningPackageVersion} = await import(
       './hosts/connection-status.mjs'
     );
     const {installedLauncher} = await import('./install.mjs');
@@ -444,6 +444,7 @@ export async function main(args = process.argv.slice(2)) {
             installedVersion: launcher?.bytes ? launcher.receipt.version : null,
             reachable,
             toolsLoaded: tools !== null,
+            mismatch: hostMismatch(identity?.hostId, request?.clientName),
           });
         }
         if (name === pickerTool.name)
