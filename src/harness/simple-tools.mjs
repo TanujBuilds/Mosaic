@@ -63,14 +63,87 @@ function needsWord(goal, tasks, questions) {
   return null;
 }
 
+// Settled means nothing is still running: every task has finished or is waiting
+// for the owner to merge. That is the "done" signal. It is not approval to merge.
+function settled(tasks) {
+  return (
+    tasks.length > 0 &&
+    tasks.every(task => terminalTaskStatuses.includes(task.status) || task.status === 'ready_to_integrate')
+  );
+}
+
+function signalFor(state, needs, tasks) {
+  if (needs === 'approve' || needs === 'answer' || needs === 'start_piece') return 'needs_you';
+  if (state === 'partial' || state === 'stopped' || state === 'failed' || state === 'paused') return state;
+  if (state === 'done' || settled(tasks)) return 'done';
+  if (state === 'waiting_on_you') return 'needs_you';
+  if (state === 'running') return 'working';
+  return state;
+}
+
+function statusSentence(state, tasks) {
+  if (
+    state === 'draft' ||
+    state === 'partial' ||
+    state === 'stopped' ||
+    state === 'failed' ||
+    state === 'paused'
+  )
+    return STATE_TEXT[state] ?? state;
+  if (settled(tasks) && tasks.some(task => task.status === 'ready_to_integrate')) return 'Done. Not merged.';
+  if (state === 'done' || settled(tasks)) return 'Done.';
+  if (state === 'waiting_on_you') return STATE_TEXT.waiting_on_you;
+  if (state === 'running') {
+    const finished = tasks.filter(task => terminalTaskStatuses.includes(task.status)).length;
+    return tasks.length ? `Work in progress. ${finished} of ${tasks.length} done.` : 'Work in progress.';
+  }
+  return STATE_TEXT[state] ?? state;
+}
+
 function statusItem(goal, tasks, questions) {
   const state = stateWord(goal, tasks, questions);
   const needs = needsWord(goal, tasks, questions);
   const done = tasks.filter(task => terminalTaskStatuses.includes(task.status)).length;
   const raw = goal.objective ?? goal.manifest?.objective;
-  const objective = typeof raw === 'string' ? raw.slice(0, 120) : '';
-  const text = (objective ? objective + ' — ' : '') + (STATE_TEXT[state] ?? state);
-  return {goalId: goal.id, state, done, total: tasks.length, needs, text};
+  const objective = typeof raw === 'string' ? oneLine(raw, 120) : '';
+  const signal = signalFor(state, needs, tasks);
+  const text = (objective ? objective + ' — ' : '') + statusSentence(state, tasks);
+  return {goalId: goal.id, state, signal, done, total: tasks.length, needs, text};
+}
+
+// Running jobs first, even when newer drafts would otherwise fill the ten slots.
+// Reading goals does not activate or change them.
+function recentGoals(c) {
+  const active = c.store.db
+    .prepare(
+      "SELECT id FROM records WHERE kind='goal' AND json_valid(data) AND json_extract(data,'$.status')='active' ORDER BY rowid DESC LIMIT 10",
+    )
+    .all();
+  const seen = new Set();
+  const goals = [];
+  for (const row of active) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    goals.push(c.store.get('goal', row.id));
+  }
+  for (const summary of c.goalSummaries().goals) {
+    if (goals.length >= 10) break;
+    if (seen.has(summary.id)) continue;
+    seen.add(summary.id);
+    goals.push(summary);
+  }
+  return goals;
+}
+
+function listText(items) {
+  if (!items.length) return 'No jobs yet.';
+  const working = items.filter(item => item.signal === 'working');
+  const ready = items.filter(item => item.signal === 'done' && item.needs === 'merge');
+  const head =
+    (working.length ? `${working.length} running.` : 'No running jobs.') +
+    (ready.length ? ` ${ready.length} ready to merge.` : '');
+  const lines = [...working, ...ready].map(item => item.text);
+  return lines.length ? `${head}\n${lines.join('\n')}` : head;
 }
 
 function statusTool(c, input) {
@@ -86,31 +159,49 @@ function statusTool(c, input) {
     const tasks = c.store.tasksForGoal(goalId);
     const questions = unresolvedQuestions(c, {goalId});
     const item = statusItem(goal, tasks, questions);
-    return {items: [item], text: item.text};
+    const report = reportFor(c, goalId).text;
+    return {items: [item], text: `${item.text}\n${report}`};
   }
-  const summaries = c.goalSummaries();
-  const items = summaries.goals.slice(0, 10).map(goal => {
+  const items = recentGoals(c).map(goal => {
     const tasks = c.store.tasksForGoal(goal.id);
     const questions = unresolvedQuestions(c, {goalId: goal.id});
     return statusItem(goal, tasks, questions);
   });
-  return {
-    items,
-    text: items.length ? `${items.length} job${items.length === 1 ? '' : 's'}.` : 'No jobs yet.',
-  };
+  return {items, text: listText(items)};
+}
+
+function oneLine(value, max) {
+  return String(value)
+    .replace(/[\u0000-\u001f]+/g, ' ')
+    .replace(/ +/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+const COMMIT_SHA = /^[0-9a-f]{40}$/i;
+
+function commitSha(value) {
+  return typeof value === 'string' && COMMIT_SHA.test(value) ? value : null;
 }
 
 function changeEntry(task) {
   const result = task.result ?? {};
-  const tracked = Array.isArray(result.trackedPaths) ? result.trackedPaths.length : 0;
-  const added = Array.isArray(result.newFiles) ? result.newFiles.length : 0;
-  const summary =
+  const paths = new Set();
+  if (Array.isArray(result.trackedPaths)) {
+    for (const file of result.trackedPaths) if (typeof file === 'string' && file) paths.add(file);
+  }
+  const listed = [
+    ...(Array.isArray(result.newFiles) ? result.newFiles : []),
+    ...(Array.isArray(result.changes) ? result.changes : []),
+  ];
+  for (const file of listed) if (typeof file?.path === 'string' && file.path) paths.add(file.path);
+  const raw =
     typeof result.workerSummary === 'string'
-      ? result.workerSummary.slice(0, 300)
+      ? result.workerSummary
       : typeof result.summary === 'string'
-        ? result.summary.slice(0, 300)
+        ? result.summary
         : '';
-  return {task: task.sequence, files: tracked + added, summary};
+  return {task: task.sequence, files: paths.size, summary: raw ? oneLine(raw, 300) : ''};
 }
 
 function lastCheckState(c, taskId) {
@@ -137,31 +228,119 @@ function lastReviewDecision(c, taskId) {
   return typeof decision === 'string' && decision ? decision.slice(0, 40) : 'none';
 }
 
-function resultTool(c, input) {
-  const goalId = input?.goalId;
-  try {
-    // goalDeliveryResult keeps only validated branch+commit receipts for a
-    // canonical delivery project; anything else has its integration removed.
-    const delivery = goalDeliveryResult(c.store.db, goalId);
-    const tasks = c.store.tasksForGoal(goalId);
-    const questions = unresolvedQuestions(c, {goalId});
-    const state = stateWord({status: delivery.status}, tasks, questions);
-    const delivered = delivery.tasks.filter(task => task.integration?.commit);
-    const changes = delivered.map(task => changeEntry(task));
-    const latest = delivered.length ? delivered[delivered.length - 1] : null;
-    const checks = latest ? lastCheckState(c, latest.id) : 'none';
-    const review = latest ? lastReviewDecision(c, latest.id) : 'none';
-    const branch = latest?.integration.branch ?? null;
-    const commit = latest?.integration.commit ?? null;
-    // A reviewed candidate with no integration receipt still needs the owner to land it.
-    const candidate = tasks.some(task => task.status === 'ready_to_integrate');
-    const mergeNeeds = candidate ? 'owner' : 'none';
-    const text = candidate
-      ? 'A candidate is ready. Read owner_action_context, confirm it with the owner, then call task_integrate. Nothing is merged here.'
+function checkWord(c, task) {
+  const saved =
+    Array.isArray(task.integration?.checks) && task.integration.checks.length
+      ? task.integration.checks
+      : task.result?.checks;
+  if (
+    Array.isArray(saved) &&
+    saved.length &&
+    saved.every(check => check && typeof check.passed === 'boolean')
+  )
+    return saved.every(check => check.passed) ? 'passed' : 'failed';
+  return lastCheckState(c, task.id);
+}
+
+function reviewWord(c, task) {
+  const fromEvent = lastReviewDecision(c, task.id);
+  if (fromEvent !== 'none') return fromEvent;
+  if (task.reviewAcceptance) return 'accepted';
+  const decision = Array.isArray(task.feedback)
+    ? task.feedback.findLast(item => item && item.decision)?.decision
+    : undefined;
+  if (decision === 'accept') return 'accepted';
+  if (typeof decision === 'string' && decision) return oneLine(decision, 40);
+  const saved = task.integration?.review;
+  if (
+    saved === 'codex_operator' ||
+    saved === 'codex_legacy' ||
+    saved === 'codex_native' ||
+    saved === 'host_review' ||
+    saved === 'api_review'
+  )
+    return 'accepted';
+  return 'none';
+}
+
+function combineChecks(words) {
+  if (!words.length || words.every(word => word === 'none')) return 'none';
+  if (words.includes('failed')) return 'failed';
+  if (words.includes('passed')) return 'passed';
+  return 'none';
+}
+
+function combineReview(words) {
+  if (!words.length || words.every(word => word === 'none')) return 'none';
+  const other = words.find(word => word !== 'none' && word !== 'accepted');
+  if (other) return other;
+  return words.includes('accepted') ? 'accepted' : 'none';
+}
+
+// Five lines: where the job stands, what changed, checks, review, commit and merge.
+// Read-only. A "Done." line means the worker finished; it does not merge.
+function plainText({state, done, changes, checks, review, commit, mergeNeeds}) {
+  const files = changes.reduce((count, row) => count + row.files, 0);
+  const spoken = oneLine(changes.map(row => row.summary).find(Boolean) ?? '', 160);
+  let changed = 'No recorded changes.';
+  if (files) {
+    changed = `Changed ${files} file${files === 1 ? '' : 's'}` + (spoken ? `: ${spoken}` : '');
+    if (!changed.endsWith('.')) changed += '.';
+  }
+  const checkLine =
+    checks === 'passed' ? 'Checks passed.' : checks === 'failed' ? 'Checks failed.' : 'No checks recorded.';
+  const reviewLine =
+    review === 'accepted'
+      ? 'Review accepted.'
+      : review === 'none'
+        ? 'No review recorded.'
+        : `Review: ${review}.`;
+  const short = commit ? commit.slice(0, 12) : '';
+  const commitLine =
+    commit && mergeNeeds !== 'owner'
+      ? `Commit ${short} is merged.`
       : commit
-        ? `Delivered at ${commit.slice(0, 12)}. Nothing pending merge.`
-        : 'No delivered work yet.';
-    return {goalId: delivery.id, state, changes, checks, review, branch, commit, mergeNeeds, text};
+        ? `Commit ${short}. Not merged.`
+        : 'No commit yet. Not merged.';
+  let lead = 'Still working.';
+  if (state === 'draft') lead = 'Not started.';
+  else if (state === 'partial') lead = 'Ended with some tasks unfinished.';
+  else if (state === 'stopped') lead = 'Stopped.';
+  else if (state === 'failed') lead = 'Failed.';
+  else if (state === 'paused') lead = 'Paused.';
+  else if (state === 'waiting_on_you') lead = 'Waiting for your answer.';
+  else if (done) lead = 'Done.';
+  return [lead, changed, checkLine, reviewLine, commitLine].join('\n');
+}
+
+function reportFor(c, goalId) {
+  // goalDeliveryResult keeps only validated branch+commit receipts for a
+  // canonical delivery project; anything else has its integration removed.
+  const delivery = goalDeliveryResult(c.store.db, goalId);
+  const tasks = delivery.tasks;
+  const questions = unresolvedQuestions(c, {goalId});
+  const state = stateWord({status: delivery.status}, tasks, questions);
+  const needs = needsWord({status: delivery.status}, tasks, questions);
+  const candidates = tasks.filter(task => task.status === 'ready_to_integrate');
+  const delivered = tasks.filter(task => task.integration?.commit);
+  const focus = candidates.length ? candidates : delivered;
+  const changes = focus.map(task => changeEntry(task));
+  const checks = combineChecks(focus.map(task => checkWord(c, task)));
+  const review = combineReview(focus.map(task => reviewWord(c, task)));
+  const mergeNeeds = candidates.length ? 'owner' : 'none';
+  const commit =
+    mergeNeeds === 'owner'
+      ? (candidates.map(task => commitSha(task.native?.commit)).find(Boolean) ?? null)
+      : commitSha(delivered.at(-1)?.integration?.commit);
+  const branch = mergeNeeds === 'owner' ? null : (delivered.at(-1)?.integration?.branch ?? null);
+  const signal = signalFor(state, needs, tasks);
+  const text = plainText({state, done: signal === 'done', changes, checks, review, commit, mergeNeeds});
+  return {goalId: delivery.id, state, signal, changes, checks, review, branch, commit, mergeNeeds, text};
+}
+
+function resultTool(c, input) {
+  try {
+    return reportFor(c, input?.goalId);
   } catch (error) {
     if (isUnknownGoal(error)) return {state: 'unknown', text: 'No such job'};
     throw error;

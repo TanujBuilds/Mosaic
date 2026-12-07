@@ -214,7 +214,8 @@ test('result for a delivered demo job has commit and checks passed', async t => 
   assert.ok(result.commit, 'delivered job should have a commit');
   assert.equal(result.checks, 'passed');
   assert.equal(result.mergeNeeds, 'none');
-  assert.match(result.text, /^Delivered at /);
+  assert.match(result.text, /Checks passed\./);
+  assert.match(result.text, new RegExp(`Commit ${result.commit.slice(0, 12)} is merged\\.`));
 });
 
 test('result for unmerged candidate says owner must merge', async t => {
@@ -244,6 +245,7 @@ test('result for unmerged candidate says owner must merge', async t => {
   });
   const result = await d.invoke('result', {goalId});
   assert.equal(result.mergeNeeds, 'owner');
+  assert.match(result.text, /Not merged\./);
 });
 
 test('status and result outputs contain no credentialRef or key text', async t => {
@@ -693,4 +695,119 @@ test('delegate offers only modes the tool can satisfy', async t => {
   const d = await dispatcher(t);
   const mode = d.definitions.get('delegate').inputSchema.properties.mode;
   assert.deepEqual(mode.enum, ['collaborative', 'deepseek_only']);
+});
+
+function tableCounts(c) {
+  return ['events', 'records', 'blobs'].map(table => {
+    try {
+      return c.store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get().n;
+    } catch {
+      return null;
+    }
+  });
+}
+
+test('status lists a running job ahead of newer drafts', async t => {
+  const {c, d} = draftSetup(t);
+  const older = c.prepareGoal(
+    {
+      submissionId: 'older-running',
+      objective: 'Keep this running',
+      acceptance: ['Evidence'],
+      mode: 'deepseek_only',
+      environment: 'fixture',
+    },
+    'prepare-older-running',
+  );
+  for (let i = 0; i < 12; i++) {
+    c.prepareGoal(
+      {
+        submissionId: `newer-draft-${i}`,
+        objective: `Newer draft ${i}`,
+        acceptance: ['Evidence'],
+        mode: 'deepseek_only',
+        environment: 'fixture',
+      },
+      `prepare-newer-${i}`,
+    );
+  }
+  c.store.put('goal', {...c.store.get('goal', older.id), status: 'active'});
+  const before = tableCounts(c);
+  const result = await d.invoke('status', {});
+  assert.deepEqual(tableCounts(c), before);
+  assert.equal(result.items.length, 10);
+  assert.equal(result.items[0].goalId, older.id);
+  assert.equal(result.items[0].signal, 'working');
+  assert.match(result.text, /^1 running\./);
+  assert.match(result.text, /Keep this running/);
+});
+
+test('result reports a finished candidate in a few plain lines and does not merge', async t => {
+  const {c, d, repo} = await delegateFixture(t);
+  const draft = await d.invoke('delegate', {idempotencyKey: 'k-report', ...delegateInput(repo)});
+  const goal = c.store.get('goal', draft.goalId);
+  c.store.put('goal', {...goal, status: 'active'});
+  const commit = 'a'.repeat(40);
+  c.store.put('task', {
+    id: 'task-ready',
+    goalId: goal.id,
+    sequence: 3,
+    status: 'ready_to_integrate',
+    spec: {kind: 'coding', actor: 'deepseek', objective: 'Add the export endpoint'},
+    result: {
+      trackedPaths: ['src/api/index.mjs'],
+      newFiles: [],
+      workerSummary: 'Add the export route',
+      checks: [{id: 'unit', passed: true}],
+    },
+    native: {commit},
+    feedback: [{decision: 'accept', text: 'ok'}],
+    reviewAcceptance: {source: 'host'},
+  });
+  const before = tableCounts(c);
+  const result = await d.invoke('result', {goalId: goal.id});
+  const status = await d.invoke('status', {goalId: goal.id});
+  assert.deepEqual(tableCounts(c), before);
+  assert.equal(c.store.get('goal', goal.id).status, 'active');
+  assert.equal(result.signal, 'done');
+  assert.equal(result.mergeNeeds, 'owner');
+  assert.equal(result.checks, 'passed');
+  assert.equal(result.review, 'accepted');
+  assert.equal(result.commit, commit);
+  assert.equal(result.changes[0].files, 1);
+  assert.equal(
+    result.text,
+    [
+      'Done.',
+      'Changed 1 file: Add the export route.',
+      'Checks passed.',
+      'Review accepted.',
+      'Commit aaaaaaaaaaaa. Not merged.',
+    ].join('\n'),
+  );
+  assert.equal(status.items[0].signal, 'done');
+  assert.match(status.text, /Done\. Not merged\./);
+  assert.match(status.text, /Checks passed\./);
+  assert.match(status.text, /Not merged\./);
+});
+
+test('goal_activate returns while the worker task stays queued', async t => {
+  const {c, d, repo} = await delegateFixture(t);
+  const draft = await d.invoke('delegate', {idempotencyKey: 'k-bg', ...delegateInput(repo)});
+  assert.equal(c.store.get('goal', draft.goalId).status, 'draft');
+  const goal = await d.invoke('goal_activate', {
+    goalId: draft.goalId,
+    hash: draft.hash,
+    idempotencyKey: 'k-bg-act',
+  });
+  assert.equal(goal.status, 'active');
+  const tasks = c.store.tasksForGoal(goal.id);
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].status, 'queued');
+  assert.equal(tasks[0].attempts, 0);
+  assert.equal(tasks[0].startedAt, null);
+  const status = await d.invoke('status', {});
+  assert.equal(status.items[0].goalId, goal.id);
+  assert.equal(status.items[0].signal, 'working');
+  assert.match(status.text, /^1 running\./);
 });

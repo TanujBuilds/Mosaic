@@ -38,7 +38,7 @@ Some work can't happen while you sleep, because it needs you signed in to a codi
 | N7 | **Team mode, part 1:** the manager proposes a split you approve once (R33), ready-made worker profiles (R35) | Done |
 | N8 | **Team mode, part 2:** two or three workers in parallel, combined into one reviewed commit (R34), live team view (R37) | In progress (R34 done; R37 later) |
 | N9 | **Chat-first, part 1:** the small tool set (R50), delegate by name with the OpenRouter fallback (R51), ask Mosaic anything (R55) | Done |
-| N10 | **Chat-first, part 2:** background delegation with results in chat (R54), workers and keys from chat (R53), per-piece workers (R52), agent-driven install (R49) | In progress (R52, R53 done; R54, R49 next) |
+| N10 | **Chat-first, part 2:** background delegation with results in chat (R54), workers and keys from chat (R53), per-piece workers (R52), agent-driven install (R49) | In progress (R52, R53, R54 done; R49 next) |
 | You | Live proof with three real workers (R36); publish 0.5.0 | Later |
 
 Each night is a guess at what fits in one run. If a night finishes early, the run starts on the next one; if it runs long, the next night continues it.
@@ -202,7 +202,7 @@ Mosaic uses `MAJOR.MINOR.PATCH`:
 | R51 | Delegate by name: "send this to DeepSeek" uses the configured worker; if Kimi is not set up but OpenRouter is, Mosaic offers Kimi through OpenRouter and you say yes once | Done |
 | R52 | Name a worker per piece when splitting: "split this across Kimi, DeepSeek and Astra". Each piece in `delegate` names its own worker; naming a non-default worker needs the owner's approved routing policy | Done |
 | R53 | Workers and keys from chat: "add Kimi" from the chat, with the key typed into Mosaic's own prompt so it never passes through the chat or the model | Done |
-| R54 | Background delegation that reports back in chat: `delegate` returns right away, and status and results are a few plain lines (what changed, checks, review, commit, merge or not) | Next |
+| R54 | Background delegation that reports back in chat: `delegate` returns right away, and status and results are a few plain lines (what changed, checks, review, commit, merge or not). *Done: `delegate` only prepares a draft. `goal_activate` returns as soon as the goal is active, and the coordinator loop runs the job. `status` with no id lists running jobs first. `status` and `result` answer in a few plain lines and never merge.* | Done |
 | R55 | Ask Mosaic anything: one read-only `history` tool over workers, runs, checks, reviews and cost ("which models are set up?", "what was the last run?", "why did task #3 fail?"). Folds in the chat scorecard (R26) | Done |
 
 **Done when:**
