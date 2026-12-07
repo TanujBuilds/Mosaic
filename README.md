@@ -4,9 +4,9 @@ Mosaic lets your coding app hand work to cheaper models and still get one clean,
 
 It is a free, open source (MIT) tool for solo developers on a Mac. It works with coding apps like Claude Code and Codex. If you keep hitting your usage limits, this is for you.
 
-## Setting up with a coding agent
+## Agents start here
 
-You can let your coding agent (Claude Code or Codex) do the setup. Paste this repository's link into your chat and say "set this up." The agent follows [agent install](docs/AGENT_INSTALL.md). It shows you each change before it makes it and never asks for an API key in chat. You still run the installer line yourself in Terminal, because it needs a real terminal. To run every step yourself, use [Install on an Apple Silicon Mac](#install-on-an-apple-silicon-mac) below.
+If someone pasted this repository into a coding chat and said "set this up," start at [agent install](docs/AGENT_INSTALL.md). That page is for Claude Code, Codex, Cursor and Grok Build. Show every change to the app's MCP settings and wait for a plain yes before it is made. Never ask for an API key in chat, never edit the app's config files, and never run the installer as root. The user runs the installer in Terminal, because it needs a real terminal. To run every step yourself, use [Install on an Apple Silicon Mac](#install-on-an-apple-silicon-mac) below.
 
 ## The idea
 
