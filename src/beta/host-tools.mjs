@@ -15,6 +15,8 @@ export const hostHiddenTools = new Set([
   'routing_preview',
   'notification_ack',
   'task_priority',
+  'observer_artifacts',
+  'observer_evidence',
 ]);
 
 // The full goal manifest schema is about 9 KiB per tool. Hosts normally use
