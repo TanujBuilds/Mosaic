@@ -59,6 +59,60 @@ The tool dispatches no Mosaic work. An app conversation can use the app’s own
 model to request the call. The terminal guide and disposable fixture runs
 leave actual app discovery and calls unverified.
 
+## Grok Build (xAI)
+
+Checked December 6, 2026 from xAI's official documentation only. No installed
+Grok Build binary, desktop app, account, tool discovery, or `registry_list`
+call was run, and Mosaic does not yet ship a `grok-build` adapter in
+`src/beta/hosts/` (`mosaic connect` and `mosaic host-preview` currently accept
+`codex|claude-code|cursor|antigravity` only). Evidence level: **docs-checked /
+not run**.
+
+Based on the vendor docs below, Grok Build can connect to Mosaic as a `stdio`
+MCP server on both of its documented surfaces: the **Terminal UI (`grok`
+CLI/TUI)** and the **Agents Window (desktop app)**.
+
+| Question | Finding (read December 6, 2026) | Official vendor source |
+| --- | --- | --- |
+| Supports MCP servers? | **Yes** on both surfaces. The Terminal UI exposes configured MCP tools alongside built-in tools, namespaced as `<server>__<tool>` and called through `search_tool` / `use_tool` (`mosaic-beta` and Mosaic's lowercase underscore tool names satisfy the documented catalog admission rules). The Agents Window supports MCP Tools, Prompts, Resources, Roots, Elicitation, and the MCP Apps extension. | [Terminal UI MCP servers](https://docs.x.ai/build/features/mcp-servers) · [Shipped user guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/07-mcp-servers.md) · [Agents Window MCP](https://docs.x.ai/build/agents-window/mcp) |
+| Supported transports | **`stdio`**, **Streamable HTTP (`http`)**, and **`SSE` (`sse`)** on both surfaces (`stdio` is the CLI default). Mosaic advertises `stdio` only (`<launcher> mcp`); vendor HTTP/SSE support does not establish Mosaic support for those paths. | [Terminal UI MCP servers](https://docs.x.ai/build/features/mcp-servers) · [Shipped user guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/07-mcp-servers.md) · [Agents Window MCP](https://docs.x.ai/build/agents-window/mcp) |
+| Server registration | **Terminal UI:** CLI command `grok mcp add mosaic-beta -- /absolute/path/to/mosaic mcp` (defaults to `stdio` and `--scope user`, writing `$GROK_HOME/config.toml`, default `~/.grok/config.toml`; `--scope project` writes `.grok/config.toml`), or `[mcp_servers.mosaic-beta]` (`command`, `args`) directly in TOML. Inspect with `grok mcp list [--json]`, `grok inspect [--json]`, `grok mcp doctor [name] [--json]`, or `/mcps` in the TUI (`r` refreshes after config edits). Also imports `~/.claude.json`, `~/.cursor/mcp.json`, project `.cursor/mcp.json`, and project `.mcp.json` below `config.toml` priority (`config.toml` > Claude > Cursor > `.mcp.json`). **Agents Window:** `~/.cursor/mcp.json` (user) or `.cursor/mcp.json` (project, higher precedence) under `mcpServers.mosaic-beta` with `type: "stdio"`, `command`, and `args`, then restart; also Customize → MCPs and Extension API (`vscode.cursor.mcp.registerServer()`). | [Terminal UI MCP servers](https://docs.x.ai/build/features/mcp-servers) · [Shipped user guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/07-mcp-servers.md) · [Config reference](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md) · [Agents Window MCP](https://docs.x.ai/build/agents-window/mcp) · [Agents Window MCP help](https://docs.x.ai/build/agents-window/help/customization/mcp) |
+| Shows tool annotations? | **Unknown.** Neither the Terminal UI nor Agents Window MCP user docs state whether MCP `ToolAnnotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) are displayed in the UI or permission prompts. The [Origin MCP guide](https://docs.x.ai/build/agents-window/api/origin/mcp) documents a vendor `_meta["cursor/requiresConfirmation"]: true` flag for Grok Build confirmation prompts rather than standard `destructiveHint`. Separately, the [Agent SDK tools reference](https://docs.x.ai/build/agents-window/agent-sdk/reference/tools) and [MCP connections reference](https://docs.x.ai/build/agents-window/agent-sdk/reference/connections) document using MCP annotations for dry-run and transient-retry decisions in programmatic SDK apps, not UI display in the coding app or CLI. | Checked across all pages linked above (read December 6, 2026) |
+| Supports server notifications? | **Unknown.** The Terminal UI MCP docs, shipped user guide, and Agents Window protocol support table do not document handling of MCP server-to-client notifications (`notifications/tools/list_changed`, `notifications/resources/list_changed`, `notifications/message`, `notifications/progress`). The [config reference](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md) documents internal `features.mcp_liveness_watchers` and `features.mcp_push_server_status` flags for transport polling and pager status push, without documenting MCP protocol server notifications. Mosaic's review contract is pull-based (`review_inbox`) and does not rely on server notifications to wake a host. | Checked across all pages linked above (read December 6, 2026) |
+
+### Comparison with existing Mosaic hosts
+
+- **Terminal UI vs. Codex:** Closest structural match. Both store native user
+  MCP entries in TOML under `[mcp_servers.<name>]` (`~/.grok/config.toml` vs.
+  `~/.codex/config.toml`) and register `stdio` servers via a CLI command of the
+  same shape (`grok mcp add mosaic-beta -- /absolute/path/to/mosaic mcp` vs.
+  `codex mcp add mosaic-beta -- /absolute/path/to/mosaic mcp`). Like Codex, a
+  future Mosaic adapter should let `grok` own TOML serialization instead of
+  editing `config.toml` directly. Because the vendor docs read December 6, 2026
+  do **not** state whether `grok mcp add` overwrites or refuses an existing
+  same-name entry, check `grok mcp list --json` first and stop if `mosaic-beta`
+  already exists.
+- **Agents Window vs. Cursor:** Uses the same JSON config path
+  (`~/.cursor/mcp.json`, plus project `.cursor/mcp.json`) and the same
+  `mcpServers.mosaic-beta` `stdio` schema (`type`, `command`, `args`) that
+  Mosaic already previews for Cursor, with no CLI registration command.
+- **Cross-host compatibility overlap:** Unlike Codex, Claude Code, Cursor, or
+  Antigravity, the Grok Build Terminal UI also loads `~/.claude.json`,
+  `~/.cursor/mcp.json`, project `.cursor/mcp.json`, and project `.mcp.json`
+  below `config.toml` priority. An existing `mosaic-beta` entry configured for
+  Claude Code or Cursor may therefore appear in `grok inspect` automatically
+  unless disabled via `[compat.claude] mcps = false` or `[compat.cursor] mcps =
+  false`, while an entry in `config.toml` takes precedence over imported ones.
+
+### Unknowns remaining before qualification
+
+- Whether `grok mcp add` replaces or rejects an existing `mosaic-beta` entry.
+- Whether Grok Build shows MCP tool annotations in Terminal UI or Agents Window
+  permission prompts.
+- Whether Grok Build handles MCP server-to-client notifications.
+- Actual installed app/CLI discovery, `registry_list` call, approval UX,
+  auth/lifecycle behavior, and end-to-end review flow (all NOT RUN).
+
 The dated stage 12 account below is retained as historical evidence. Its
 statement that native checks await stage 15 describes that earlier stage.
 

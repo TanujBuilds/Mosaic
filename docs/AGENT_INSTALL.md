@@ -132,6 +132,11 @@ Only go on if it exits 1 and says `No MCP server named 'mosaic-beta' found.` (`h
 
 **Cursor and Antigravity.** These have no command here. Show the user the `entry` from the preview and ask them to add it in the app's MCP settings. Their signed-in journeys are not qualified yet (see the README).
 
+**Grok Build (docs-checked only; not qualified yet).** Mosaic does not have a `--host grok-build` preview ID yet; see [HOST_COMPATIBILITY.md](HOST_COMPATIBILITY.md#grok-build-xai). Keep the Step 5b STOP rule: show the exact change and wait for a plain yes before changing any settings, and never edit `~/.grok/config.toml` or `~/.cursor/mcp.json` directly.
+
+- *Terminal UI (`grok` CLI):* check `grok mcp list --json` first, because overwrite behavior for an existing name is unconfirmed and Grok Build also imports Claude Code and Cursor MCP configs. If `mosaic-beta` already exists, STOP and show the user. Only after a plain yes to the exact command, run `grok mcp add mosaic-beta -- "$HOME/.local/bin/mosaic" mcp` (then refresh in `/mcps` with `r` or open a new session).
+- *Agents Window (desktop app):* there is no CLI command here. Show the user the `stdio` JSON entry (`type: "stdio"`, `command`: `"$HOME/.local/bin/mosaic"`, `args`: `["mcp"]`) and ask them to add it in `~/.cursor/mcp.json` (same format as Cursor) and restart Grok Build.
+
 ## Step 6. Optional: workers and keys
 
 A worker is a model that does pieces of work in its own copy of the project. Mosaic works without one. Ask the user:
@@ -234,6 +239,7 @@ What this means:
 - Whether `mosaic doctor --providers` costs anything at any provider. It sends no inference. Billing for a model-list call depends on the provider.
 - Whether the archive's own `./install` runs fully without a terminal. Only its PATH prompt was read to degrade (`src/beta/install.mjs:121-123`).
 - Cursor and Antigravity end-to-end. See the README.
+- Grok Build end-to-end, including whether `grok mcp add` overwrites or refuses an existing entry. See [HOST_COMPATIBILITY.md](HOST_COMPATIBILITY.md#grok-build-xai).
 
 ## Manual install
 
