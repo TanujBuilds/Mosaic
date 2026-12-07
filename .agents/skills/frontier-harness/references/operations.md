@@ -164,7 +164,11 @@ failed evidence/counters for same-task correction. Never use blind Git rollback
 or repair unexplained target edits. If unavailable, preserve state and report blocker.
 
 `goal_finalize` emits a hashed receipt only after accepted work; partial
-finalization requires explicitly stopped/quiescent unfinished work. Deliver branch,
+finalization requires explicitly stopped/quiescent unfinished work. A split
+goal with an independent reviewer returns `awaiting_combined_review` until
+`review_reserve` and `review_submit` accept the combined commit (`subject`
+`goal-combined`); resume with the same idempotency key. A revise verdict
+leaves the integration branch unmoved. Deliver branch,
 checks/evidence, IDs, unresolved questions, remaining limits and gaps. Keep fixture
 and live receipts separate. See [compatibility](compatibility.md) before handling
 any existing overnight, research, queue or delegation record.

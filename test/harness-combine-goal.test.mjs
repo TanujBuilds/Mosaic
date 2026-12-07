@@ -407,6 +407,53 @@ test('a combined revise verdict blocks finalize and the same finalize key resume
   assert.equal(f.c.store.savedCommand('resume-final'), null);
 });
 
+test('a reject decision is refused for a combined review, so the branch stays put and the ticket stays open', async t => {
+  const f = await fixture(t);
+  const tasks = await acceptAll(f);
+  const start = await git(f.repo, 'rev-parse', `${tasks[0].integration.commit}^`);
+  const d = new Dispatcher({c: f.c, config: {}}),
+    input = {goalId: f.g.id, summary: 'Done', idempotencyKey: 'reject-final'};
+  assert.equal((await d.invoke('goal_finalize', input)).status, 'awaiting_combined_review');
+  const before = await git(
+    f.c.store.get('goal', f.g.id).integration.worktree,
+    'rev-list',
+    '--count',
+    `${start}..${await head(f)}`,
+  );
+  const item = (await f.c.reviewService.inbox({goalId: f.g.id})).items.find(
+      row => row.subject === 'goal-combined',
+    ),
+    reserved = await d.invoke('review_reserve', {
+      subject: 'goal-combined',
+      ...item.binding,
+      idempotencyKey: 'reject-reserve',
+    });
+  await assert.rejects(
+    d.invoke('review_submit', {
+      subject: 'goal-combined',
+      ticketId: reserved.ticketId,
+      ...item.binding,
+      verdict: {decision: 'reject', feedback: 'Do not land this combination', findings: []},
+      idempotencyKey: 'reject-submit',
+    }),
+    /Invalid decision/,
+  );
+  const goal = f.c.store.get('goal', f.g.id);
+  assert.equal(goal.combinedReview, undefined);
+  assert.equal(goal.combinedDelivery, undefined);
+  assert.equal(goal.status, 'active');
+  assert.equal(
+    await git(goal.integration.worktree, 'rev-list', '--count', `${start}..${await head(f)}`),
+    before,
+  );
+  assert.equal((await d.invoke('goal_finalize', input)).status, 'awaiting_combined_review');
+  const ticket = f.c.store.get('review_ticket', reserved.ticketId);
+  assert.equal(ticket.status, 'reserved');
+  const inbox = ownerInbox(f.c, {goalId: f.g.id}).items.find(row => row.kind === 'combined-review');
+  assert.equal(inbox.status, 'awaiting_review');
+  assert.equal(inbox.ticketId, reserved.ticketId);
+});
+
 test('combined review is disclosed in the owner inbox and stale tickets remain visible', async t => {
   const f = await fixture(t);
   await acceptAll(f);

@@ -90,7 +90,7 @@ const planned = (registry, change = plan => plan, extra = {}) =>
       ...plain,
       submissionId: 'split',
       ...pool(registry),
-      // Each piece is reviewed separately, so the budget covers one review per piece.
+      // Three piece reviews plus the combined review.
       limits: {hours: 2, maxTasks: 3, reviewAgentRuns: 4},
       plan: change({version: 1, pieces: pieces()}),
       ...extra,
