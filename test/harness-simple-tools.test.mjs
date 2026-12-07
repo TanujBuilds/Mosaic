@@ -448,3 +448,157 @@ test('delegate matches a worker by part of its model and lists workers on a miss
   assert.equal(miss.issues[0].code, 'unknown_worker');
   assert.match(miss.issues[0].message, /Configured: /);
 });
+
+// TASK-4: OpenRouter fallback. The pool has an openrouter.ai worker so the
+// proposal branch can fire; delegate must still never activate or change config.
+async function openrouterCoordinator(t) {
+  const {root, c} = await coordinator(t, {
+    beta: true,
+    configuredPolicies: {
+      providerPolicy: {
+        version: 1,
+        workers: delegateProviders().snapshot(delegatePool.map(({id, revision}) => ({id, revision}))),
+        plannerWorkerId: 'a',
+        defaultWorkerId: 'a',
+        maxConcurrentTasks: 2,
+        capacityGroups: delegatePool.map(({capacityGroup}) => ({id: capacityGroup, limit: 1})),
+      },
+      reviewPolicy: {version: 1, source: 'host', hostId: 'codex', fallback: 'wait'},
+      routingPolicy: {version: 1, rules: [], defaultWorkerId: 'a'},
+    },
+  });
+  return {root, c};
+}
+
+async function openrouterFixture(t) {
+  const {root, c} = await openrouterCoordinator(t);
+  const orProfile = {
+    ...profile('or', 'https://openrouter.ai/api/v1'),
+    id: 'openrouter',
+    displayName: 'OpenRouter',
+    model: 'some/existing-model',
+  };
+  c.configuredPolicies.providerPolicy.workers.push(orProfile);
+  const repo = await realpath(await mkdtemp(path.join(root, 'repo-')));
+  for (const file of ['src/api/index.mjs', 'test/export.test.mjs', 'checks/unit.mjs']) {
+    await mkdir(path.dirname(path.join(repo, file)), {recursive: true});
+    await writeFile(path.join(repo, file), 'export {};\n');
+  }
+  await writeFile(path.join(repo, 'package.json'), '{"private":true}\n');
+  const git = (...args) => execFileSync('git', args, {cwd: repo, encoding: 'utf8'}).trim();
+  git('init', '-q');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'base');
+  return {root, c, repo, d: new Dispatcher({c, config: {beta: true}})};
+}
+
+test('unknown name with openrouter configured proposes kimi model', async t => {
+  const {c, d, repo} = await openrouterFixture(t);
+  const result = await d.invoke('delegate', {
+    idempotencyKey: 'k-task4-1',
+    ...delegateInput(repo),
+    worker: 'kimi',
+  });
+  assert.equal(result.status, 'needs_worker_approval');
+  assert.equal(result.proposal.model, 'moonshotai/kimi-k3.1-pro');
+  assert.equal(result.proposal.sendsCodeToCloud, true);
+  assert.match(result.proposal.command, /^mosaic worker add openrouter/);
+  assert.equal(result.proposal.newWorkerId, 'openrouter-kimi');
+  // Proposal changes nothing: no goal created, config untouched.
+  assert.equal(c.store.all('goal').length, 0);
+  const serialized = JSON.stringify(result);
+  assert.ok(!/credentialRef|apiKey|sk-/.test(serialized), 'proposal must not carry key material');
+});
+
+test('unknown plain name without a known model asks for worker as vendor/model', async t => {
+  const {d, repo} = await openrouterFixture(t);
+  const result = await d.invoke('delegate', {
+    idempotencyKey: 'k-task4-2',
+    ...delegateInput(repo),
+    worker: 'glm',
+  });
+  assert.equal(result.status, 'needs_input');
+  assert.equal(result.issues[0].field, 'worker');
+  assert.match(result.issues[0].message, /Give the OpenRouter model id for glm as worker/);
+});
+
+test('host-supplied model id through worker is validated', async t => {
+  const {d, repo} = await openrouterFixture(t);
+  const bad = await d.invoke('delegate', {
+    idempotencyKey: 'k-task4-3a',
+    ...delegateInput(repo),
+    worker: 'bad id with spaces',
+  });
+  assert.equal(bad.status, 'needs_input');
+  assert.equal(bad.issues[0].field, 'worker');
+  const good = await d.invoke('delegate', {
+    idempotencyKey: 'k-task4-3b',
+    ...delegateInput(repo),
+    worker: 'z-ai/some-model',
+  });
+  assert.equal(good.status, 'needs_worker_approval');
+  assert.equal(good.proposal.model, 'z-ai/some-model');
+  assert.equal(good.proposal.newWorkerId, 'openrouter-some-model');
+  assert.equal(
+    good.proposal.command,
+    'mosaic worker add openrouter --id openrouter-some-model --model z-ai/some-model',
+  );
+});
+
+test('new worker id avoids collision with an existing id', async t => {
+  const {c, d, repo} = await openrouterFixture(t);
+  // First proposal for a model that doesn't match any existing worker
+  const result1 = await d.invoke('delegate', {
+    idempotencyKey: 'k-task4-4a',
+    ...delegateInput(repo),
+    worker: 'collision-test/model-a',
+  });
+  assert.equal(result1.status, 'needs_worker_approval');
+  assert.equal(result1.proposal.newWorkerId, 'openrouter-model-a');
+  // Simulate the owner approving and adding the worker
+  c.configuredPolicies.providerPolicy.workers.push({
+    id: 'openrouter-model-a',
+    displayName: 'Model A',
+    model: 'collision-test/model-a',
+    baseUrl: 'http://127.0.0.1:21/v1',
+  });
+  // Second proposal for a different model that would create the same base id
+  const result2 = await d.invoke('delegate', {
+    idempotencyKey: 'k-task4-4b',
+    ...delegateInput(repo),
+    worker: 'other/model-a',
+  });
+  assert.equal(result2.status, 'needs_worker_approval');
+  assert.equal(result2.proposal.newWorkerId, 'openrouter-model-a-2');
+});
+
+test('no openrouter worker configured gives plain needs_input, not a proposal', async t => {
+  const {d, repo} = await delegateFixture(t);
+  const result = await d.invoke('delegate', {
+    idempotencyKey: 'k-task4-5',
+    ...delegateInput(repo),
+    worker: 'kimi',
+  });
+  assert.equal(result.status, 'needs_input');
+  assert.equal(result.proposal, undefined);
+  assert.deepEqual(
+    result.issues.map(({code, field}) => [code, field]),
+    [['unknown_worker', 'worker']],
+  );
+});
+
+test('an ambiguous name asks the owner even when openrouter is configured', async t => {
+  const {c, d, repo} = await openrouterFixture(t);
+  const workers = c.configuredPolicies.providerPolicy.workers;
+  workers.push(
+    {...workers[0], id: 'twin-1', displayName: 'Twin'},
+    {...workers[0], id: 'twin-2', displayName: 'Twin'},
+  );
+  const result = await d.invoke('delegate', {
+    idempotencyKey: 'k-task4-amb',
+    ...delegateInput(repo),
+    worker: 'twin',
+  });
+  assert.equal(result.status, 'needs_input');
+  assert.equal(result.issues[0].code, 'ambiguous_worker');
+});

@@ -8,6 +8,8 @@ import {terminalTaskStatuses} from './store.mjs';
 import {prepareAssignment} from './assignment-intake.mjs';
 
 const KNOWN_MODELS = {kimi: 'moonshotai/kimi-k3.1-pro'};
+// A worker field may carry a model id ("vendor/model") instead of a name.
+const MODEL_ID_RE = /^[a-z0-9][\w.-]*\/[\w.:-]+$/i;
 
 // status/result answer with a plain miss for a goal that does not exist. The
 // store raises "Unknown goal"; the delivery-record readers raise "Saved goal…".
@@ -238,6 +240,60 @@ function workerIssue(hit, field, name, rows = []) {
       };
 }
 
+// Propose an OpenRouter worker when the delegate worker name does not resolve
+// to a configured pool worker but an OpenRouter worker is configured. Never
+// writes settings: the owner approves `mosaic worker add` at the terminal.
+// The host may pass a model id through the `worker` field ("vendor/model");
+// the model name part names the new worker.
+function openrouterProposal(rows, name) {
+  const raw = String(name ?? '').trim();
+  let supplied = null;
+  if (raw.includes('/')) {
+    if (!MODEL_ID_RE.test(raw))
+      return {
+        status: 'needs_input',
+        issues: [{code: 'invalid_worker', field: 'worker', message: `Invalid worker or model id "${raw}".`}],
+      };
+    supplied = raw;
+  }
+  const model = supplied ?? KNOWN_MODELS[raw.toLowerCase()];
+  if (!model)
+    return {
+      status: 'needs_input',
+      issues: [
+        {
+          code: 'missing_input',
+          field: 'worker',
+          message: `Give the OpenRouter model id for ${raw} as worker, like vendor/model`,
+        },
+      ],
+    };
+  const base =
+    'openrouter-' + (supplied ? supplied.split('/')[1] : raw).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const existing = new Set(rows.map(row => row.id));
+  let newWorkerId = base.slice(0, 40);
+  for (let n = 2; existing.has(newWorkerId); n++) newWorkerId = `${base.slice(0, 40)}-${n}`;
+  const command = `mosaic worker add openrouter --id ${newWorkerId} --model ${model}`;
+  const text =
+    `Proposed worker "${newWorkerId}" with model ${model} through OpenRouter. ` +
+    "This sends code to OpenRouter (cloud). Needs the owner's yes at the terminal preview. " +
+    'The key is entered at the hidden prompt, never in chat. ' +
+    'After saving, restart and call delegate again.';
+  return {
+    status: 'needs_worker_approval',
+    proposal: {
+      kind: 'add_worker',
+      via: 'openrouter',
+      existingWorkerId: openrouterInfo(rows).workerId,
+      newWorkerId,
+      model,
+      sendsCodeToCloud: true,
+      command,
+    },
+    text,
+  };
+}
+
 // Build a goal manifest draft from the delegate input. Returns either a
 // {manifest} result or a {status: 'needs_input', issues} result the tool can
 // pass straight through.
@@ -314,8 +370,12 @@ function buildManifest(input, resolved, key, rows, c) {
 async function delegateTool(c, input, key) {
   const rows = workerRows(c);
   const resolved = resolveWorker(rows, input.worker);
-  if (!resolved || resolved.ambiguous)
+  if (!resolved || resolved.ambiguous) {
+    // Only a name nothing matches falls back to OpenRouter; an ambiguous name asks.
+    if (!resolved && String(input.worker ?? '').trim() && openrouterInfo(rows).configured)
+      return openrouterProposal(rows, input.worker);
     return {status: 'needs_input', issues: [workerIssue(resolved, 'worker', input.worker, rows)]};
+  }
   const built = buildManifest(input, resolved, key, rows, c);
   if (built.status === 'needs_input') return built;
   // delegate never confirms literal paths, so literalPaths stays undefined.
