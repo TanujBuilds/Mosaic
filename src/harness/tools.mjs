@@ -337,17 +337,24 @@ export class Dispatcher {
       ['goalId', 'summary'],
       true,
       async (i, k) => {
-        const g = c.store.get('goal', i.goalId);
-        // A split goal lands its accepted pieces as one combined commit first (R34),
-        // under the same condition as the finalize gate. The key is per goal, so a
-        // retried finalize resumes the same combine.
-        if (
-          !i.partial &&
-          g.manifest.plan &&
-          !g.combined &&
-          c.store.tasksForGoal(g.id).filter(t => t.status === 'accepted' && t.integration?.commit).length >= 2
-        )
-          await this.worker.integration.combineGoal(g.id, `combine-${g.id}`);
+        let g = c.store.get('goal', i.goalId);
+        // A split goal lands its accepted pieces as one combined commit first (R34).
+        // The key names the piece set, so a retried finalize resumes the same combine
+        // and a recombine after a repair gets its own. With an independent reviewer
+        // the branch moves only after the combined review accepts.
+        const accepted = c.store
+          .tasksForGoal(g.id)
+          .filter(t => t.status === 'accepted' && t.integration?.commit);
+        if (!i.partial && g.manifest.plan && accepted.length >= 2) {
+          const pieces = digest(accepted.map(t => t.integration.commit)).slice(0, 16);
+          if (!g.combined) await this.worker.integration.combineGoal(g.id, `combine-${g.id}-${pieces}`);
+          g = c.store.get('goal', g.id);
+          if (g.combined && !g.combinedDelivery && c.reviewService.assertCombinedAccepted(g))
+            await this.worker.integration.deliverCombined(
+              g.id,
+              `deliver-${g.id}-${g.combined.commit.slice(0, 16)}`,
+            );
+        }
         return this.goals.finalize(i, k);
       },
     );

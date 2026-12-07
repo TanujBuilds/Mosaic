@@ -412,6 +412,10 @@ export function ownerInbox(c, {goalId = null, actor = null, itemId = null} = {})
             ticket.binding.goalVersion !== goal.version ||
             ticket.binding.reviewPolicyHash !== goal.manifest.reviewPolicyHash);
       const stale = ticket?.status === 'stale' || bindingStale;
+      const revise =
+        !stale &&
+        goal.combinedReview?.verdict?.decision === 'revise' &&
+        goal.combinedReview.ticketId === ticket?.id;
       return {
         id: 'combined-review-' + goal.id,
         kind: 'combined-review',
@@ -419,10 +423,12 @@ export function ownerInbox(c, {goalId = null, actor = null, itemId = null} = {})
         title: 'Review the combined change',
         detail: stale
           ? 'The saved combined review ticket is stale.'
-          : policy.source === 'host'
-            ? `Continue review in ${policy.hostId}.`
-            : 'Continue review with the approved API reviewer.',
-        action: 'pull',
+          : revise
+            ? 'The combined review asked for changes. Repair the implicated piece, then recombine.'
+            : policy.source === 'host'
+              ? `Continue review in ${policy.hostId}.`
+              : 'Continue review with the approved API reviewer.',
+        action: revise ? null : 'pull',
         binding: ticket?.binding ?? null,
         pieceKeys: goal.combined.pieceKeys ?? [],
         disclosure: ticket?.reservation?.disclosure ?? {
@@ -439,7 +445,7 @@ export function ownerInbox(c, {goalId = null, actor = null, itemId = null} = {})
         },
         ticketId: ticket?.status === 'reserved' && !bindingStale ? ticket.id : null,
         staleTicketId: stale ? ticket.id : null,
-        status: stale ? 'stale' : 'awaiting_review',
+        status: stale ? 'stale' : revise ? 'revise' : 'awaiting_review',
       };
     });
   if (itemId)

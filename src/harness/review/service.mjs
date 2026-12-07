@@ -14,6 +14,7 @@ import {
   assertReviewMode,
   assertBinding,
   bindingFields,
+  combinedReviewRequired,
   reviewerIdentity,
 } from './contracts.mjs';
 import {candidateEvidence, combinedGoalEvidence, reviewRubric, savedCandidateIdentity} from './evidence.mjs';
@@ -45,7 +46,9 @@ const combinedBindingFields = [
   'generation',
   'expiresAt',
 ];
-const combinedRequired = goal => !!goal.manifest.reviewPolicy && !!goal.manifest.plan;
+const combinedRequired = combinedReviewRequired;
+// A combined review is its own subject: two reviews at most, like a task.
+const COMBINED_REVIEW_LIMIT = 2;
 const assertCombinedInput = (input, expected) => {
   for (const field of combinedBindingFields)
     if (input[field] !== expected[field]) throw Error('Stale combined review binding: ' + field);
@@ -339,19 +342,29 @@ export class ReviewService {
         ...(evidenceView ? {evidenceView} : {}),
       },
       old = commandReplay(this.c, key, command);
-    if (old) return old.result;
+    const hostOnly = source => {
+      if (source === 'api') throw Error('API review evidence is reserved for the approved API reviewer');
+    };
+    if (old) {
+      hostOnly(old.result.reviewer?.source);
+      return old.result;
+    }
+    hostOnly(this.c.store.get('goal', goalId).manifest.reviewPolicy?.source);
     const context = await this.combinedContext(goalId, {evidenceView});
     assertCombinedInput(bindingInput, context.binding);
-    if (context.policy.source === 'api')
-      throw Error('API combined review is not yet available through this host reservation surface');
+    return this.#reserveCombinedContext(command, key, context);
+  }
+  // Shared by host reservation and API dispatch. The goal-level ticket never
+  // touches a piece's per-task review counter.
+  #reserveCombinedContext(command, key, context) {
+    const goalId = context.g.id,
+      subject = 'goal-combined';
     return this.c.store.command(key, command, () => {
       const current = this.c.store.get('goal', goalId),
-        ticket0 = this.c.store
+        tickets = this.c.store
           .all('review_ticket')
-          .find(
-            ticket =>
-              ticket.goalId === goalId && ticket.subject === 'goal-combined' && ticket.status === 'reserved',
-          );
+          .filter(ticket => ticket.goalId === goalId && ticket.subject === subject),
+        ticket0 = tickets.find(ticket => ticket.status === 'reserved');
       if (
         current.hash !== context.g.hash ||
         current.version !== context.g.version ||
@@ -360,15 +373,23 @@ export class ReviewService {
         throw Error('Combined review target changed before reservation');
       if (ticket0) {
         if (digest(ticket0.binding) === digest(context.binding)) return ticket0.reservation;
+        // Only a host ticket with a superseded binding can retire. An API
+        // reservation stays spent whatever the remote outcome.
+        if (ticket0.reviewer.source !== 'host')
+          throw Error('Review ticket already reserved; reconnect to the saved ticket');
         ticket0.status = 'stale';
         ticket0.reasonCode = 'binding_superseded';
         ticket0.staleAt = this.c.now();
         this.c.store.put('review_ticket', ticket0);
+        this.c.emit('review.stale', goalId, null, {ticketId: ticket0.id, reasonCode: ticket0.reasonCode});
       }
-      if (this.budget(current).remaining <= 0) throw Error('Original review budget exhausted');
+      if (tickets.length >= COMBINED_REVIEW_LIMIT)
+        throw Error('The combined review is limited to two reviews');
+      if (this.budget(current).remaining <= 0)
+        throw Error('Original review budget exhausted. A goal revision the owner approves can add a review.');
       const ticket = {
         id: randomUUID(),
-        subject: 'goal-combined',
+        subject,
         goalId,
         binding: context.binding,
         reviewer: reviewerIdentity(context.policy),
@@ -389,6 +410,13 @@ export class ReviewService {
         reviewer: ticket.reviewer,
         expiresAt: ticket.expiresAt,
       };
+      if (context.policy.source === 'host' && context.policy.hostId === 'codex') {
+        reservation.reviewInstructions =
+          'Review the combined diff as one change. The piece labels are context only.';
+        if (reservation.evidence.fileDelivery?.view === 'changed')
+          reservation.reviewInstructions +=
+            ' The files array contains changed files. The snapshot lists all checked file hashes. Use review_file with this ticket and an exact snapshot path for any omitted file you need.';
+      }
       ticket.reservation = reservation;
       this.c.store.put('review_ticket', ticket);
       this.c.emit('review.reserved', goalId, null, {
@@ -497,6 +525,7 @@ export class ReviewService {
             throw Error('Stale combined review binding');
         },
       });
+      activeTicket();
       assertCombinedInput(context.binding, ticket.binding);
       const file = context.candidate.evidence.files.find(item => item.path === path);
       if (!file) throw Error('File is absent from the checked combined review snapshot');
@@ -548,16 +577,23 @@ export class ReviewService {
   async submitCombined(input, key, ticket = this.c.store.get('review_ticket', input.ticketId)) {
     const {subject, ...rest} = input;
     if (subject !== 'goal-combined') throw Error('Combined review subject is required');
-    const command = {op: 'review.submit.combined', ...input};
-    const old = commandReplay(this.c, key, command);
-    if (old) return old.result;
+    if (ticket.reviewer.source === 'api')
+      throw Error('API review verdict requires its persisted provider response');
+    const goal = this.c.store.get('goal', ticket.goalId);
     const verdict =
       ticket.status === 'completed' && isDeepStrictEqual(rest.verdict, ticket.verdict)
         ? ticket.verdict
         : normalizeVerdict(rest.verdict, {
-            readPaths: this.c.store.get('goal', ticket.goalId).manifest.project.readPaths,
-            writePaths: this.c.store.get('goal', ticket.goalId).manifest.project.writePaths,
+            readPaths: goal.manifest.project.readPaths,
+            writePaths: goal.manifest.project.writePaths,
           });
+    return this.#recordCombinedVerdict(input, key, ticket, verdict);
+  }
+  async #recordCombinedVerdict(input, key, ticket, verdict) {
+    const {subject, ...rest} = input;
+    const command = {op: 'review.submit.combined', ...input};
+    const old = commandReplay(this.c, key, command);
+    if (old) return old.result;
     const verdictHash = digest(verdict);
     assertCombinedInput(rest, ticket.binding);
     if (ticket.status === 'completed') {
@@ -803,6 +839,7 @@ export class ReviewService {
     return accept;
   }
   async runApi(input, key) {
+    if (input.subject === 'goal-combined') return this.#runApiGuarded(input, key);
     const {signal, ...data} = input;
     identifier(key, 'idempotencyKey');
     if (!this.#runs.has(key) && this.#runs.size >= serviceCapacity(this.c))
@@ -846,6 +883,283 @@ export class ReviewService {
     } finally {
       this.#runs.delete(key);
     }
+  }
+  // The goal-level API review shares the task path's request, capacity and
+  // no-retry rules. Its request row is owned by the goal ID.
+  async #runApiGuarded(input, key) {
+    const {signal, ...data} = input;
+    identifier(key, 'idempotencyKey');
+    if (!this.#runs.has(key) && this.#runs.size >= serviceCapacity(this.c))
+      return {waiting: true, reasonCode: 'review_runner_capacity'};
+    if (this.#runs.has(key)) {
+      const running = this.#runs.get(key);
+      if (running.hash !== digest(data)) throw Error('Idempotency key conflict');
+      return running.promise;
+    }
+    const promise = this.#runApiCombined(data, key, signal);
+    this.#runs.set(key, {hash: digest(data), promise});
+    try {
+      return await promise;
+    } catch (error) {
+      const request = this.c.store.request(data.goalId, `api-review-${digest(key)}`);
+      if (request)
+        this.c.store.tx(() => {
+          const goal = this.c.store.get('goal', data.goalId),
+            reasonCode =
+              request.status === 'reserved'
+                ? 'request_uncertain'
+                : request.status === 'failed'
+                  ? 'request_failed'
+                  : 'response_rejected';
+          goal.combinedReviewWait = {
+            source: 'api',
+            ticketId: request.ticketId,
+            requestId: request.id,
+            requestOutcome: request.requestOutcome,
+            reasonCode,
+            recovery: 'operator',
+            reason:
+              'API combined review needs operator attention; saved requests remain spent and no fallback is dispatched',
+          };
+          this.c.store.put('goal', goal);
+          this.c.emit('review.waiting', goal.id, null, goal.combinedReviewWait);
+        });
+      throw error;
+    } finally {
+      this.#runs.delete(key);
+    }
+  }
+  async #submitApiCombinedResponse(input, key, request) {
+    const c = this.c,
+      ticket = c.store.get('review_ticket', request.ticketId),
+      g = c.store.get('goal', input.goalId);
+    if (
+      request.status !== 'completed' ||
+      request.requestOutcome !== 'completed' ||
+      request.runKey !== key ||
+      request.inputHash !== digest(input) ||
+      request.task_id !== g.id ||
+      request.kind !== 'apiReview' ||
+      request.id !== ticket.requestId ||
+      ticket.goalId !== g.id ||
+      ticket.subject !== 'goal-combined' ||
+      ticket.reviewer.source !== 'api'
+    )
+      throw apiError(
+        'response_mismatch',
+        'Saved API review request/ticket binding changed; original request remains spent',
+      );
+    assertCombinedInput(input, ticket.binding);
+    let verdict;
+    try {
+      if (typeof request.result?.content !== 'string') throw Error('Missing response');
+      verdict = normalizeVerdict(JSON.parse(request.result.content), {
+        readPaths: g.manifest.project.readPaths,
+        writePaths: g.manifest.project.writePaths,
+      });
+    } catch {
+      throw apiError(
+        'invalid_response',
+        'Invalid API review JSON or verdict; completed request remains spent',
+      );
+    }
+    const submission = {...input, ticketId: ticket.id},
+      submitKey = `api-submit-${digest(key)}`;
+    if (ticket.status !== 'completed') {
+      const policy = normalizeReviewPolicy(g.manifest.reviewPolicy);
+      assertReviewMode(g.manifest.mode, policy);
+      const binding = {
+        version: 1,
+        providerId: policy?.reviewer?.id,
+        revision: policy?.reviewer?.revision,
+        profileHash: policy?.reviewer ? digest(policy.reviewer) : undefined,
+        policyHash: input.reviewPolicyHash,
+      };
+      if (
+        policy?.source !== 'api' ||
+        g.hash !== digest(g.manifest) ||
+        g.hash !== input.goalHash ||
+        g.version !== input.goalVersion ||
+        digest(policy) !== input.reviewPolicyHash ||
+        g.manifest.reviewPolicyHash !== input.reviewPolicyHash
+      )
+        throw apiError('response_rejected', 'Saved API review has stale combined or approval bindings');
+      if (
+        digest(binding) !== digest(request.reviewerBinding) ||
+        ticket.reviewer.providerId !== binding.providerId ||
+        ticket.reviewer.revision !== binding.revision ||
+        ticket.reviewer.profileHash !== binding.profileHash
+      )
+        throw apiError('response_mismatch', 'Saved API review has stale reviewer bindings');
+    }
+    return this.#recordCombinedVerdict(submission, submitKey, ticket, verdict);
+  }
+  async #runApiCombined(input, key, signal) {
+    keys(input, ['subject', ...combinedBindingFields], 'API combined review');
+    const c = this.c,
+      goalId = input.goalId,
+      requestKey = `api-review-${digest(key)}`,
+      old = c.store.request(goalId, requestKey);
+    if (old && old.inputHash !== digest(input)) throw Error('API review idempotency key conflict');
+    if (old?.status === 'completed') return this.#submitApiCombinedResponse(input, key, old);
+    if (old) throw Error('Interrupted or failed API review remains spent; no blind retry');
+    if (signal?.aborted) throw Error('API review cancelled before dispatch');
+    const {subject, ...bindingInput} = input,
+      context = await this.combinedContext(goalId);
+    assertCombinedInput(bindingInput, context.binding);
+    if (context.policy.source !== 'api')
+      throw Error('Approved review source is host; API fallback is prohibited');
+    const profile = context.policy.reviewer,
+      binding = {
+        version: 1,
+        providerId: profile.id,
+        revision: profile.revision,
+        profileHash: digest(profile),
+        policyHash: context.g.manifest.reviewPolicyHash,
+      };
+    if (
+      !this.providers ||
+      digest(this.providers.get(profile.id, profile.revision)) !== digest(profile) ||
+      typeof this.providers.createReviewer !== 'function'
+    )
+      throw Error('Configured reviewer identity unavailable');
+    c.verifyGoalBinding(context.g);
+    const client = this.providers.createReviewer(binding);
+    if (
+      c.store.db
+        .prepare("SELECT 1 FROM requests WHERE task_id=? AND kind='apiReview' AND status='reserved'")
+        .get(goalId)
+    )
+      throw Error('An API review has uncertain ownership; no fallback dispatch');
+    const capacityWait = inferenceWait(c, context.g, binding);
+    if (capacityWait) return {waiting: true, ...capacityWait};
+    let reservation;
+    const request = c.store.tx(() => {
+      const capacityResource = assertInferenceCapacity(c, context.g, binding);
+      reservation = this.#reserveCombinedContext(
+        {op: 'review.reserve.combined', subject, goalId, ...bindingInput, delivery: 'api'},
+        `api-ticket-${digest(key)}`,
+        context,
+      );
+      const ticket = c.store.get('review_ticket', reservation.ticketId),
+        row = {
+          id: ticket.requestId,
+          key: requestKey,
+          kind: 'apiReview',
+          status: 'reserved',
+          inputHash: digest(input),
+          ticketId: ticket.id,
+          reservedAt: c.now(),
+          capacityResource,
+        },
+        data = {
+          runKey: key,
+          inputHash: row.inputHash,
+          ticketId: row.ticketId,
+          reviewerBinding: binding,
+          reservedAt: row.reservedAt,
+          capacityResource,
+          requestOutcome: 'unknown',
+        };
+      c.store.db
+        .prepare('INSERT INTO requests VALUES(?,?,?,?,?,?)')
+        .run(row.id, goalId, row.key, row.kind, row.status, JSON.stringify(data));
+      return {...row, ...data};
+    });
+    c.emit('model.request.started', goalId, null, {
+      requestId: request.id,
+      kind: 'apiReview',
+      role: 'reviewer',
+      providerBinding: binding,
+    });
+    const timeout = AbortSignal.timeout(Math.max(1, Math.min(300000, input.expiresAt - c.now()))),
+      combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const save = (status, extra) =>
+      c.store.tx(() => {
+        const saved = c.store.request(goalId, requestKey);
+        c.store.db.prepare('UPDATE requests SET status=?,data=? WHERE id=?').run(
+          status,
+          JSON.stringify({
+            runKey: key,
+            inputHash: request.inputHash,
+            ticketId: request.ticketId,
+            reviewerBinding: binding,
+            reservedAt: request.reservedAt,
+            capacityResource: request.capacityResource,
+            ...extra,
+          }),
+          saved.id,
+        );
+      });
+    let result;
+    try {
+      if (combined.aborted) {
+        const error = /** @type {any} */ (Error('Cancelled before dispatch'));
+        error.requestOutcome = 'not_dispatched';
+        throw error;
+      }
+      result = await client.review({
+        evidence: reservation.evidence,
+        signal: combined,
+        maxOutputTokens: profile.maxOutputTokens,
+        beforeDispatch: () => {
+          const g = c.store.get('goal', goalId),
+            policy = normalizeReviewPolicy(g.manifest.reviewPolicy);
+          c.verifyGoalBinding(g);
+          const saved = c.store.request(goalId, requestKey),
+            ticket = c.store.get('review_ticket', reservation.ticketId);
+          if (
+            g.hash !== input.goalHash ||
+            g.version !== input.goalVersion ||
+            digest(policy) !== input.reviewPolicyHash ||
+            digest(g.combined) !== digest(context.g.combined) ||
+            c.now() >= ticket.expiresAt ||
+            ticket.status !== 'reserved' ||
+            saved?.status !== 'reserved' ||
+            saved.id !== ticket.requestId ||
+            digest(saved.reviewerBinding) !== digest(binding) ||
+            digest((c.providerRegistry ?? this.providers).get(profile.id, profile.revision)) !==
+              digest(profile)
+          )
+            throw Error('Review authority changed');
+          assertCombinedInput(bindingInput, ticket.binding);
+        },
+      });
+      c.store.tx(() => {
+        save('completed', {requestOutcome: 'completed', savedAt: c.now(), result});
+        const savedTicket = c.store.get('review_ticket', reservation.ticketId);
+        savedTicket.reviewer = {
+          ...savedTicket.reviewer,
+          reportedModel: result.reportedModel ?? null,
+          provenance: result.reportedModel ? 'reported' : 'unknown',
+          usage: result.usage ?? null,
+        };
+        c.store.put('review_ticket', savedTicket);
+      });
+    } catch (error) {
+      const outcome = ['not_dispatched', 'completed'].includes(error.requestOutcome)
+        ? error.requestOutcome
+        : 'unknown';
+      save(outcome === 'unknown' ? 'reserved' : 'failed', {
+        requestOutcome: outcome,
+        error: 'API review failed; explicit operator recovery required',
+      });
+      throw Error(
+        outcome === 'unknown'
+          ? 'API review outcome uncertain and may be billed; request remains spent, no retry'
+          : 'API review failed; reservation remains spent, no fallback',
+      );
+    }
+    c.emit('model.request.completed', goalId, null, {
+      requestId: request.id,
+      kind: 'apiReview',
+      role: 'reviewer',
+      providerBinding: binding,
+      requestedModel: result.requestedModel,
+      reportedModel: result.reportedModel ?? null,
+      usage: result.usage ?? null,
+    });
+    return this.#submitApiCombinedResponse(input, key, c.store.request(goalId, requestKey));
   }
   async #submitApiResponse(input, key, request) {
     const c = this.c,

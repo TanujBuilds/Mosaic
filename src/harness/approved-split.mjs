@@ -122,13 +122,14 @@ export function planIssues(raw, goal) {
   // Every piece is reviewed separately and a complete split gets a final
   // goal-level review. Reserve both charges before activating workers.
   const reviews = goal.limits?.reviewAgentRuns;
+  // The combined review needs a reviewer policy; an operator-only mode has none.
   const hasIndependentReviewer = !!goal.reviewPolicy || goal.mode?.review === 'operator';
-  const requiredReviews = hasIndependentReviewer ? pieces.length + 1 : 0;
+  const requiredReviews = pieces.length + (goal.reviewPolicy ? 1 : 0);
   if (hasIndependentReviewer && Number.isInteger(reviews) && reviews < requiredReviews)
     add(
       'review_budget',
       'limits.reviewAgentRuns',
-      `This split requires ${requiredReviews} review(s) (${pieces.length} piece reviews plus the combined review), but the plan allows ${reviews}. Set reviewAgentRuns to at least ${requiredReviews} or use fewer pieces.`,
+      `This split requires ${requiredReviews} review(s) (${pieces.length} piece reviews${goal.reviewPolicy ? ' plus the combined review' : ''}), but the plan allows ${reviews}. Set reviewAgentRuns to at least ${requiredReviews} or use fewer pieces.`,
     );
 
   const approved = {readPaths: strings(goal.project.readPaths), writePaths: strings(goal.project.writePaths)};

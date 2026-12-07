@@ -7,6 +7,7 @@ import {assertOvernightPreflight} from './overnight-preflight.mjs';
 import {randomUUID} from 'node:crypto';
 import {normalizeTask, digest, text} from './contracts.mjs';
 import {taskRoutingManifest} from './routing/runtime.mjs';
+import {combinedReviewRequired} from './review/contracts.mjs';
 
 function quiescent(c, goalId, {finalizingPartial = false} = {}) {
   const goal = c.store.get('goal', goalId);
@@ -387,8 +388,7 @@ export class Goals {
       previewTasks = this.c.store.tasksForGoal(preview.id),
       requiresCombinedReview =
         !input.partial &&
-        preview.manifest.plan?.pieces?.length >= 2 &&
-        !!preview.manifest.reviewPolicy &&
+        combinedReviewRequired(preview) &&
         !!preview.combined &&
         preview.manifest.project.checks.every(check =>
           preview.combined.checks?.some(receipt => receipt.id === check.id && receipt.passed),
@@ -433,6 +433,8 @@ export class Goals {
     return this.c.store.command(key, {op: 'goal.finalize', ...input}, () => {
       const g = this.c.store.get('goal', input.goalId);
       text(input.summary, 'summary', 12000);
+      if (requiresCombinedReview && !g.combinedDelivery)
+        throw Error('Deliver the accepted combined commit before finalizing');
       if (g.status === 'draft' || ['completed', 'partial'].includes(g.status))
         throw Error('Goal is not ready for finalization');
       const tasks = this.c.store.tasksForGoal(g.id);

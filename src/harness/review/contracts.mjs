@@ -16,6 +16,10 @@ export const bindingFields = Object.freeze([
   'generation',
   'expiresAt',
 ]);
+// A split goal of two or more pieces gets one goal-level review of the combined
+// commit, but only where an independent reviewer policy is approved.
+export const combinedReviewRequired = goal =>
+  !!goal.manifest.reviewPolicy && (goal.manifest.plan?.pieces?.length ?? 0) >= 2;
 export function normalizeReviewPolicy(raw) {
   if (raw === undefined) return undefined;
   keys(raw, ['version', 'source', 'hostId', 'reviewer', 'fallback'], 'review policy');

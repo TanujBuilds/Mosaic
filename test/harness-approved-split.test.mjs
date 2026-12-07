@@ -591,7 +591,7 @@ test('an absent width is never added, and a set width changes the approval hash'
   const registry = providers();
   const bare = normalizeGoal(planned(registry), new Registry(), registry);
   assert.equal(Object.hasOwn(bare.plan, 'width'), false);
-  // Pinned from main before R34 (checked on both): a plan without width keeps its hash.
+  // Pinned for this fixture's limits: a plan without width keeps its hash.
   const before = digest(bare);
   assert.equal(before, 'b10970ddc5bc190e3652054723c205368deb1334d11a068326a4a4dba4092288');
   const wide = normalizeGoal(

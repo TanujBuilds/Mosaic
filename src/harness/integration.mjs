@@ -16,6 +16,7 @@ import {
 import {effectiveIntegrationChecks, infrastructureCheckFailure, isOvernightV2} from './overnight.mjs';
 import {repairIntegration, assertPendingRepair} from './integration-repair.mjs';
 import {NativeCandidates} from './native-candidates.mjs';
+import {combinedReviewRequired} from './review/contracts.mjs';
 import {Journal} from '../project/journal.mjs';
 import {Workspace, inspectRepository} from '../project/workspace.mjs';
 import {approvedChecks, executionFields} from './execution.mjs';
@@ -1451,7 +1452,14 @@ export class Integration {
             };
             this.c.store.put('task', current);
             const goal = this.c.store.get('goal', g.id);
-            if (goal.combined?.taskIds?.includes(t.id)) {
+            // A new landing makes an undelivered combined commit stale: it is
+            // combined and reviewed again from the new piece set.
+            if (goal.combined && !goal.combinedDelivery) {
+              goal.combined = null;
+              delete goal.combinedReview;
+              delete goal.combinedFinalizeWait;
+              delete goal.combinedReviewWait;
+            } else if (goal.combined?.taskIds?.includes(t.id)) {
               goal.combined = null;
               delete goal.combinedReview;
             }
@@ -1475,6 +1483,8 @@ export class Integration {
   // integration branch. The intent is journaled before the branch moves and the
   // move is a compare-and-swap, so a replay after a crash finishes the same
   // commit id. An already-combined goal returns its saved record.
+  // With an independent reviewer (R34) the commit and its check proof are saved
+  // but the branch stays put: deliverCombined moves it once the review accepts.
   async combineGoal(goalId, key) {
     return this.effect(key, {op: 'integration.combine', goalId}, async () => {
       const saved = this.c.store.get('goal', goalId).combined;
@@ -1487,6 +1497,7 @@ export class Integration {
         new Set(commits).size !== commits.length
       )
         throw Error('Every piece must be accepted before combining');
+      const deliver = !combinedReviewRequired(this.c.store.get('goal', goalId));
       // Recovery inside lockedGoal records a branch move that already happened.
       const target = await this.lockedGoal(goalId, {refuseLegacy: true, wait: true});
       try {
@@ -1521,27 +1532,9 @@ export class Integration {
           intent = {key, goalId, stageId, from: tip, ...inputs, commit: await commitTree(root, inputs)};
           await journal.append('integration.combine.intent', intent);
         }
-        if (!applied) {
-          // Rebuild from the journaled inputs: the same inputs must give the same id.
-          const {tree, parent, message, name, email, date} = intent;
-          if ((await commitTree(root, {tree, parent, message, name, email, date})) !== intent.commit)
-            throw Error('Combined commit is not reproducible; inspect the integration branch');
-          if (tip === intent.from)
-            await git(root, 'update-ref', `refs/heads/${branch}`, intent.commit, intent.from);
-          if ((await git(root, 'rev-parse', 'HEAD^{tree}')) !== intent.tree)
-            throw Error('Integration worktree no longer matches the combined tree');
-          await checkedDelivery(workspace, intent.commit);
-          await workspace.assertSnapshot();
-          applied = {
-            stageId,
-            commit: intent.commit,
-            snapshot: await workspace.snapshot(),
-            combinedGoalId: goalId,
-          };
-          await journal.append('stage.accepted', applied);
-        }
+        if (!applied && deliver) applied = await this.moveCombined(target, intent);
         intent ??= journal.events.findLast(
-          e => e.type === 'integration.combine.intent' && e.data.commit === applied.commit,
+          e => e.type === 'integration.combine.intent' && e.data.commit === applied?.commit,
         )?.data;
         if (!intent) throw Error('Combined commit has no recorded intent');
         const proof = combineChecksEvent(journal, goalId, intent.tree);
@@ -1589,10 +1582,77 @@ export class Integration {
               checkProofHash: digest(proof),
               at: this.c.now(),
             };
+            if (applied) goal.combinedDelivery = {commit: intent.commit, at: this.c.now()};
             this.c.store.put('goal', goal);
             this.c.emit('goal.combined', goalId, null, goal.combined);
           }
           return goal.combined;
+        });
+      } finally {
+        await target.release();
+      }
+    });
+  }
+  // Move the integration branch to the journaled combined commit. Callers hold
+  // the locked goal. The move is a compare-and-swap from the journaled tip.
+  async moveCombined(target, intent) {
+    const {journal, workspace} = target,
+      root = workspace.root,
+      branch = workspace.branch,
+      tip = await git(root, 'rev-parse', '--verify', `refs/heads/${branch}`);
+    const {tree, parent, message, name, email, date} = intent;
+    if (tip !== intent.from && tip !== intent.commit)
+      throw Error('The integration branch moved after the combined commit was prepared; inspect it');
+    // Rebuild from the journaled inputs: the same inputs must give the same id.
+    if ((await commitTree(root, {tree, parent, message, name, email, date})) !== intent.commit)
+      throw Error('Combined commit is not reproducible; inspect the integration branch');
+    if (tip === intent.from)
+      await git(root, 'update-ref', `refs/heads/${branch}`, intent.commit, intent.from);
+    if ((await git(root, 'rev-parse', 'HEAD^{tree}')) !== intent.tree)
+      throw Error('Integration worktree no longer matches the combined tree');
+    await checkedDelivery(workspace, intent.commit);
+    await workspace.assertSnapshot();
+    const applied = {
+      stageId: intent.stageId,
+      commit: intent.commit,
+      snapshot: await workspace.snapshot(),
+      combinedGoalId: intent.goalId,
+    };
+    await journal.append('stage.accepted', applied);
+    return applied;
+  }
+  // Move the branch to a combined commit whose independent review accepted it.
+  // A replay returns the saved delivery without touching Git again.
+  async deliverCombined(goalId, key) {
+    return this.effect(key, {op: 'integration.deliver_combined', goalId}, async () => {
+      const goal = this.c.store.get('goal', goalId);
+      if (goal.combinedDelivery) return goal.combinedDelivery;
+      if (!goal.combined) throw Error('Goal has not been combined');
+      if (combinedReviewRequired(goal) && !this.c.reviewService.assertCombinedAccepted(goal))
+        throw Error('The combined commit has no current accepted review');
+      await this.assertCombinedReviewTarget(goalId);
+      const target = await this.lockedGoal(goalId, {refuseLegacy: true, wait: true});
+      try {
+        const stageId = combineStage(goalId);
+        let applied = target.journal.events.find(
+          e =>
+            e.type === 'stage.accepted' &&
+            e.data.stageId === stageId &&
+            e.data.commit === goal.combined.commit,
+        )?.data;
+        if (!applied) {
+          const intent = target.journal.events.findLast(
+            e => e.type === 'integration.combine.intent' && e.data.commit === goal.combined.commit,
+          )?.data;
+          if (!intent) throw Error('Combined commit has no recorded intent');
+          applied = await this.moveCombined(target, intent);
+        }
+        return this.c.store.tx(() => {
+          const current = this.c.store.get('goal', goalId);
+          current.combinedDelivery ??= {commit: applied.commit, at: this.c.now()};
+          this.c.store.put('goal', current);
+          this.c.emit('goal.combined_delivered', goalId, null, current.combinedDelivery);
+          return current.combinedDelivery;
         });
       } finally {
         await target.release();
