@@ -114,7 +114,7 @@ function jobRow(task, events, requests, timing, outcome) {
     landed: typeof commit === 'string',
     commit,
     elapsedMs,
-    elapsedReason: elapsedMs === null ? (timing?.reason ?? 'start_not_recorded') : null,
+    elapsedReason: elapsedMs === null ? (timing?.reason ?? 'timing_not_recorded') : null,
     implementedBy: nativeImplementation ? 'coding_app' : task.spec?.actor ? 'worker' : null,
     workerId: outcome?.worker?.providerId ?? null,
     takenOver: takeover
@@ -233,7 +233,13 @@ const tokenText = u =>
 function reviewerHostText(u) {
   if (u.reason === 'no_review_yet') return 'no review yet';
   if (u.reason === 'not_reported_by_the_coding_app') return 'not reported by the coding app';
-  if (u.source === 'api') return tokenText(u);
+  if (u.source === 'api')
+    return (
+      tokenText(u) +
+      (u.hostReviews
+        ? `; ${u.hostReviews} coding-app review${u.hostReviews === 1 ? '' : 's'} not metered`
+        : '')
+    );
   return 'unknown';
 }
 

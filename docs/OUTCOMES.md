@@ -80,7 +80,7 @@ estimates a saving or invents missing meters.
 | Field | Source | When it stays null |
 | --- | --- | --- |
 | Worker tokens (`usage.worker`) | Completed `model` request rows with reported usage | No completed worker requests, or the provider omitted usage |
-| Reviewer/host tokens (`usage.reviewerHost`, also `usage.apiReview`) | Completed `apiReview` request usage when the provider reported it | Host/coding-app review (`not_reported_by_the_coding_app`); API review with no usage (`usage_not_recorded`); no review yet (`no_review_yet`) |
+| Reviewer/host tokens (`usage.reviewerHost`, also `usage.apiReview`) | Completed `apiReview` request usage when the provider reported it; coding-app reviews in the same job are counted in `hostReviews` and shown as not metered | Host/coding-app review (`not_reported_by_the_coding_app`); API review with no usage (`usage_not_recorded`); no review yet (`no_review_yet`) |
 | Coding-app tokens (`usage.codingApp`) | Never metered; the card counts implementations and host reviews instead | Always null (`not_reported_by_the_coding_app`) |
 | Plain-app estimate (`usage.plainAppEstimate`) | Not measured here | Always null (`not_measured`; needs the R22 benchmark) |
 | First try (`firstTry.checksPassed`, `reviewAccepted`, `clean`) | Event order: first `task.result` / `task.native_finished` vs `checks.failed`, and the first review decision | No finished candidate or no review yet |

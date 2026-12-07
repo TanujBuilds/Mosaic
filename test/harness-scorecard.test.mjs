@@ -122,7 +122,11 @@ test('a check failure before the first result is not a first-try pass', () => {
   assert.deepEqual(card.totals.reviewAcceptedFirstTry, {yes: 2, of: 2});
   assert.equal(card.totals.workerInputTokens, null, 'no worker usage was recorded');
   assert.equal(card.totals.apiReviewInputTokens, 7);
-  assert.match(renderScorecard(card), /Reviewer\/host: 10 tokens \(7 in, 3 out\)/);
+  assert.match(
+    renderScorecard(card),
+    /Reviewer\/host: 10 tokens \(7 in, 3 out\) over 1 request; 1 coding-app review not metered/,
+  );
+  assert.equal(b.usage.reviewerHost.hostReviews, 1);
 });
 
 test('reviewer/host tokens stay null with a reason when the API reviewer omitted usage', () => {
