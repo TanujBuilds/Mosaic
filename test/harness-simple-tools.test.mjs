@@ -793,6 +793,47 @@ test('result reports a finished candidate in a few plain lines and does not merg
   assert.match(status.text, /Not merged\./);
 });
 
+test('status and result name a blocked job as blocked with its reason, not working', async t => {
+  const {c, d, repo} = await delegateFixture(t);
+  const draft = await d.invoke('delegate', {idempotencyKey: 'k-blocked', ...delegateInput(repo)});
+  const goal = c.store.get('goal', draft.goalId);
+  c.store.put('goal', {...goal, status: 'active'});
+  const reason = 'No progress: the same candidate and protected-check failures repeated (tests).';
+  c.store.put('task', {
+    id: 'task-blocked',
+    goalId: goal.id,
+    sequence: 4,
+    status: 'blocked',
+    reason,
+    spec: {kind: 'coding', actor: 'deepseek', objective: 'Add the export endpoint'},
+  });
+  const before = tableCounts(c);
+  const status = await d.invoke('status', {goalId: goal.id});
+  const result = await d.invoke('result', {goalId: goal.id});
+  const list = await d.invoke('status', {});
+  assert.deepEqual(tableCounts(c), before);
+  assert.equal(status.items[0].state, 'blocked');
+  assert.equal(status.items[0].signal, 'needs_you');
+  assert.ok(status.text.includes('Blocked: ' + reason), status.text);
+  assert.doesNotMatch(status.text, /Still working|Work in progress/);
+  assert.equal(result.state, 'blocked');
+  assert.equal(result.signal, 'needs_you');
+  assert.equal(result.text.split('\n')[0], 'Blocked: ' + reason);
+  assert.match(list.text, /^No running jobs\. 1 needs you\./);
+
+  // A blocked task beside one still moving leaves the job working.
+  c.store.put('task', {
+    id: 'task-moving',
+    goalId: goal.id,
+    sequence: 5,
+    status: 'running',
+    spec: {kind: 'coding', actor: 'deepseek', objective: 'Add the import endpoint'},
+  });
+  const moving = await d.invoke('status', {goalId: goal.id});
+  assert.equal(moving.items[0].state, 'running');
+  assert.equal(moving.items[0].signal, 'working');
+});
+
 test('goal_activate returns while the worker task stays queued', async t => {
   const {c, d, repo} = await delegateFixture(t);
   const draft = await d.invoke('delegate', {idempotencyKey: 'k-bg', ...delegateInput(repo)});

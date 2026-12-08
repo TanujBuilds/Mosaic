@@ -23,6 +23,7 @@ const STATE_TEXT = {
   draft: 'Draft, waiting for approval.',
   running: 'Work in progress.',
   waiting_on_you: 'Waiting for your answer.',
+  blocked: 'Blocked; it needs you to look.',
   done: 'Finished.',
   partial: 'Ended with some tasks unfinished.',
   paused: 'Paused; it can resume.',
@@ -44,9 +45,32 @@ function stateWord(goal, tasks, questions) {
   if (status === 'completed') return 'done';
   if (status === 'partial' || status === 'stopped') return status;
   if (questions.length > 0) return 'waiting_on_you';
+  if (status === 'active' && stuck(tasks)) return 'blocked';
   if (status === 'active') return 'running';
   if (status === 'paused') return 'paused';
   return status;
+}
+
+// Stuck means nothing can move without the owner: at least one task is
+// blocked and every other task has finished or waits to be merged. A blocked
+// task keeps its goal active, so without this the job would read as working.
+function stuck(tasks) {
+  return (
+    tasks.some(task => task.status === 'blocked') &&
+    tasks.every(
+      task =>
+        task.status === 'blocked' ||
+        task.status === 'ready_to_integrate' ||
+        terminalTaskStatuses.includes(task.status),
+    )
+  );
+}
+
+// The saved reason the first blocked task gave, as one short line.
+function blockedText(tasks) {
+  const reason = tasks.find(task => task.status === 'blocked')?.reason;
+  const line = typeof reason === 'string' ? oneLine(reason, 200) : '';
+  return line ? `Blocked: ${line}` : STATE_TEXT.blocked;
 }
 
 // The single highest-priority thing the owner should do next, or null. Order:
@@ -76,7 +100,7 @@ function signalFor(state, needs, tasks) {
   if (needs === 'approve' || needs === 'answer' || needs === 'start_piece') return 'needs_you';
   if (state === 'partial' || state === 'stopped' || state === 'failed' || state === 'paused') return state;
   if (state === 'done' || settled(tasks)) return 'done';
-  if (state === 'waiting_on_you') return 'needs_you';
+  if (state === 'waiting_on_you' || state === 'blocked') return 'needs_you';
   if (state === 'running') return 'working';
   return state;
 }
@@ -93,6 +117,7 @@ function statusSentence(state, tasks) {
   if (settled(tasks) && tasks.some(task => task.status === 'ready_to_integrate')) return 'Done. Not merged.';
   if (state === 'done' || settled(tasks)) return 'Done.';
   if (state === 'waiting_on_you') return STATE_TEXT.waiting_on_you;
+  if (state === 'blocked') return blockedText(tasks);
   if (state === 'running') {
     const finished = tasks.filter(task => terminalTaskStatuses.includes(task.status)).length;
     return tasks.length ? `Work in progress. ${finished} of ${tasks.length} done.` : 'Work in progress.';
@@ -281,7 +306,7 @@ function combineReview(words) {
 
 // Five lines (six when a candidate waits for the owner): where the job stands, what changed, checks, review, commit and merge.
 // Read-only. A "Done." line means the worker finished; it does not merge.
-function plainText({state, done, changes, checks, review, commit, mergeNeeds}) {
+function plainText({state, done, changes, checks, review, commit, mergeNeeds, blocked = ''}) {
   const files = changes.reduce((count, row) => count + row.files, 0);
   const spoken = oneLine(changes.map(row => row.summary).find(Boolean) ?? '', 160);
   let changed = 'No recorded changes.';
@@ -311,6 +336,7 @@ function plainText({state, done, changes, checks, review, commit, mergeNeeds}) {
   else if (state === 'failed') lead = 'Failed.';
   else if (state === 'paused') lead = 'Paused.';
   else if (state === 'waiting_on_you') lead = 'Waiting for your answer.';
+  else if (state === 'blocked') lead = blocked || STATE_TEXT.blocked;
   else if (done) lead = 'Done.';
   const lines = [lead, changed, checkLine, reviewLine, commitLine];
   // A candidate lands only through task_integrate after the owner confirms it.
@@ -340,7 +366,17 @@ function reportFor(c, goalId) {
       : commitSha(delivered.at(-1)?.integration?.commit);
   const branch = mergeNeeds === 'owner' ? null : (delivered.at(-1)?.integration?.branch ?? null);
   const signal = signalFor(state, needs, tasks);
-  const text = plainText({state, done: signal === 'done', changes, checks, review, commit, mergeNeeds});
+  const blocked = state === 'blocked' ? blockedText(tasks) : '';
+  const text = plainText({
+    state,
+    done: signal === 'done',
+    changes,
+    checks,
+    review,
+    commit,
+    mergeNeeds,
+    blocked,
+  });
   return {goalId: delivery.id, state, signal, changes, checks, review, branch, commit, mergeNeeds, text};
 }
 

@@ -177,6 +177,7 @@ test('finite grouped membership preserves every original denial, subtree and nea
     [':root', 'deny'],
     [':minimal', 'read'],
     ...result.policy.filesystem.rules.map(rule => [rule.path, rule.access]),
+    [process.execPath, 'read'],
   ];
   const known = [
     ...f.tracked,
