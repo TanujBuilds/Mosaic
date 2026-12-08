@@ -25,14 +25,28 @@ const subtreeChunkOverhead = Buffer.byteLength('#"^/()/.*$"');
 const chunkFits = bytes => bytes + exactChunkOverhead <= SBPL_LITERAL_BYTES &&
   bytes + subtreeChunkOverhead <= SBPL_LITERAL_BYTES;
 
-function configFor(permissions, rules = permissions.filesystem.rules) {
+// Protected checks put this process's own Node directory first on PATH
+// (../sandbox.mjs). A shell that a check starts, such as npm's run-script
+// `sh -c`, finds `node` by reading each PATH entry's metadata, which this
+// deny-by-default policy blocks, so `npm test` fails with "node: command not
+// found". Grant read on exactly that one executable, nothing else in its
+// directory, and never on a path the approved policy or workspace already rules.
+export function runtimeReadRule(permissions, root, executable = process.execPath) {
+  if (typeof executable !== 'string' || !path.isAbsolute(executable) || /[\0\r\n]/.test(executable)) return null;
+  if (executable === root || executable.startsWith(root + path.sep)) return null;
+  if (permissions.filesystem.rules.some(rule => rule.path === executable)) return null;
+  return { path: executable, access: 'read' };
+}
+
+function configFor(permissions, rules = permissions.filesystem.rules, runtime = null) {
   const fs = { ':root': permissions.filesystem.default, ':minimal': permissions.filesystem.minimal };
   for (const rule of rules) fs[rule.path] = rule.access;
+  if (runtime && !Object.hasOwn(fs, runtime.path)) fs[runtime.path] = runtime.access;
   const fields = Object.entries(fs).map(([key, value]) => `${JSON.stringify(key)}=${JSON.stringify(value)}`).join(',');
   return `permissions.overnight={filesystem={${fields}},network={enabled=false}}`;
 }
 
-async function compactPolicy(workspace, policy, original) {
+async function compactPolicy(workspace, policy, original, runtime = null) {
   const root = workspace.root;
   const input = JSON.stringify(policy);
   const scopes = JSON.stringify(workspace.manifest?.permissions?.readPaths);
@@ -144,7 +158,7 @@ async function compactPolicy(workspace, policy, original) {
         else rules.push(rule);
       }
     }
-    const config = configFor(policy, rules);
+    const config = configFor(policy, rules, runtime);
     if (Buffer.byteLength(config) > COMPACT_BYTES || Buffer.byteLength(config) >= Buffer.byteLength(original)) throw isolation('compact transport does not fit its size bound');
     if (JSON.stringify(await createPolicy(workspace)) !== input) throw isolation('canonical policy changed');
     const after = await state();
@@ -179,8 +193,9 @@ export function createCodexSandboxBackend({ workspace, options = {} }) {
       validateExecution(request, workspace);
       const { argv, cwd, env, timeoutMs, signal, permissions } = request;
       const execution = JSON.stringify({ argv, cwd, env, timeoutMs });
-      const original = configFor(permissions);
-      const config = Buffer.byteLength(original) <= LEGACY_BYTES ? original : await compactPolicy(workspace, permissions, original);
+      const runtime = runtimeReadRule(permissions, workspace.root);
+      const original = configFor(permissions, permissions.filesystem.rules, runtime);
+      const config = Buffer.byteLength(original) <= LEGACY_BYTES ? original : await compactPolicy(workspace, permissions, original, runtime);
       validateExecution(request, workspace);
       if (JSON.stringify({ argv, cwd, env, timeoutMs }) !== execution) throw isolation('execution inputs changed');
       return command([codex, 'sandbox', '-P', 'overnight', '-c', config, '-C', cwd, '--', ...argv], { cwd, env, timeoutMs, signal });

@@ -84,6 +84,8 @@ function expectedConfig(root) {
       '.pypirc',
       '.git-credentials',
     ].map(file => [path.join(root, file), 'deny']),
+    // Exactly the backend's own Node executable, so a check's shell finds node.
+    [process.execPath, 'read'],
   ];
   return `permissions.overnight={filesystem={${rules.map(([key, access]) => `${JSON.stringify(key)}=${JSON.stringify(access)}`).join(',')}},network={enabled=false}}`;
 }

@@ -10,6 +10,9 @@ import { createCodexSandboxBackend } from '../../../src/project/check-backends/c
 export function legacyConfig(permissions) {
   const fs = { ':root': permissions.filesystem.default, ':minimal': permissions.filesystem.minimal };
   for (const rule of permissions.filesystem.rules) fs[rule.path] = rule.access;
+  // The backend also grants read on exactly its own Node executable so a
+  // check's shell (npm run-script) can find `node` on the sandbox PATH.
+  if (!Object.hasOwn(fs, process.execPath)) fs[process.execPath] = 'read';
   return `permissions.overnight={filesystem={${Object.entries(fs).map(([key, value]) => `${JSON.stringify(key)}=${JSON.stringify(value)}`).join(',')}},network={enabled=false}}`;
 }
 
